@@ -1,0 +1,24 @@
+[package]
+name = "flowplayer"
+version = "0.1.0"
+description = "流播 FlowPlayer M1 — 原生壳 + 本地媒体代理"
+edition = "2021"
+
+[lib]
+name = "flowplayer_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# HTTP 服务端版本锁死：axum（二选一选了 axum）
+axum = "=0.7.9"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
+reqwest = { version = "0.12", features = ["stream"] }
+url = "2"
+percent-encoding = "2"
+rand = "0.8"

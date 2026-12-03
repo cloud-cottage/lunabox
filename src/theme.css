@@ -1,0 +1,49 @@
+/*
+ * 主题 token 层 —— 全应用唯一允许出现色值的地方。
+ * 暗色优先；[data-theme="light"] 为浅色套（设置页接线在 UI-2）。
+ * 组件与页面样式一律引用变量，禁止写 hex 字面量。
+ */
+:root {
+  color-scheme: dark;
+
+  --bg: #0d1015;
+  --surface: #141922;
+  --surface-1: #1b222d;
+  --surface-2: #232b38;
+  --text: #e9edf4;
+  --text-dim: #98a2b3;
+  --accent: #4f7df3;
+  --accent-strong: #6a94ff;
+  --warn: #d9a441;
+  --err: #e06c6c;
+  --border: #2a323f;
+
+  /* 结构 token */
+  --stage-veil: rgba(7, 9, 13, 0.72);
+  --sidebar-w: 200px;
+  --sidebar-w-min: 64px;
+  --page-pad-x: 40px;
+  --page-pad-y: 32px;
+  --r-sm: 4px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f4f6fa;
+  --surface: #ffffff;
+  --surface-1: #eef1f6;
+  --surface-2: #e3e8f0;
+  --text: #1a1f28;
+  --text-dim: #5c6675;
+  --accent: #2f5bd0;
+  --accent-strong: #2449ad;
+  --warn: #9a6b12;
+  --err: #c23b3b;
+  --border: #d5dbe5;
+
+  --stage-veil: rgba(24, 28, 36, 0.66);
+}

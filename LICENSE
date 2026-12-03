@@ -1,0 +1,43 @@
+流播（FlowPlayer）— 许可证
+Copyright (c) 2026 流播（FlowPlayer）贡献者
+
+本仓库的源代码、文档与其它原创作品（以下统称「本作品」）按如下条款发布：
+
+Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
+(CC BY-NC-SA 4.0)
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+完整法律文本（legalcode）：
+https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
+
+一、许可性质
+  本许可证是内容许可，不是 OSI 认可的开源许可。
+  它包含「非商业性使用（NC）」与「相同方式共享（SA）」两项限制性条款。
+
+二、你可以自由地：
+  - Share：以任何媒介或格式复制与再分发本作品；
+  - Adapt： remix、转换与改编本作品；
+  前提是遵守以下条件：
+
+三、条件：
+  1. 署名（Attribution）
+     你必须给出适当的署名，提供本许可证的链接，并标明是否作了修改。
+  2. 非商业性使用（NonCommercial）
+     你不得将本作品用于商业目的。
+  3. 相同方式共享（ShareAlike）
+     如果你 remix、转换或改编本作品，你必须以相同许可证分发你的贡献。
+  4. 不得附加额外限制
+     你不得施加法律条款或技术措施，限制他人行使本许可证所允许的行为。
+
+四、适用范围
+  本许可证适用于本仓库内的原创内容。仓库内引用的第三方依赖
+  （如 Tauri 2、hls.js、React、axum/hyper 等）仍按其各自的原始
+  许可证（MIT / Apache-2.0 等）分发，不受本许可证约束，也不因
+  本许可证而被再许可。
+
+五、免责声明
+  本作品按「原样」提供，不附带任何形式的明示或默示担保，包括但
+  不限于适销性、特定用途适用性与不侵权的担保。在任何情况下，作者
+  或版权持有人均不对任何索赔、损害或其它责任负责。
+
+六、商标与品牌
+  本许可证不授予使用贡献者商标、品牌或名称的权利。
