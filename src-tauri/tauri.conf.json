@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "FlowPlayer",
+  "productName": "LunaBox",
   "version": "0.1.0",
-  "identifier": "com.liubo.flowplayer",
+  "identifier": "com.lunabox.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://127.0.0.1:5296",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "流播 FlowPlayer",
+        "title": "流播 LunaBox",
         "width": 1180,
         "height": 800,
         "minWidth": 900,
@@ -26,6 +26,12 @@
   "bundle": {
     "active": false,
     "targets": "all",
-    "icon": []
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
   }
 }

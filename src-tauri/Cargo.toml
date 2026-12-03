@@ -3,6 +3,10 @@ name = "flowplayer"
 version = "0.1.0"
 description = "流播 FlowPlayer M1 — 原生壳 + 本地媒体代理"
 edition = "2021"
+# cargo run 必须点名跑哪个 bin：本包有 flowplayer（主程序）与 proxy_probe（src/bin 探针）两个 bin，
+# 不写 default-run ⇒ `tauri dev` 的 DevCommand `cargo run` 直接报
+# "could not determine which binary to run" 并以 101 退出（整条 dev 树 4s 内死掉）。
+default-run = "flowplayer"
 
 [lib]
 name = "flowplayer_lib"
