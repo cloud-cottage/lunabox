@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 /**
  * 播放进度：媒体事件 → 本地状态 + localStorage 落盘。
  * 进度键：`flow.progress:<urn>`，urn 形如 `ppp://peer/item#ep`。
+ * 落盘时机：每 5s（timeupdate 节流）· 暂停时 · 切集时（旧集先存）· 卸载时。
+ * 进入同一 urn：有进度 → seek 回 + 一次性提示「已从上次位置继续」（3s 自动消失）；
+ * 无进度 → 归零（跨集不沿用上一集时间）。
  */
 
 export const PROGRESS_PREFIX = "flow.progress:";
+
+/** timeupdate 落盘节流（秒） */
+const SAVE_INTERVAL_SEC = 5;
+/** 续播提示自动消失（ms） */
+const RESUME_TOAST_MS = 3000;
 
 export function progressKey(urn: string): string {
   return `${PROGRESS_PREFIX}${urn}`;
@@ -52,42 +60,86 @@ export function useProgress({ videoRef, urn }: UseProgressOpts) {
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(0);
   const [buffered, setBuffered] = useState(0);
-  /** 节流：同一 urn 下两次落盘至少间隔 2s */
+  /** 同一 urn 再次进入时的一次性续播提示（3s 后自动消失） */
+  const [resume, setResume] = useState(false);
+  /** 节流：同一 urn 下两次落盘至少间隔 5s */
   const lastSavedRef = useRef(-1);
-
-  const sync = useCallback(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    setCurrent(v.currentTime);
-    const d = v.duration;
-    if (Number.isFinite(d) && d > 0) setDuration(d);
-    try {
-      if (v.buffered.length > 0) setBuffered(v.buffered.end(v.buffered.length - 1));
-    } catch {
-      /* 无媒体数据时 buffered 读取可能抛错：忽略 */
-    }
-    if (Math.abs(v.currentTime - lastSavedRef.current) >= 2) {
-      lastSavedRef.current = v.currentTime;
-      writeProgress(urn, v.currentTime);
-    }
-  }, [videoRef, urn]);
 
   useEffect(() => {
     lastSavedRef.current = -1;
     const v = videoRef.current;
-    if (!v) return;
+
+    // 1) 进入该集：先按 urn 读进度
+    const saved = readProgress(urn);
+    if (v) {
+      if (saved > 0) {
+        try {
+          v.currentTime = saved;
+        } catch {
+          /* 无媒体数据时置为默认起播位，加载后生效 */
+        }
+        setResume(true);
+      } else {
+        // 跨集不沿用时间
+        try {
+          v.currentTime = 0;
+        } catch {
+          /* 同上 */
+        }
+        setResume(false);
+      }
+    } else {
+      setResume(false);
+    }
+    const toastTimer =
+      saved > 0 && v ? window.setTimeout(() => setResume(false), RESUME_TOAST_MS) : 0;
+
+    if (!v) {
+      return () => {
+        if (toastTimer) window.clearTimeout(toastTimer);
+      };
+    }
+
+    // 2) 落盘：force = 暂停/切集/卸载时立即写
+    const save = (force: boolean) => {
+      const t = v.currentTime;
+      if (!Number.isFinite(t) || t <= 0) return;
+      if (!force && Math.abs(t - lastSavedRef.current) < SAVE_INTERVAL_SEC) return;
+      lastSavedRef.current = t;
+      writeProgress(urn, t);
+    };
+
+    const sync = () => {
+      setCurrent(v.currentTime);
+      const d = v.duration;
+      if (Number.isFinite(d) && d > 0) setDuration(d);
+      try {
+        if (v.buffered.length > 0) setBuffered(v.buffered.end(v.buffered.length - 1));
+      } catch {
+        /* 无媒体数据时 buffered 读取可能抛错：忽略 */
+      }
+      save(false);
+    };
+    const onPause = () => save(true);
+
     v.addEventListener("timeupdate", sync);
     v.addEventListener("durationchange", sync);
     v.addEventListener("seeked", sync);
     v.addEventListener("progress", sync);
+    v.addEventListener("pause", onPause);
     sync();
+
     return () => {
+      if (toastTimer) window.clearTimeout(toastTimer);
       v.removeEventListener("timeupdate", sync);
       v.removeEventListener("durationchange", sync);
       v.removeEventListener("seeked", sync);
       v.removeEventListener("progress", sync);
+      v.removeEventListener("pause", onPause);
+      // 切集 / 卸载：先把旧集进度写盘，再由下一次 effect 载入新集
+      save(true);
     };
-  }, [videoRef, sync]);
+  }, [videoRef, urn]);
 
-  return { current, duration, buffered, sync };
+  return { current, duration, buffered, resume };
 }

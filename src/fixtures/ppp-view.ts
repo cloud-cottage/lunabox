@@ -73,6 +73,12 @@ export interface PppSection {
   more?: boolean;
 }
 
+export interface PppSubtitle {
+  lang: string;
+  label: string;
+  url: string;
+}
+
 export interface PppPlayback {
   streams: PppStream[];
   durationSec?: number;
@@ -145,6 +151,8 @@ function makeEpisodes(playlistsId: string, count: number): PppEpisode[] {
 /** 1 条 detail：2 条线路（playlists）× 3 集（episodes） */
 export const fixtureDetail: PppDetail = {
   ...makeItem(1, "series"),
+  // UI-2b：首条显式为 gray，详情抽屉必须标「需成人开关」（另两条 stage 条目为 safe，两个分支都在界面上可见）
+  riskLevel: "gray",
   year: 2026,
   status: "finished",
   episodeCount: 3,
@@ -173,18 +181,41 @@ export const fixturePlayback: PppPlayback = {
 };
 
 /** 首页舞台 3 条（取三个分区的首条，标题互异便于验收断言） */
-export interface StageItem {
-  urn: string;
-  title: string;
-  streamUrl: string;
-}
+export type StageItem = PppItem & { streamUrl: string };
 
 export const fixtureStageItems: StageItem[] = [
   fixtureSections[0].items[0],
   fixtureSections[1].items[0],
   fixtureSections[2].items[0],
-].map((item) => ({
-  urn: item.urn,
-  title: item.title,
+].map((item, i) => ({
+  ...item,
+  // 首条与 fixtureDetail 同为 gray：详情抽屉「需成人开关」分支可被真实验收
+  riskLevel: (i === 0 ? "gray" : "safe") as RiskLevel,
   streamUrl: fixtureStreams[0].url,
 }));
+
+/** 字幕占位 cue 文案（不伪造任何真实字幕内容） */
+const SUB_CUE_1 = "示例字幕一";
+const SUB_CUE_2 = "示例字幕二";
+
+/** 自造 VTT：2 条 cue，data:text/vtt 直接作为 <track> src（不依赖任何站点） */
+function makeSubtitleVtt(): string {
+  const body =
+    "WEBVTT\n\n" +
+    "1\n00:00:00.000 --> 00:00:03.000\n" +
+    SUB_CUE_1 +
+    "\n\n" +
+    "2\n00:00:04.000 --> 00:00:07.000\n" +
+    SUB_CUE_2 +
+    "\n";
+  return `data:text/vtt;charset=utf-8,${encodeURIComponent(body)}`;
+}
+
+/**
+ * 带字幕变体（UI-2b 门 d' 专用）：2 条自造 cue 作 <track> 源。
+ * 默认 fixture 不带任何字幕轨 → 控制栏 CC 按钮必须 disabled（不给假控件）。
+ */
+export const fixtureWithSubs: PppDetail & { subtitles: PppSubtitle[] } = {
+  ...fixtureDetail,
+  subtitles: [{ lang: "zh", label: "示例字幕", url: makeSubtitleVtt() }],
+};

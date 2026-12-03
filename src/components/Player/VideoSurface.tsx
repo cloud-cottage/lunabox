@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import type { PppSubtitle } from "../../fixtures/ppp-view";
 
 type Props = {
   videoRef: RefObject<HTMLVideoElement>;
@@ -10,11 +11,14 @@ type Props = {
   /** 单击画面的播放/暂停（双击同义，见 docs §2.4） */
   onTogglePlay: () => void;
   onStart: () => void;
+  /** 字幕轨来源（fixture 字幕变体才有；缺省 = 源未提供字幕 → CC disabled） */
+  subtitles?: PppSubtitle[];
 };
 
 /**
- * 视频面：真实 <video> 常驻（控制栏/快捷键都绑它），
- * 演示态在其上覆盖明确文案的占位层——不伪造播放成功。
+ * 视频面：真实 <video> 常驻（控制栏/快捷键都绑它）。
+ * 演示文案与「开始播放」在同一层纵向堆叠（说明在上、按钮在下，gap 16px），
+ * 不再用绝对定位互相叠放——按钮不再遮住说明文字。
  */
 export default function VideoSurface({
   videoRef,
@@ -23,7 +27,9 @@ export default function VideoSurface({
   playing,
   onTogglePlay,
   onStart,
+  subtitles,
 }: Props) {
+  const overlay = demo || !playing;
   return (
     <>
       <video
@@ -32,23 +38,34 @@ export default function VideoSurface({
         data-testid="player-video"
         playsInline
         onDoubleClick={onTogglePlay}
-      />
-      {demo && (
-        <div className="stage-demo" data-testid="stage-demo" data-mode="demo">
-          <span className="demo-badge">演示模式</span>
-          <p className="demo-hint">{demoHint}</p>
-        </div>
-      )}
-      {!playing && (
-        <div className="stage-start">
-          <button
-            type="button"
-            className="btn btn-primary"
-            data-testid="start-play"
-            onClick={onStart}
-          >
-            开始播放
-          </button>
+      >
+        {subtitles?.map((s) => (
+          <track
+            key={s.url}
+            kind="subtitles"
+            src={s.url}
+            label={`${s.label}（${s.lang}）`}
+          />
+        ))}
+      </video>
+      {overlay && (
+        <div
+          className="stage-overlay"
+          data-testid={demo ? "stage-demo" : "stage-start"}
+          data-mode={demo ? "demo" : undefined}
+        >
+          {demo && <span className="demo-badge">演示模式</span>}
+          {demo && <p className="demo-hint">{demoHint}</p>}
+          {!playing && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="start-play"
+              onClick={onStart}
+            >
+              开始播放
+            </button>
+          )}
         </div>
       )}
     </>

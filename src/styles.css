@@ -266,11 +266,22 @@ button {
 
 /* ---------- 首页：沉浸式舞台 ---------- */
 
+/* 横向 flex：舞台条目区（stage-main，弹性）+ 详情抽屉（定宽，开时挤压视频宽度） */
 .stage {
   position: relative;
+  display: flex;
+  flex-direction: row;
   width: 100%;
   height: 100vh;
   background: var(--bg);
+  overflow: hidden;
+}
+
+.stage-main {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
   overflow: hidden;
 }
 
@@ -283,16 +294,25 @@ button {
   background: var(--surface);
 }
 
-.stage-demo {
+/* 空态/演示占位层：说明文字与「开始播放」纵向堆叠（说明在上、按钮在下，gap 16px），
+   不再用绝对定位把两层叠在一起——按钮不再遮住说明文字。 */
+.stage-overlay {
   position: absolute;
   inset: 0;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  background: linear-gradient(135deg, var(--surface-1), var(--surface-2) 55%, var(--bg));
+  gap: 16px;
+  padding: 24px;
+  text-align: center;
+  background: var(--stage-veil);
   color: var(--text-dim);
+}
+
+.stage-overlay[data-mode="demo"] {
+  background: linear-gradient(135deg, var(--surface-1), var(--surface-2) 55%, var(--bg));
 }
 
 .demo-badge {
@@ -313,21 +333,12 @@ button {
   padding: 0 16px;
 }
 
-.stage-start {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--stage-veil);
-}
-
-/* 底部居中：标题 + 进度条 */
+/* 底部居中：条目信息 + 上下切换 */
 .stage-bottom {
   position: absolute;
   left: 0;
   right: 0;
-  /* 让位给底部控制栏：标题 / 进度 / 上下切换整体上移一个控制栏高度 */
+  /* 让位给底部控制栏：标题 / 上下切换整体上移一个控制栏高度 */
   bottom: var(--player-h);
   padding: 28px 32px var(--stage-pad-b);
   display: flex;
@@ -348,6 +359,8 @@ button {
   align-items: baseline;
   gap: 10px;
   max-width: 720px;
+  /* 条目信息区可点击：打开详情抽屉（docs §2.4「更多信息」入口之一） */
+  cursor: pointer;
 }
 
 .stage-index {
@@ -363,18 +376,37 @@ button {
   text-align: center;
 }
 
-.progress {
-  width: min(520px, 70vw);
-  height: 4px;
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
-  overflow: hidden;
+/* 播放器右上「更多信息」入口（详情抽屉开关） */
+.stage-info {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--stage-veil);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
 }
 
-.progress-fill {
-  height: 100%;
-  background: var(--accent);
-  transition: width 240ms linear;
+.stage-info:hover {
+  border-color: var(--accent);
+}
+
+.stage-info[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.stage-info svg {
+  width: 15px;
+  height: 15px;
 }
 
 .stage-tools {
@@ -503,8 +535,8 @@ button {
   z-index: 3;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 10px 20px 12px;
+  gap: 8px;
+  padding: 6px 16px;
   background: linear-gradient(to top, var(--stage-veil), transparent);
   opacity: 1;
   transition: opacity var(--fade-in-ms) ease;
@@ -575,7 +607,8 @@ button {
 .ctl-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  justify-content: space-between;
+  gap: 8px;
   height: 32px;
 }
 
@@ -716,6 +749,333 @@ button {
 
 .ctl-menu-item[aria-checked="true"] {
   color: var(--accent-strong);
+}
+
+/* ---------- 详情抽屉（UI-2b：docs §2.2「详情（抽屉，非页面）」） ---------- */
+
+/* 桌面 ≥720px：作为 .stage 的 flex 兄弟占位，开合直接改变视频容器宽度（挤压而非遮罩） */
+.drawer {
+  flex: 0 0 var(--drawer-w);
+  width: var(--drawer-w);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  z-index: 6;
+  animation: drawer-in 240ms ease;
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.drawer-head {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.drawer-grip {
+  display: none;
+}
+
+.drawer-title {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer-close {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.drawer-close:hover {
+  background: var(--surface-1);
+  color: var(--text);
+}
+
+.drawer-close svg {
+  width: 16px;
+  height: 16px;
+}
+
+.drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px 24px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.drawer-cover {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-size: 13px;
+  text-align: center;
+  overflow: hidden;
+}
+
+.drawer-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.drawer-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-dim);
+}
+
+.drawer-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drawer-tag {
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  color: var(--text);
+}
+
+.drawer-score {
+  margin: 0;
+  font-size: 13px;
+}
+
+.drawer-score strong {
+  color: var(--accent-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.drawer-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drawer-h {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+}
+
+.drawer-source {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.drawer-k {
+  color: var(--text-dim);
+}
+
+.drawer-risk {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.drawer-risk.is-gray {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.drawer-risk.is-forbidden {
+  color: var(--err);
+  font-weight: 600;
+}
+
+.drawer-risk.is-safe {
+  color: var(--text-dim);
+}
+
+.drawer-lines,
+.drawer-eps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.drawer-line,
+.drawer-ep {
+  padding: 6px 12px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.drawer-line:hover,
+.drawer-ep:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.drawer-line.is-current,
+.drawer-ep.is-current {
+  background: var(--surface-2);
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.drawer-streams {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drawer-stream {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  overflow-wrap: anywhere;
+}
+
+.stream-codec {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+/* 窄屏 <720px：改为底部抽屉（高 60vh，可下拉关闭），不再挤压视频宽度 */
+@media (max-width: 719.98px) {
+  .drawer {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: 0;
+    width: 100%;
+    height: 60vh;
+    flex: none;
+    border-left: none;
+    border-top: 1px solid var(--border);
+    border-radius: var(--r-xl) var(--r-xl) 0 0;
+    animation: drawer-up 240ms ease;
+  }
+
+  @keyframes drawer-up {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+
+  .drawer-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding-top: 10px;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .drawer-grip {
+    display: block;
+    width: 40px;
+    height: 4px;
+    margin: 0 auto;
+    border-radius: 2px;
+    background: var(--surface-2);
+  }
+
+  .drawer-title {
+    text-align: center;
+    white-space: normal;
+  }
+
+  .drawer-close {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+  }
+}
+
+/* 续播提示（同 urn 再次进入，3s 自动消失）：置顶居中，避开右上「更多信息」与舞台底部 */
+.resume-toast {
+  position: absolute;
+  left: 50%;
+  top: 56px;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--stage-veil);
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: toast-in 160ms ease;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 /* hidden 属性必须始终生效（画中画按钮在不支持的平台隐藏） */

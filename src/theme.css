@@ -31,7 +31,7 @@
 
   /* 播放器 / 详情抽屉结构 token（UI-2） */
   --drawer-w: 360px;
-  --player-h: 76px;
+  --player-h: 64px;
   --seek-h: 4px;
   --seek-handle: 10px;
   --seek-buffer: #38445a;

@@ -181,6 +181,16 @@ export function IconCaptions({ className }: IconProps) {
   );
 }
 
+/** 详情抽屉入口「更多信息」（UI-2b） */
+export function IconInfo({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <circle cx="12" cy="12" r="8.2" />
+      <path d="M12 11v5.2M12 7.9v.6" />
+    </svg>
+  );
+}
+
 /** 画中画（UI-2 控制栏） */
 export function IconPip({ className }: IconProps) {
   return (

@@ -118,28 +118,21 @@ export default function Controls({
     };
   }, [videoRef]);
 
-  // ---- 字幕：源未给字幕轨时补一条空的内部占位轨（不写任何 cue，不伪造字幕内容） ----
+  // ---- 字幕：源未提供字幕轨 ⇒ CC disabled（不补占位轨、不给假控件） ----
+  // 源提供轨但未开字幕时保持 hidden（预载不渲染），开关切换 hidden ⇄ showing。
   const [ccAvail, setCcAvail] = useState(false);
   const [ccOn, setCcOn] = useState(false);
-  const [ccPlaceholder, setCcPlaceholder] = useState(false);
 
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
     const list = v.textTracks;
 
-    if (subtitleTracks(v).length === 0) {
-      try {
-        const track = v.addTextTrack("subtitles", "中文", "zh");
-        track.mode = "hidden";
-        setCcPlaceholder(true);
-      } catch {
-        /* 平台不支持 addTextTrack → 字幕按钮保持 disabled */
-      }
-    }
-
     const sync = () => {
       const subs = subtitleTracks(v);
+      subs.forEach((t) => {
+        if (t.mode === "disabled") t.mode = "hidden";
+      });
       setCcAvail(subs.length > 0);
       setCcOn(subs.some((t) => t.mode === "showing"));
     };
@@ -160,7 +153,7 @@ export default function Controls({
     const target = subs[0];
     const next: TextTrackMode = target.mode === "showing" ? "hidden" : "showing";
     subs.forEach((t) => {
-      t.mode = t === target ? next : "disabled";
+      t.mode = t === target ? next : "hidden";
     });
     setCcOn(next === "showing");
   }, [videoRef]);
@@ -282,11 +275,7 @@ export default function Controls({
   const bufferedRatio =
     duration > 0 ? Math.min(1, Math.max(0, buffered / duration)) : 0;
 
-  const ccTitle = !ccAvail
-    ? "该源未提供字幕"
-    : ccPlaceholder
-      ? "该源未提供字幕（已内置占位轨，无可显示内容）"
-      : "字幕";
+  const ccTitle = ccAvail ? "字幕" : "该源未提供字幕";
 
   return (
     <div

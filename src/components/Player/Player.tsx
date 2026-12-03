@@ -11,6 +11,7 @@ import Controls from "./Controls";
 import VideoSurface from "./VideoSurface";
 import { useProgress } from "./useProgress";
 import { useShortcuts } from "./useShortcuts";
+import type { PppSubtitle } from "../../fixtures/ppp-view";
 
 type HlsErr = { fatal?: boolean; type?: string; details?: string };
 
@@ -50,6 +51,8 @@ type Props = {
   onProgress?: (current: number, duration: number) => void;
   /** 锁定态回抛（宿主据此禁用手势换片） */
   onLockChange?: (locked: boolean) => void;
+  /** 字幕轨来源（fixture 字幕变体；缺省 = 源未提供字幕 → CC disabled） */
+  subtitles?: PppSubtitle[];
 };
 
 /**
@@ -69,6 +72,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     onMediaError,
     onProgress,
     onLockChange,
+    subtitles,
   },
   ref,
 ) {
@@ -87,7 +91,10 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   const lockCbRef = useRef(onLockChange);
   lockCbRef.current = onLockChange;
 
-  const { current, duration, buffered } = useProgress({ videoRef, urn });
+  const { current, duration, buffered, resume } = useProgress({
+    videoRef,
+    urn,
+  });
 
   useEffect(() => {
     cbRef.current.onProgress?.(current, duration);
@@ -281,9 +288,15 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         demo={demo}
         demoHint={demoHint}
         playing={playing}
+        subtitles={subtitles}
         onTogglePlay={togglePlay}
         onStart={start}
       />
+      {resume && (
+        <div className="resume-toast" data-testid="resume-toast" role="status">
+          已从上次位置继续
+        </div>
+      )}
       <Controls
         videoRef={videoRef}
         playing={playing}
