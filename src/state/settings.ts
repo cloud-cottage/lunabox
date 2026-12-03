@@ -27,3 +27,103 @@ export function saveGridCols(value: GridCols): void {
     /* 同上：静默降级 */
   }
 }
+
+/* ---------------- 全局设置 flow.settings（UI-3c 设置页） ---------------- */
+
+export const SETTINGS_KEY = "flow.settings";
+
+/** 启动后打开的页面（路由 path；未知值一律回落首页） */
+export type StartupPage = "/" | "/search" | "/category" | "/library";
+export type ThemeMode = "dark" | "light";
+export type DataSourceMode = "fixture" | "runtime";
+
+export type FlowSettings = {
+  /** 启动后打开 */
+  startup: StartupPage;
+  /** 首页自动播放（默认开） */
+  autoplay: boolean;
+  /** 默认倍速记忆（记住上次档位，默认开） */
+  rateMemory: boolean;
+  /** 记住的倍速档位（rateMemory 开时读写） */
+  rate: number;
+  /** 成人内容：关 ⇒ 首页源集合不含 gray 源（默认关） */
+  adult: boolean;
+  /** 数据源档位（默认 fixture；runtime 未接入前保持 fixture） */
+  dataSource: DataSourceMode;
+  /** 主题（写 <html data-theme>） */
+  theme: ThemeMode;
+};
+
+export const DEFAULT_SETTINGS: FlowSettings = {
+  startup: "/",
+  autoplay: true,
+  rateMemory: true,
+  rate: 1,
+  adult: false,
+  dataSource: "fixture",
+  theme: "dark",
+};
+
+const STARTUPS: readonly string[] = ["/", "/search", "/category", "/library"];
+
+function readStored(): Record<string, unknown> {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 读设置：逐字段校验，坏值回落默认（存储不可用也回落默认） */
+export function loadSettings(): FlowSettings {
+  const r = readStored();
+  const startup =
+    typeof r.startup === "string" && STARTUPS.includes(r.startup)
+      ? (r.startup as StartupPage)
+      : DEFAULT_SETTINGS.startup;
+  const dataSource: DataSourceMode =
+    r.dataSource === "runtime" ? "runtime" : "fixture";
+  const theme: ThemeMode = r.theme === "light" ? "light" : "dark";
+  const rate =
+    typeof r.rate === "number" && Number.isFinite(r.rate) && r.rate > 0
+      ? r.rate
+      : DEFAULT_SETTINGS.rate;
+  return {
+    startup,
+    autoplay: typeof r.autoplay === "boolean" ? r.autoplay : true,
+    rateMemory: typeof r.rateMemory === "boolean" ? r.rateMemory : true,
+    rate,
+    adult: r.adult === true,
+    dataSource,
+    theme,
+  };
+}
+
+/**
+ * 合并写入：先读盘再合并，避免页面间互相覆盖
+ * （设置页 state 与播放器倍速回写都走这里）。
+ */
+export function saveSettings(patch: Partial<FlowSettings>): FlowSettings {
+  const next: FlowSettings = { ...loadSettings(), ...patch };
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+  } catch {
+    /* 存储不可用：静默降级（本次会话内 state 仍生效） */
+  }
+  return next;
+}
+
+/** 主题即时生效：<html data-theme="dark|light"> */
+export function applyTheme(theme: ThemeMode): void {
+  document.documentElement.dataset.theme = theme;
+}
+
+/** 启动时把持久化的主题落到 <html>（App 挂载即调） */
+export function applyStoredTheme(): void {
+  applyTheme(loadSettings().theme);
+}

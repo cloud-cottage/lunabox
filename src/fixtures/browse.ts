@@ -169,6 +169,17 @@ function itemIndex(peerId: string): BrowseItem[] {
   return cached;
 }
 
+/**
+ * 按 peerId + id 反查条目（UI-3b 片库历史续播用：
+ * `search:<peerId>/<id>#…` 形态的 urn 要能找回 streamUrl，不改任何请求行为）。
+ */
+export function findBrowseItem(
+  peerId: string,
+  id: string,
+): BrowseItem | undefined {
+  return itemIndex(peerId).find((i) => i.id === id);
+}
+
 function abortError(): Error {
   const err = new Error("aborted");
   err.name = "AbortError";

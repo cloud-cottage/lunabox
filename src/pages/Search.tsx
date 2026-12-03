@@ -8,6 +8,8 @@ import {
   type BrowseItem,
 } from "../fixtures/browse";
 import { loadGridCols, type GridCols } from "../state/settings";
+import { ADULT_CHANGED_EVENT, isSourceVisible } from "../state/sources";
+import { recordHistory } from "../state/library";
 import {
   HISTORY_LIMIT,
   clearHistory,
@@ -40,8 +42,15 @@ import {
  *  点合并卡 → 来源选择弹层 → 选定后进播放器（复用 <Player>，多一个返回按钮）。
  */
 
-/** fixture 的两个自造源 = 「全部已启用源」（与首页 flow.sources 互不影响） */
-const VALID_PEERS = BROWSE_PEERS.map((p) => p.peerId);
+/**
+ * fixture 的两个自造源 = 「全部已启用且可见的源」（与首页 flow.sources 互不影响）。
+ * 可搜集合实时过滤：停用 / 删除的源、以及成人开关关着时的 gray 源，都不出现在范围选项里。
+ */
+function searchablePeers() {
+  return BROWSE_PEERS.filter((p) => isSourceVisible(p.peerId)).map(
+    (p) => p.peerId,
+  );
+}
 
 function peerName(id: string): string {
   return BROWSE_PEERS.find((p) => p.peerId === id)?.name ?? id;
@@ -76,6 +85,8 @@ function proxiedUrl(raw: string, info: ProxyInfo): string {
 export default function Search() {
   const { query, navigate } = useRouter();
   const routeQ = query.get("q") ?? "";
+  /** 当前可用的可搜源（源管理的停用 / 删除即时生效） */
+  const VALID_PEERS = searchablePeers();
   const [text, setText] = useState(routeQ);
   const [scope, setScope] = useState<SearchScope>(() => loadScope(VALID_PEERS));
   const [scopeOpen, setScopeOpen] = useState(false);
@@ -87,11 +98,30 @@ export default function Search() {
   const [cols] = useState<GridCols>(() => loadGridCols());
   /** 同词重搜（历史点击 / 再次提交）时强制重跑一遍 */
   const [rerun, setRerun] = useState(0);
+  /** 成人开关变化（ADULT_CHANGED_EVENT）时强制重算可搜源 */
+  const [, setTick] = useState(0);
 
   const term = routeQ.trim();
   const scopeKey = `${scope.mode}:${[...scope.peerIds].sort().join(",")}`;
-  const pending = sections.some((s) => s.status === "loading");
-  const total = sections.reduce((n, s) => n + s.items.length, 0);
+  /** 当前这轮搜索的标识：term / 范围档位 / 同词重搜，任一变化即换轮 */
+  const runKey = `${term}|${scopeKey}|${rerun}`;
+  /** 上一轮已建好 sections 的标识；不等 ⇒ 本轮还没起跑（首帧仍是上一轮或空） */
+  const [sectionsKey, setSectionsKey] = useState<string>("");
+  /** 本轮已发起但 sections 尚未建好 ⇒ 整栏加载态，绝不先发空态文案（修 1 帧闪烁） */
+  const loading = term !== "" && sectionsKey !== runKey;
+  /** 当前档位的目标源（与 effect 内一致，纯推导） */
+  const targets = scope.mode === "all" ? VALID_PEERS : scope.peerIds;
+  /** 起跑前的陈旧 sections 一律按「加载中」渲染，不漏出上一轮的空态 */
+  const shown: Section[] = loading
+    ? targets.map((id) => ({
+        peerId: id,
+        status: "loading" as SecStatus,
+        items: [],
+        attempt: 1,
+      }))
+    : sections;
+  const pending = shown.some((s) => s.status === "loading");
+  const total = shown.reduce((n, s) => n + s.items.length, 0);
 
   const seqRef = useRef<Record<string, number>>({});
   const acsRef = useRef<Record<string, AbortController>>({});
@@ -127,6 +157,13 @@ export default function Search() {
   useEffect(() => {
     setText(routeQ);
   }, [routeQ]);
+
+  // 成人开关即时生效：设置页切换 → CustomEvent → 重算可搜源（无需刷新页面）
+  useEffect(() => {
+    const sync = () => setTick((n) => n + 1);
+    window.addEventListener(ADULT_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(ADULT_CHANGED_EVENT, sync);
+  }, []);
 
   /** 单源请求：只动自己那一栏（独立到达 / 独立失败 / 独立取消） */
   const runPeer = (peerId: string, q: string, attempt: number) => {
@@ -185,6 +222,9 @@ export default function Search() {
         attempt: 1,
       })),
     );
+    // 与 setSections 同一 effect 内同步标记「本轮已起跑」（React 18 两个 setState 同帧批处理）：
+    // 起跑前 loading=true 整栏加载态、起跑后 sections 全是 loading —— 空态文案绝不提前漏出
+    setSectionsKey(runKey);
     targets.forEach((id) => runPeer(id, term, 1));
     return () => {
       for (const ac of Object.values(acsRef.current)) ac.abort();
@@ -243,11 +283,11 @@ export default function Search() {
     saveScope(next);
   };
 
-  /** 综合模式首栏：跨源合并（标题完全相等且 type 相同 → 一条） */
+  /** 综合模式首栏：跨源合并（标题完全相等且 type 相同 → 一条）；数据一律取派生值 shown */
   const merged = useMemo<MergeRec[]>(() => {
     if (scope.mode !== "all") return [];
     const map = new Map<string, MergeRec>();
-    for (const s of sections) {
+    for (const s of shown) {
       for (const it of s.items) {
         const key = `${it.title} ${it.type}`;
         const rec = map.get(key);
@@ -259,12 +299,12 @@ export default function Search() {
       }
     }
     return [...map.values()];
-  }, [sections, scope.mode]);
+  }, [shown, scope.mode]);
 
   /** 点卡：多来源 → 来源选择弹层；单来源 → 直接进播放器 */
   const openCard = (rec: MergeRec) => {
     if (rec.peers.length <= 1) {
-      setPlaying(rec.item);
+      startPlay(rec.item);
       return;
     }
     setPicker(
@@ -274,8 +314,20 @@ export default function Search() {
     );
   };
 
+  /** 进播放器前记一条历史（同 urn 置顶去重；位置与进度键 flow.progress:<urn> 取齐） */
+  const startPlay = (item: BrowseItem) => {
+    recordHistory({
+      urn: `search:${item.peerId}/${item.id}#1-1`,
+      peerId: item.peerId,
+      title: item.title,
+      cover: item.cover,
+      type: item.type,
+    });
+    setPlaying(item);
+  };
+
   /** 普通结果卡（各源分栏）：单条单源，直接进播放器 */
-  const playItem = (item: BrowseItem) => setPlaying(item);
+  const playItem = (item: BrowseItem) => startPlay(item);
 
   // ---- 进播放器（复用 <Player>，多一个返回按钮） ----
   if (playing !== null) {
@@ -521,7 +573,7 @@ export default function Search() {
             </section>
           ) : null}
 
-          {sections.map((s) => {
+          {shown.map((s) => {
             const name = peerName(s.peerId);
             return (
               <section
@@ -620,7 +672,7 @@ export default function Search() {
                         data-testid={`pick-${it.peerId}`}
                         onClick={() => {
                           setPicker(null);
-                          setPlaying(it);
+                          startPlay(it);
                         }}
                       >
                         <span className="pick-src">{peerName(it.peerId)}</span>

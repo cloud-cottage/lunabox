@@ -1,37 +1,388 @@
-/** 本机源列表（UI-1 用 fixture 演示数据；真实源表在 UI-2 接 PPP Runtime）。 */
+/**
+ * 本机源注册表（UI-1 骨架 → UI-3b 源管理）：
+ *  - `flow.sources`：已导入源（含内置 fixture 源）的完整元数据 —— 名称 / 版本 / 来源（本地路径或 URL）/
+ *    档次（L0 静态 | L1 脚本）/ 风险（gray ⇒ 界面标「需开启成人开关」）/ 启用开关 / 校验状态 / 能力清单。
+ *  - 删除 = 墓碑（`deleted: true`）：源列表不再显示，但收藏 / 历史**不清**，只把条目标成「来源不可用」。
+ *  - 首次打开「源管理」时 `ensureSeeded()` 把内置 fixture 源并入注册表（只做一次，删掉不会复活）；
+ *    未访问过源管理的全新 profile 里注册表为空 —— 首页仍走「无源」空态，未注册的 fixture 源视为可用。
+ *  - 纯 localStorage，无网络。
+ */
+import { BROWSE_PEERS } from "../fixtures/browse";
+import { loadSettings } from "./settings";
+
+export type SourceTier = "L0" | "L1";
+export type SourceVerify = "ok" | "pending" | "fail";
+export type SourceRisk = "safe" | "gray";
 
 export type SourceEntry = {
   peerId: string;
   name: string;
-  demo: boolean;
+  /** 旧字段（UI-1）：fixture 演示源标记，保留兼容 */
+  demo?: boolean;
+  /** 语义化版本串（导入清单可覆盖） */
+  version: string;
+  /** 来源：本地路径或 URL（内置 fixture 源标 fixture 文件路径） */
+  origin: string;
+  /** 档次：L0 静态 | L1 脚本（UI 只显示标签，不因此区分对待） */
+  tier: SourceTier;
+  /** 风险：gray ⇒ 界面标「需开启成人开关」 */
+  risk: SourceRisk;
+  /** 一句话简介（导入预览与列表共用） */
+  description: string;
+  /** 能力清单（详情展开区） */
+  capabilities: string[];
+  /** 校验状态：ok 通过 / pending 待 Runtime 加载 / fail 未通过 */
+  verify: SourceVerify;
+  enabled: boolean;
+  /** 删除墓碑：条目保留以标「来源不可用」，列表隐藏 */
+  deleted?: boolean;
+  importedAt: number;
 };
 
-const KEY = "flow.sources";
+export const SOURCES_KEY = "flow.sources";
+export const SEEDED_KEY = "flow.sourcesSeeded";
 
-export const DEMO_SOURCE: SourceEntry = {
-  peerId: "demo-peer-local",
-  name: "演示源（本机静态）",
-  demo: true,
-};
+const CAPS_L0 = ["browse", "search", "detail", "playback"];
+
+/** 内置 fixture 源（占位数据，非真实内容）：两个浏览源 + 首页舞台静态源 */
+export const BUILTIN_SOURCES: SourceEntry[] = [
+  ...BROWSE_PEERS.map((p, i) => ({
+    peerId: p.peerId,
+    name: p.name,
+    demo: true,
+    version: i === 0 ? "1.4.0" : "1.2.1",
+    origin: "src/fixtures/browse.ts（内置 fixture）",
+    tier: "L0" as SourceTier,
+    risk: (i === 0 ? "safe" : "gray") as SourceRisk,
+    description: `示例${p.name}：分类 / 搜索 fixture 数据（占位，非真实内容）`,
+    capabilities: CAPS_L0,
+    verify: "ok" as SourceVerify,
+    enabled: true,
+    importedAt: 0,
+  })),
+  {
+    peerId: "demo-peer-local",
+    name: "演示源（本机静态）",
+    demo: true,
+    version: "1.0.0",
+    origin: "src/fixtures/ppp-view.ts（内置 fixture）",
+    tier: "L0",
+    risk: "safe",
+    description: "示例本机静态源：首页舞台与详情 fixture（占位，非真实内容）",
+    capabilities: ["stage", "detail", "playback"],
+    verify: "ok",
+    enabled: true,
+    importedAt: 0,
+  },
+];
+
+export const DEMO_SOURCE: SourceEntry = BUILTIN_SOURCES[2];
+
+function isStr(v: unknown): v is string {
+  return typeof v === "string" && v.length > 0;
+}
+
+/** 旧条目（只有 peerId/name/demo）或缺字段条目 → 补齐元数据默认值 */
+function normalize(raw: unknown): SourceEntry | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Partial<SourceEntry>;
+  if (!isStr(r.peerId) || !isStr(r.name)) return null;
+  const builtin = BUILTIN_SOURCES.find((b) => b.peerId === r.peerId);
+  const caps = Array.isArray(r.capabilities)
+    ? r.capabilities.filter((c): c is string => typeof c === "string")
+    : (builtin?.capabilities ?? CAPS_L0);
+  return {
+    peerId: r.peerId,
+    name: r.name,
+    demo: r.demo ?? builtin?.demo ?? false,
+    version: isStr(r.version) ? r.version : (builtin?.version ?? "0.0.0"),
+    origin: isStr(r.origin) ? r.origin : (builtin?.origin ?? "—"),
+    tier: r.tier === "L1" ? "L1" : "L0",
+    risk: r.risk === "gray" ? "gray" : "safe",
+    description: isStr(r.description)
+      ? r.description
+      : (builtin?.description ?? ""),
+    capabilities: caps,
+    verify:
+      r.verify === "pending" || r.verify === "fail" ? r.verify : "ok",
+    enabled: r.enabled !== false,
+    deleted: r.deleted === true ? true : undefined,
+    importedAt: typeof r.importedAt === "number" ? r.importedAt : 0,
+  };
+}
 
 export function loadSources(): SourceEntry[] {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(SOURCES_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (s): s is SourceEntry =>
-        typeof s === "object" &&
-        s !== null &&
-        typeof (s as SourceEntry).peerId === "string" &&
-        typeof (s as SourceEntry).name === "string",
-    );
+    return parsed
+      .map(normalize)
+      .filter((s): s is SourceEntry => s !== null);
   } catch {
     return [];
   }
 }
 
 export function saveSources(list: SourceEntry[]): void {
-  localStorage.setItem(KEY, JSON.stringify(list));
+  try {
+    localStorage.setItem(SOURCES_KEY, JSON.stringify(list));
+  } catch {
+    /* 存储不可用：静默降级（本次会话内 state 仍生效） */
+  }
+}
+
+/**
+ * 首次进入源管理时把内置 fixture 源并入注册表（`flow.sourcesSeeded` 只写一次）：
+ * 已存在的条目保留用户改动，缺失的补上；已删除的墓碑不会被复活。
+ */
+export function ensureSeeded(): SourceEntry[] {
+  let seeded = false;
+  try {
+    seeded = localStorage.getItem(SEEDED_KEY) === "1";
+  } catch {
+    seeded = true;
+  }
+  const current = loadSources();
+  if (seeded) return current;
+  const next = [...current];
+  for (const b of BUILTIN_SOURCES) {
+    const i = next.findIndex((s) => s.peerId === b.peerId);
+    if (i < 0) next.push({ ...b });
+    else next[i] = { ...b, ...next[i] };
+  }
+  saveSources(next);
+  try {
+    localStorage.setItem(SEEDED_KEY, "1");
+  } catch {
+    /* 同上 */
+  }
+  return next;
+}
+
+/** 按 peerId 覆盖写入（同 peerId 视为重新导入：清掉删除墓碑） */
+export function upsertSource(entry: SourceEntry): SourceEntry[] {
+  const list = loadSources();
+  const i = list.findIndex((s) => s.peerId === entry.peerId);
+  const next =
+    i < 0
+      ? [...list, entry]
+      : list.map((s, idx) => (idx === i ? { ...entry } : s));
+  saveSources(next);
+  return next;
+}
+
+/** 删除（二次确认后调用）：留墓碑、不清收藏/历史 */
+export function removeSource(peerId: string): SourceEntry[] {
+  const next = loadSources().map((s) =>
+    s.peerId === peerId ? { ...s, deleted: true, enabled: false } : s,
+  );
+  saveSources(next);
+  return next;
+}
+
+export function setSourceEnabled(
+  peerId: string,
+  enabled: boolean,
+): SourceEntry[] {
+  const next = loadSources().map((s) =>
+    s.peerId === peerId ? { ...s, enabled } : s,
+  );
+  saveSources(next);
+  return next;
+}
+
+/** 源管理列表：非墓碑条目 */
+export function listedSources(): SourceEntry[] {
+  return loadSources().filter((s) => !s.deleted);
+}
+
+/** 首页源集合：已导入且启用（不过滤 gray —— 需按成人开关过滤时用 visibleSources） */
+export function availableSources(): SourceEntry[] {
+  return loadSources().filter((s) => !s.deleted && s.enabled !== false);
+}
+
+/** 成人开关：`flow.settings.adult`（读不到 / 坏值一律 false，默认关，PRD 十三） */
+export function adultEnabled(): boolean {
+  try {
+    return loadSettings().adult;
+  } catch {
+    return false;
+  }
+}
+
+/** 源可见集合：已导入、启用，且（非 gray 或成人开关已开）—— 首页源集合用它 */
+export function visibleSources(): SourceEntry[] {
+  const adult = adultEnabled();
+  return loadSources().filter(
+    (s) => !s.deleted && s.enabled !== false && (adult || s.risk !== "gray"),
+  );
+}
+
+/**
+ * 单个 peer 是否可见（分类 / 搜索按 fixture peerId 过滤）：
+ * 注册表里有该源 ⇒ 看墓碑 / 开关 / 风险；没有（未访问源管理）⇒ 回落内置 fixture 源的风险
+ * （内置里也没有 ⇒ 视为安全）。语义与「peer ∈ visibleSources()」一致。
+ */
+export function isSourceVisible(peerId: string): boolean {
+  const e = loadSources().find((s) => s.peerId === peerId);
+  if (e && (e.deleted || e.enabled === false)) return false;
+  const risk: SourceRisk =
+    e?.risk ?? BUILTIN_SOURCES.find((b) => b.peerId === peerId)?.risk ?? "safe";
+  return risk !== "gray" || adultEnabled();
+}
+
+/** 成人开关变化广播：设置页切换后，首页 / 分类 / 搜索即时重算源可见性（同页 CustomEvent） */
+export const ADULT_CHANGED_EVENT = "flow:adult-changed";
+
+export function notifyAdultChanged(): void {
+  try {
+    window.dispatchEvent(new Event(ADULT_CHANGED_EVENT));
+  } catch {
+    /* 非浏览器环境（无 window）：忽略 */
+  }
+}
+
+/**
+ * 条目所属源是否可用：注册表里有该源 ⇒ 看墓碑与开关；
+ * 注册表里没有（尚未访问源管理 / 未导入）⇒ 视为可用（无从禁用）。
+ */
+export function isSourceAvailable(peerId: string): boolean {
+  const e = loadSources().find((s) => s.peerId === peerId);
+  if (!e) return true;
+  return !e.deleted && e.enabled !== false;
+}
+
+export function sourceName(peerId: string): string | undefined {
+  return loadSources().find((s) => s.peerId === peerId && !s.deleted)?.name;
+}
+
+/* ---------------- 导入 / 导出（UI 层；真加载由 Runtime 后接） ---------------- */
+
+export type ImportErr = "invalid-url" | "not-https" | "parse-failed";
+
+export const IMPORT_ERR_TEXT: Record<ImportErr, string> = {
+  "invalid-url": "URL 不合法",
+  "not-https": "非 https",
+  "parse-failed": "解析失败",
+};
+
+export type UrlCheck =
+  | { ok: true; url: URL }
+  | { ok: false; code: ImportErr; detail: string };
+
+/** 清单 / 脚本地址校验：必须是合法 URL 且协议为 https */
+export function validateHttpsUrl(raw: string): UrlCheck {
+  const text = raw.trim();
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return {
+      ok: false,
+      code: "invalid-url",
+      detail: `「${text.slice(0, 60)}」不是合法 URL（需含协议，如 https://example.com/manifest.json）`,
+    };
+  }
+  if (url.protocol !== "https:") {
+    return {
+      ok: false,
+      code: "not-https",
+      detail: `仅支持 https，当前为 ${url.protocol.replace(":", "")}：${text}`,
+    };
+  }
+  return { ok: true, url };
+}
+
+export type ParseResult =
+  | { ok: true; entries: SourceEntry[] }
+  | { ok: false; code: ImportErr; detail: string };
+
+function entryFromRaw(raw: unknown): SourceEntry | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Partial<SourceEntry>;
+  if (!isStr(r.peerId) || !isStr(r.name)) return null;
+  const builtin = BUILTIN_SOURCES.find((b) => b.peerId === r.peerId);
+  return {
+    peerId: r.peerId,
+    name: r.name,
+    demo: r.demo ?? builtin?.demo ?? false,
+    version: isStr(r.version) ? r.version : "0.0.0",
+    origin: isStr(r.origin) ? r.origin : "—",
+    tier: r.tier === "L1" ? "L1" : "L0",
+    risk: r.risk === "gray" ? "gray" : "safe",
+    description: isStr(r.description) ? r.description : "",
+    capabilities: Array.isArray(r.capabilities)
+      ? r.capabilities.filter((c): c is string => typeof c === "string")
+      : CAPS_L0,
+    verify:
+      r.verify === "pending" || r.verify === "fail" ? r.verify : "ok",
+    enabled: r.enabled !== false,
+    importedAt: typeof r.importedAt === "number" ? r.importedAt : Date.now(),
+  };
+}
+
+/**
+ * 解析清单文本：接受 `{ schema, sources: [...] }`（导出格式）或裸数组。
+ * 结构不合法一律归「解析失败」。
+ */
+export function parseManifest(text: string): ParseResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    return {
+      ok: false,
+      code: "parse-failed",
+      detail: `JSON 解析出错：${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+  const arr: unknown[] | null = Array.isArray(parsed)
+    ? parsed
+    : typeof parsed === "object" &&
+        parsed !== null &&
+        Array.isArray((parsed as { sources?: unknown }).sources)
+      ? (parsed as { sources: unknown[] }).sources
+      : null;
+  if (arr === null) {
+    return {
+      ok: false,
+      code: "parse-failed",
+      detail: "清单结构不合法：需要 sources 数组（或直接是数组）",
+    };
+  }
+  const entries: SourceEntry[] = [];
+  for (let i = 0; i < arr.length; i += 1) {
+    const e = entryFromRaw(arr[i]);
+    if (!e) {
+      return {
+        ok: false,
+        code: "parse-failed",
+        detail: `清单结构不合法：第 ${i + 1} 条缺少 peerId / name`,
+      };
+    }
+    entries.push(e);
+  }
+  if (entries.length === 0) {
+    return {
+      ok: false,
+      code: "parse-failed",
+      detail: "清单为空：sources 里没有任何条目",
+    };
+  }
+  return { ok: true, entries };
+}
+
+/** 导出：当前源列表 → 可被本页导入通道重新解析的 JSON 文本 */
+export function buildManifest(list: SourceEntry[]): string {
+  return JSON.stringify(
+    {
+      schema: "lunabox.sources/1",
+      exportedAt: new Date().toISOString(),
+      sources: list.map((s) => ({ ...s, deleted: undefined })),
+    },
+    null,
+    2,
+  );
 }

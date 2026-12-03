@@ -272,3 +272,33 @@ export function IconClock({ className }: IconProps) {
     </svg>
   );
 }
+
+/** 源管理 / 片库：删除（清历史、删源） */
+export function IconTrash({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M4.5 6.5h15M9.5 6.5V4.8h5v1.7M6.8 6.5l.8 12.2a1.5 1.5 0 0 0 1.5 1.4h5.8a1.5 1.5 0 0 0 1.5-1.4l.8-12.2" />
+      <path d="M10.3 10v6.4M13.7 10v6.4" />
+    </svg>
+  );
+}
+
+/** 源管理：导出清单 */
+export function IconDownload({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M12 4v10.5M8.2 11l3.8 3.8 3.8-3.8" />
+      <path d="M4.5 16.5v2a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-2" />
+    </svg>
+  );
+}
+
+/** 源管理：导入（本地文件） */
+export function IconUpload({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M12 20V9.5M8.2 13l3.8-3.8 3.8 3.8" />
+      <path d="M4.5 7.5v-2A1.5 1.5 0 0 1 6 4h12a1.5 1.5 0 0 1 1.5 1.5v2" />
+    </svg>
+  );
+}

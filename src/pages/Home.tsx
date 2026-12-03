@@ -15,11 +15,13 @@ import {
   type PppDetail,
 } from "../fixtures/ppp-view";
 import {
+  ADULT_CHANGED_EVENT,
   DEMO_SOURCE,
-  loadSources,
-  saveSources,
+  upsertSource,
+  visibleSources,
   type SourceEntry,
 } from "../state/sources";
+import { recordHistory } from "../state/library";
 import { IconChevronDown, IconChevronUp, IconInfo } from "../icons";
 import Player, { type PlayerHandle } from "../components/Player/Player";
 import DetailDrawer from "../components/DetailDrawer";
@@ -39,7 +41,14 @@ function proxiedUrl(raw: string, info: ProxyInfo): string {
  */
 export default function Home() {
   const { navigate, query } = useRouter();
-  const [sources, setSources] = useState<SourceEntry[]>(() => loadSources());
+  // 首页源集合 = 已导入、启用且当前可见的源（停用 / 删除 / 未开成人开关的 gray 源 → 立即消失）
+  const [sources, setSources] = useState<SourceEntry[]>(() => visibleSources());
+  // 成人开关即时生效：设置页切换 → CustomEvent → 这里重算（无需刷新页面）
+  useEffect(() => {
+    const sync = () => setSources(visibleSources());
+    window.addEventListener(ADULT_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(ADULT_CHANGED_EVENT, sync);
+  }, []);
   const [proxy, setProxy] = useState<ProxyInfo | null>(null);
   const [playError, setPlayError] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
@@ -102,6 +111,19 @@ export default function Home() {
     };
   }, []);
 
+  // 观看记录：进入舞台条目即记一条历史（同 urn 置顶去重、上限 200；位置与进度键取齐）
+  useEffect(() => {
+    if (sources.length === 0) return;
+    recordHistory({
+      urn,
+      peerId: item.peerId,
+      title: item.title,
+      cover: typeof item.cover === "string" ? item.cover : undefined,
+      type: item.type,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urn, sources.length]);
+
   // 换片：不手动 seek(0)——urn 变化时 useProgress 先存旧集进度、再按新集进度归零/续播
   const step = useCallback(
     (delta: number) => {
@@ -162,9 +184,9 @@ export default function Home() {
   };
 
   const importDemoSource = () => {
-    const next = [...loadSources(), DEMO_SOURCE];
-    saveSources(next);
-    setSources(next);
+    // upsert：同 peerId 覆盖（若此前被删除 / 停用则复活并启用），不产生重复条目
+    upsertSource({ ...DEMO_SOURCE, enabled: true, deleted: undefined });
+    setSources(visibleSources());
     setIndex(0);
   };
 
@@ -221,6 +243,17 @@ export default function Home() {
           onPrev={() => step(-1)}
           onNext={() => step(1)}
         />
+
+        <p
+          className="stage-sources"
+          data-testid="stage-sources"
+          title="当前首页源集合"
+        >
+          <span className="stage-sources-k">当前源</span>
+          <span className="stage-sources-names">
+            {sources.map((s) => s.name).join(" / ")}
+          </span>
+        </p>
 
         <button
           type="button"

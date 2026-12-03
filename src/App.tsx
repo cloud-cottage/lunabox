@@ -1,10 +1,13 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { RouterProvider, useRouter } from "./router";
 import Shell from "./components/Shell";
 import Home from "./pages/Home";
 import CategoryPage from "./pages/Category";
 import SearchPage from "./pages/Search";
-import { LibraryPage, SettingsPage, SourcesPage } from "./pages/Placeholders";
+import LibraryPage from "./pages/Library";
+import SourcesPage from "./pages/Sources";
+import SettingsPage from "./pages/Settings";
+import { applyStoredTheme, loadSettings } from "./state/settings";
 
 const KNOWN_ROUTES = [
   "/",
@@ -24,6 +27,20 @@ function Routes() {
       navigate("/", { replace: true });
     }
   }, [path, navigate]);
+
+  // 启动后打开（flow.settings.startup）：只在落到首页且设置非首页时接管一次，
+  // 深链（直接打开 /settings 等）不改写 —— 用 ref 保证每次会话只判一次。
+  const bootRef = useRef(false);
+  useEffect(() => {
+    if (bootRef.current) return;
+    bootRef.current = true;
+    applyStoredTheme();
+    const startup = loadSettings().startup;
+    if (path === "/" && startup !== "/") {
+      navigate(startup, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   switch (path) {
     case "/":

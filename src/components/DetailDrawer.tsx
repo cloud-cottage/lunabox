@@ -1,10 +1,17 @@
-import { useCallback, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import type {
   PppDetail,
   PppStream,
   RiskLevel,
 } from "../fixtures/ppp-view";
-import { IconClose } from "../icons";
+import { hasFavorite, toggleFavorite } from "../state/library";
+import { IconBookmark, IconClose } from "../icons";
 
 /** 风险标记文案：gray 必须显式标「需开启成人开关」（docs §2.2 / 本单 A） */
 const RISK_TEXT: Record<RiskLevel, string> = {
@@ -56,6 +63,16 @@ export default function DetailDrawer({
   const line = detail.playlists[lineIndex] ?? detail.playlists[0];
   const episodes = line?.episodes ?? [];
 
+  // 收藏（docs §2.4「收藏在画面内操作」）：状态只跟 urn 走，切换条目时重读
+  const [fav, setFav] = useState<boolean>(() => hasFavorite(detail.urn));
+  useEffect(() => {
+    setFav(hasFavorite(detail.urn));
+  }, [detail.urn]);
+  const onFavToggle = () => {
+    const res = toggleFavorite(detail.urn);
+    setFav(res.added);
+  };
+
   // ---- 窄屏：下拉关闭（指针拖拽） ----
   // 只在窄屏、且落点不是按钮时才接管指针：否则 setPointerCapture 会把 close 按钮的
   // click 重定向到 head（桌面端点关闭会失效）。
@@ -99,6 +116,19 @@ export default function DetailDrawer({
       >
         <span className="drawer-grip" aria-hidden="true" />
         <h2 className="drawer-title">{detail.title}</h2>
+        <button
+          type="button"
+          className={`drawer-fav${fav ? " is-on" : ""}`}
+          data-testid="fav-toggle"
+          aria-pressed={fav}
+          aria-label={fav ? "取消收藏" : "收藏"}
+          onClick={onFavToggle}
+        >
+          <IconBookmark />
+          <span className="drawer-fav-label" data-testid="fav-label">
+            {fav ? "已收藏" : "收藏"}
+          </span>
+        </button>
         <button
           type="button"
           className="drawer-close"

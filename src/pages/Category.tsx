@@ -17,6 +17,7 @@ import {
   type SortKey,
 } from "../fixtures/browse";
 import { loadGridCols, type GridCols } from "../state/settings";
+import { ADULT_CHANGED_EVENT, isSourceVisible } from "../state/sources";
 import PosterCard, { posterData } from "../components/PosterCard";
 import {
   IconChevronLeft,
@@ -367,7 +368,19 @@ function CategoryGrid({
 }
 
 export default function Category() {
-  const [peerId, setPeerId] = useState(BROWSE_PEERS[0].peerId);
+  /** 可用源分栏：停用 / 删除的源、以及成人开关关着时的 gray 源，都即时消失（全部不可用 → 空态） */
+  const peers = BROWSE_PEERS.filter((p) => isSourceVisible(p.peerId));
+  // 成人开关即时生效：设置页切换 → CustomEvent → 重算源分栏（无需刷新页面）
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const sync = () => setTick((n) => n + 1);
+    window.addEventListener(ADULT_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(ADULT_CHANGED_EVENT, sync);
+  }, []);
+  const [picked, setPicked] = useState(BROWSE_PEERS[0].peerId);
+  const peerId = peers.some((p) => p.peerId === picked)
+    ? picked
+    : (peers[0]?.peerId ?? "");
   const [openId, setOpenId] = useState<string | null>(null);
   const [cols] = useState<GridCols>(() => loadGridCols());
 
@@ -384,7 +397,7 @@ export default function Category() {
 
       {/* 顶部固定源分栏：按 peer 切换；只有一个源也保留 */}
       <div className="peer-tabs" role="tablist" aria-label="片源分栏">
-        {BROWSE_PEERS.map((p) => (
+        {peers.map((p) => (
           <button
             key={p.peerId}
             type="button"
@@ -392,14 +405,20 @@ export default function Category() {
             className="peer-tab"
             data-testid={`peer-${p.peerId}`}
             aria-selected={p.peerId === peerId}
-            onClick={() => setPeerId(p.peerId)}
+            onClick={() => setPicked(p.peerId)}
           >
             {p.name}
           </button>
         ))}
       </div>
 
-      {openCategory === null ? (
+      {peers.length === 0 ? (
+        <p className="res-state" data-testid="peer-empty">
+          没有可用源：请到源管理启用或导入源
+        </p>
+      ) : null}
+
+      {peers.length === 0 ? null : openCategory === null ? (
         <div className="cat-overview" data-testid="cat-overview">
           {BROWSE_CATEGORIES.map((cat) => (
             <CategoryBlock

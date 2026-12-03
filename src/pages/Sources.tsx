@@ -1,0 +1,717 @@
+import { useRef, useState } from "react";
+import {
+  IMPORT_ERR_TEXT,
+  buildManifest,
+  ensureSeeded,
+  parseManifest,
+  removeSource,
+  setSourceEnabled,
+  upsertSource,
+  validateHttpsUrl,
+  type ImportErr,
+  type SourceEntry,
+} from "../state/sources";
+import { useToast } from "../components/Toast";
+import {
+  IconChevronDown,
+  IconClose,
+  IconDownload,
+  IconTrash,
+  IconUpload,
+} from "../icons";
+
+/**
+ * 源管理（docs §2.2「源管理」= 导航里的插件位）：
+ *  - 已导入源列表：名称 / 版本 / 来源（本地路径或 URL）/ 档次标签（L0 静态 | L1 脚本）/
+ *    风险标记（gray ⇒ 需开启成人开关）/ 启用开关 / 删除（二次确认，留墓碑不清收藏历史）/
+ *    详情展开（能力清单 + 校验状态）；
+ *  - 导入三通道（UI 层，真加载由 Runtime 后接）：① 清单 URL 或 JSON 粘贴 → 预览弹层（默认全选）→
+ *    确认导入；② 脚本 URL 单源导入；③ 本地文件（.json / .js）；
+ *    每个通道的错误分类提示：URL 不合法 / 非 https / 解析失败（另附获取失败与文件类型）；
+ *  - 导出：当前源列表 → blob 下载 `lunabox-sources.json`，内容可被本页导入通道重新解析；
+ *  - 所有写操作都经 useToast 给可见反馈，不静默。
+ */
+
+/** 错误分类 → 界面文案（三类必有：URL 不合法 / 非 https / 解析失败） */
+const ERR_LABEL: Record<ImportErr | "fetch-failed" | "bad-file", string> = {
+  "invalid-url": IMPORT_ERR_TEXT["invalid-url"],
+  "not-https": IMPORT_ERR_TEXT["not-https"],
+  "parse-failed": IMPORT_ERR_TEXT["parse-failed"],
+  "fetch-failed": "获取失败",
+  "bad-file": "文件类型不支持",
+};
+
+type ErrCode = keyof typeof ERR_LABEL;
+
+type ErrState = { channel: "manifest" | "script" | "file"; code: ErrCode; text: string };
+
+export type PreviewState = {
+  origin: string;
+  entries: SourceEntry[];
+  checked: boolean[];
+};
+
+function tierText(s: SourceEntry): string {
+  return s.tier === "L1" ? "L1 脚本" : "L0 静态";
+}
+
+function verifyText(s: SourceEntry): string {
+  return s.verify === "ok"
+    ? "校验通过"
+    : s.verify === "pending"
+      ? "待 Runtime 加载校验"
+      : "校验未通过";
+}
+
+/* ---------------- 导入预览弹层（通道 ① / ③ 共用） ---------------- */
+
+function PreviewModal({
+  preview,
+  list,
+  onCheck,
+  onClose,
+  onConfirm,
+}: {
+  preview: PreviewState;
+  list: SourceEntry[];
+  onCheck: (index: number) => void;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const selected = preview.checked.filter(Boolean).length;
+  return (
+    <div
+      className="pick-mask"
+      role="dialog"
+      aria-modal="true"
+      aria-label="导入预览"
+      data-testid="import-preview"
+    >
+      <div className="pick-panel src-preview">
+        <header className="pick-head">
+          <div>
+            <h2 className="pick-title">导入预览</h2>
+            <p className="pick-sub" data-testid="preview-origin">
+              {preview.origin} · {preview.entries.length} 条
+            </p>
+          </div>
+          <button
+            type="button"
+            className="pick-close"
+            data-testid="preview-close"
+            aria-label="关闭预览"
+            onClick={onClose}
+          >
+            <IconClose />
+          </button>
+        </header>
+
+        <ul className="src-preview-list">
+          {preview.entries.map((e, i) => {
+            const imported = list.some(
+              (s) => s.peerId === e.peerId && !s.deleted,
+            );
+            return (
+              <li
+                className="src-preview-item"
+                key={e.peerId}
+                data-testid={`preview-item-${i}`}
+              >
+                <label className="src-preview-row">
+                  <input
+                    type="checkbox"
+                    className="src-check"
+                    data-testid={`preview-check-${i}`}
+                    checked={preview.checked[i] ?? false}
+                    onChange={() => onCheck(i)}
+                  />
+                  <span className="src-preview-main">
+                    <span className="src-preview-name">
+                      {e.name}
+                      <span className="src-tag" data-testid={`preview-imported-${i}`}>
+                        {imported ? "已导入" : "未导入"}
+                      </span>
+                    </span>
+                    <span className="src-preview-meta" data-testid={`preview-meta-${i}`}>
+                      v{e.version} · {tierText(e)} · {e.origin}
+                    </span>
+                    <span className="src-preview-desc">
+                      {e.description || "（无简介）"}
+                    </span>
+                  </span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className="scope-foot">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid="preview-cancel"
+            onClick={onClose}
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            data-testid="preview-confirm"
+            onClick={onConfirm}
+          >
+            导入所选（{selected}）
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- 单个源行 ---------------- */
+
+function SourceRow({
+  s,
+  i,
+  expanded,
+  confirming,
+  onToggle,
+  onAskDelete,
+  onCancelDelete,
+  onConfirmDelete,
+  onExpand,
+}: {
+  s: SourceEntry;
+  i: number;
+  expanded: boolean;
+  confirming: boolean;
+  onToggle: (next: boolean) => void;
+  onAskDelete: () => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: () => void;
+  onExpand: () => void;
+}) {
+  const longVerify = verifyText(s);
+  return (
+    <li
+      className="src-row"
+      data-testid={`src-row-${i}`}
+      data-peer={s.peerId}
+      data-enabled={s.enabled ? "1" : "0"}
+    >
+      <div className="src-main">
+        <div className="src-id">
+          <span className="src-name" data-testid={`src-name-${i}`}>
+            {s.name}
+          </span>
+          <span className="src-ver" data-testid={`src-ver-${i}`}>
+            v{s.version}
+          </span>
+        </div>
+        <p className="src-meta" data-testid={`src-meta-${i}`}>
+          <span className="src-k">来源 </span>
+          <span className="src-origin">{s.origin}</span>
+          <span className="src-tag src-tier" data-testid={`src-tier-${i}`}>
+            {tierText(s)}
+          </span>
+          <span
+            className={`src-tag src-risk is-${s.risk}`}
+            data-testid={`src-risk-${i}`}
+          >
+            {s.risk === "gray" ? "需开启成人开关" : "安全"}
+          </span>
+          <span
+            className={`src-tag src-verify is-${s.verify}`}
+            data-testid={`src-verify-${i}`}
+          >
+            {longVerify}
+          </span>
+        </p>
+        <p className="src-desc">{s.description}</p>
+      </div>
+
+      <div className="src-ops">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={s.enabled}
+          aria-label={`${s.enabled ? "停用" : "启用"} ${s.name}`}
+          className={`src-switch${s.enabled ? " is-on" : ""}`}
+          data-testid={`src-switch-${i}`}
+          onClick={() => onToggle(!s.enabled)}
+        >
+          <span className="src-knob" aria-hidden="true" />
+        </button>
+        <span className="src-state" data-testid={`src-state-${i}`}>
+          {s.enabled ? "已启用" : "已停用"}
+        </span>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          data-testid={`src-detail-${i}`}
+          aria-expanded={expanded}
+          onClick={onExpand}
+        >
+          <IconChevronDown
+            className={`btn-icon${expanded ? " is-up" : ""}`}
+          />
+          详情
+        </button>
+        {confirming ? (
+          <>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              data-testid={`src-del-ok-${i}`}
+              onClick={onConfirmDelete}
+            >
+              确认删除
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              data-testid={`src-del-cancel-${i}`}
+              onClick={onCancelDelete}
+            >
+              取消
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid={`src-del-${i}`}
+            onClick={onAskDelete}
+          >
+            <IconTrash className="btn-icon" />
+            删除
+          </button>
+        )}
+      </div>
+
+      {expanded ? (
+        <div className="src-detail-pane" data-testid={`src-detail-pane-${i}`}>
+          <h3 className="src-detail-h">能力清单</h3>
+          <ul className="src-caps" data-testid={`src-caps-${i}`}>
+            {s.capabilities.map((c) => (
+              <li key={c} className="src-tag">
+                {c}
+              </li>
+            ))}
+          </ul>
+          <h3 className="src-detail-h">校验状态</h3>
+          <p className="src-detail-p" data-testid={`src-verify-long-${i}`}>
+            {longVerify}
+            {s.verify === "ok" && s.importedAt > 0
+              ? ` · 导入于 ${new Date(s.importedAt).toLocaleString("zh-CN", {
+                  hour12: false,
+                })}`
+              : ""}
+          </p>
+          <p className="src-detail-p">来源：{s.origin}</p>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/* ---------------- 导入三通道（UI 层；真加载由 Runtime 后接） ---------------- */
+
+function slug(text: string): string {
+  return (
+    text
+      .replace(/[^a-zA-Z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .toLowerCase()
+      .slice(0, 48) || "source"
+  );
+}
+
+function makeScriptEntry(name: string, origin: string): SourceEntry {
+  return {
+    peerId: `script-${slug(origin)}`,
+    name,
+    version: "0.0.0",
+    origin,
+    tier: "L1",
+    risk: "safe",
+    description: `脚本源「${name}」：UI 层登记，待 Runtime 加载校验`,
+    capabilities: ["script", "playback"],
+    verify: "pending",
+    enabled: true,
+    importedAt: Date.now(),
+  };
+}
+
+function ErrLine({ err }: { err: ErrState }) {
+  return (
+    <p
+      className="src-err"
+      data-testid={`err-${err.channel}`}
+      data-code={err.code}
+      role="alert"
+    >
+      {ERR_LABEL[err.code]}：{err.text}
+    </p>
+  );
+}
+
+function ImportPanel({
+  list,
+  notify,
+  onImported,
+}: {
+  list: SourceEntry[];
+  notify: (msg: string) => void;
+  onImported: (next: SourceEntry[]) => void;
+}) {
+  const [manifestUrl, setManifestUrl] = useState("");
+  const [scriptUrl, setScriptUrl] = useState("");
+  const [err, setErr] = useState<ErrState | null>(null);
+  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const fail = (channel: ErrState["channel"], code: ErrCode, text: string) =>
+    setErr({ channel, code, text });
+
+  const openPreview = (origin: string, entries: SourceEntry[]) =>
+    setPreview({ origin, entries, checked: entries.map(() => true) });
+
+  const isJson = (text: string) =>
+    text.startsWith("{") || text.startsWith("[");
+
+  /** 通道 ①：清单 URL / 粘贴 JSON → 校验 → 预览弹层（默认全选） */
+  const importManifest = async () => {
+    const raw = manifestUrl.trim();
+    setErr(null);
+    if (!raw) {
+      fail("manifest", "invalid-url", "请先粘贴清单 URL 或导出的 JSON 文本");
+      return;
+    }
+    let text: string;
+    if (isJson(raw)) {
+      text = raw;
+    } else {
+      const check = validateHttpsUrl(raw);
+      if (!check.ok) {
+        fail("manifest", check.code, check.detail);
+        return;
+      }
+      try {
+        const res = await fetch(check.url.toString());
+        if (!res.ok) {
+          fail("manifest", "fetch-failed", `HTTP ${res.status}：${check.url}`);
+          return;
+        }
+        text = await res.text();
+      } catch (e) {
+        fail(
+          "manifest",
+          "fetch-failed",
+          `${check.url}：${e instanceof Error ? e.message : String(e)}`,
+        );
+        return;
+      }
+    }
+    const parsed = parseManifest(text);
+    if (!parsed.ok) {
+      fail("manifest", parsed.code, parsed.detail);
+      return;
+    }
+    openPreview(isJson(raw) ? "粘贴的 JSON" : raw, parsed.entries);
+  };
+
+  const confirmImport = () => {
+    if (!preview) return;
+    const chosen = preview.entries.filter((_, i) => preview.checked[i]);
+    if (chosen.length === 0) {
+      notify("未选择任何条目，未导入");
+      return;
+    }
+    let next: SourceEntry[] = [];
+    let added = 0;
+    let updated = 0;
+    for (const e of chosen) {
+      const existed = list.some((s) => s.peerId === e.peerId && !s.deleted);
+      next = upsertSource({
+        ...e,
+        deleted: undefined,
+        importedAt: e.importedAt || Date.now(),
+      });
+      if (existed) updated += 1;
+      else added += 1;
+    }
+    setPreview(null);
+    onImported(next);
+    notify(`已导入 ${chosen.length} 个源（新增 ${added} · 更新 ${updated}）`);
+  };
+
+  /** 通道 ②：脚本 URL 单源导入（只校验地址，加载交给 Runtime） */
+  const importScript = () => {
+    const raw = scriptUrl.trim();
+    setErr(null);
+    if (!raw) {
+      fail("script", "invalid-url", "请粘贴脚本 URL（https://…/*.js）");
+      return;
+    }
+    const check = validateHttpsUrl(raw);
+    if (!check.ok) {
+      fail("script", check.code, check.detail);
+      return;
+    }
+    const url = check.url;
+    const base = url.pathname.split("/").filter(Boolean).pop() ?? "script";
+    const name = base.replace(/\.m?js$/i, "") || "script";
+    onImported(upsertSource(makeScriptEntry(name, url.toString())));
+    setScriptUrl("");
+    notify(`已登记脚本源「${name}」（L1 · 待 Runtime 加载校验）`);
+  };
+
+  /** 通道 ③：本地文件（.json 走预览；.js / .mjs 单源登记） */
+  const onFile = async (file: File) => {
+    setErr(null);
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith(".json")) {
+      let text = "";
+      try {
+        text = await file.text();
+      } catch {
+        fail("file", "parse-failed", `读取文件失败：${file.name}`);
+        return;
+      }
+      const parsed = parseManifest(text);
+      if (!parsed.ok) {
+        fail("file", parsed.code, `${file.name}：${parsed.detail}`);
+        return;
+      }
+      openPreview(file.name, parsed.entries);
+      notify(`已读取 ${file.name}：${parsed.entries.length} 条待确认导入`);
+      return;
+    }
+    if (lower.endsWith(".js") || lower.endsWith(".mjs")) {
+      const name = file.name.replace(/\.m?js$/i, "") || "script";
+      onImported(upsertSource(makeScriptEntry(name, `local:${file.name}`)));
+      notify(`已登记本地脚本「${name}」（L1 · 待 Runtime 加载校验）`);
+      return;
+    }
+    fail("file", "bad-file", `${file.name}：只接受 .json / .js 文件`);
+  };
+
+  return (
+    <section className="src-import" data-testid="import-panel">
+      <h2 className="src-h">导入</h2>
+      <div className="src-channels">
+        <div className="src-channel" data-testid="ch-manifest">
+          <h3 className="src-ch-title">① 源清单</h3>
+          <p className="src-ch-hint">
+            粘贴清单 https URL，或直接粘贴导出的 JSON 文本
+          </p>
+          <form
+            className="src-field"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void importManifest();
+            }}
+          >
+            <input
+              className="src-input"
+              data-testid="manifest-input"
+              value={manifestUrl}
+              placeholder="https://example.com/manifest.json"
+              aria-label="清单 URL 或 JSON"
+              spellCheck={false}
+              onChange={(e) => setManifestUrl(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm"
+              data-testid="manifest-parse"
+            >
+              解析并预览
+            </button>
+          </form>
+          {err?.channel === "manifest" ? <ErrLine err={err} /> : null}
+        </div>
+
+        <div className="src-channel" data-testid="ch-script">
+          <h3 className="src-ch-title">② 脚本 URL</h3>
+          <p className="src-ch-hint">单个 L1 脚本源，登记后待 Runtime 加载</p>
+          <form
+            className="src-field"
+            onSubmit={(e) => {
+              e.preventDefault();
+              importScript();
+            }}
+          >
+            <input
+              className="src-input"
+              data-testid="script-input"
+              value={scriptUrl}
+              placeholder="https://example.com/source.js"
+              aria-label="脚本 URL"
+              spellCheck={false}
+              onChange={(e) => setScriptUrl(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm"
+              data-testid="script-import"
+            >
+              导入
+            </button>
+          </form>
+          {err?.channel === "script" ? <ErrLine err={err} /> : null}
+        </div>
+
+        <div className="src-channel" data-testid="ch-file">
+          <h3 className="src-ch-title">③ 本地文件</h3>
+          <p className="src-ch-hint">选择 .json 清单或 .js 脚本文件</p>
+          <input
+            ref={fileRef}
+            type="file"
+            className="src-file"
+            data-testid="file-input"
+            accept=".json,.js,.mjs,application/json,text/javascript"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void onFile(f);
+            }}
+          />
+          <p className="src-ch-hint">
+            <IconUpload className="btn-icon" />
+            文件只在本机读取，不上传
+          </p>
+          {err?.channel === "file" ? <ErrLine err={err} /> : null}
+        </div>
+      </div>
+
+      {preview ? (
+        <PreviewModal
+          preview={preview}
+          list={list}
+          onCheck={(i) =>
+            setPreview((p) =>
+              p
+                ? {
+                    ...p,
+                    checked: p.checked.map((c, j) => (j === i ? !c : c)),
+                  }
+                : p,
+            )
+          }
+          onClose={() => setPreview(null)}
+          onConfirm={confirmImport}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+/* ---------------- 页面 ---------------- */
+
+export default function Sources() {
+  const { notify, node } = useToast();
+  const [list, setList] = useState<SourceEntry[]>(() =>
+    ensureSeeded().filter((s) => !s.deleted),
+  );
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+
+  const toggle = (s: SourceEntry, next: boolean) => {
+    setList(
+      setSourceEnabled(s.peerId, next).filter((x) => !x.deleted),
+    );
+    notify(
+      next
+        ? `已启用「${s.name}」`
+        : `已停用「${s.name}」：其条目将标为来源不可用`,
+    );
+  };
+
+  const doDelete = (s: SourceEntry) => {
+    setList(removeSource(s.peerId).filter((x) => !x.deleted));
+    setConfirming(null);
+    setExpanded(null);
+    notify(`已删除「${s.name}」：收藏与历史保留，条目标为来源不可用`);
+  };
+
+  const exportManifest = () => {
+    try {
+      const text = buildManifest(list);
+      const blob = new Blob([text], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "lunabox-sources.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      notify(`已导出 ${list.length} 个源 → lunabox-sources.json`);
+    } catch (e) {
+      notify(`导出失败：${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  return (
+    <div className="page page-sources" data-testid="page-sources">
+      <header className="src-head">
+        <div className="src-head-text">
+          <h1 className="page-title">源管理</h1>
+          <p className="page-note" data-testid="src-count">
+            已导入 {list.length} 个源 · 档次标签与校验状态只在此显示，UI 不因档次区别对待
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          data-testid="export-btn"
+          onClick={exportManifest}
+        >
+          <IconDownload className="btn-icon" />
+          导出清单
+        </button>
+      </header>
+
+      <section className="src-list-sec">
+        <h2 className="src-h">已导入源</h2>
+        {list.length === 0 ? (
+          <div className="lib-empty" data-testid="src-empty">
+            <p className="lib-empty-text">还没有导入任何源</p>
+            <p className="lib-empty-sub">
+              用下面三个通道导入清单 URL、脚本 URL 或本地文件
+            </p>
+          </div>
+        ) : (
+          <ul className="src-list" data-testid="src-list">
+            {list.map((s, i) => (
+              <SourceRow
+                key={s.peerId}
+                s={s}
+                i={i}
+                expanded={expanded === s.peerId}
+                confirming={confirming === s.peerId}
+                onToggle={(next) => toggle(s, next)}
+                onAskDelete={() => setConfirming(s.peerId)}
+                onCancelDelete={() => setConfirming(null)}
+                onConfirmDelete={() => doDelete(s)}
+                onExpand={() =>
+                  setExpanded(expanded === s.peerId ? null : s.peerId)
+                }
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <ImportPanel
+        list={list}
+        notify={notify}
+        onImported={(next) => setList(next.filter((s) => !s.deleted))}
+      />
+
+      {node}
+    </div>
+  );
+}

@@ -1896,3 +1896,1006 @@ button.card:hover {
     flex-basis: 132px;
   }
 }
+
+/* ============ UI-3b/3c 追加：我的片库 / 源管理（全部走 token，无 hex） ============ */
+/* UI-3c：补齐源管理 .src-* 样式（此前 0 定义）；下方「片库」段仍属 UI-3b。 */
+
+/* --- 源管理：页头（标题块 + 右侧导出） --- */
+.page-sources {
+  max-width: 1040px;
+}
+
+.src-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.src-head-text {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+/* 区块标题（已导入源 / 导入） */
+.src-h {
+  margin: 26px 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.src-list-sec:first-of-type .src-h {
+  margin-top: 18px;
+}
+
+/* --- 已导入源列表：行间空隙 12px --- */
+.src-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+}
+
+/* --- 单个源行：左信息两行 + 右操作区；行高 ≥56px --- */
+.src-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 56px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+}
+
+.src-main {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 第 1 行：源名 + 版本 */
+.src-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.src-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.src-ver {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+/* 第 2 行：来源 + 档次 / 风险 / 校验标签 */
+.src-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.src-k {
+  color: var(--text-dim);
+}
+
+.src-origin {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.src-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+/* 标签（档次 / 风险 / 校验，源管理与片库共用） */
+.src-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+
+.src-tier {
+  color: var(--text-dim);
+}
+
+/* 风险徽标：gray ⇒ --warn 系 token（安全态走 accent） */
+.src-risk.is-gray {
+  border-color: var(--warn);
+  background: transparent;
+  color: var(--warn);
+}
+
+.src-risk.is-safe {
+  border-color: var(--accent);
+  background: transparent;
+  color: var(--accent-strong);
+}
+
+.src-verify.is-ok {
+  border-color: var(--accent);
+  background: transparent;
+  color: var(--accent-strong);
+}
+
+.src-verify.is-pending {
+  border-color: var(--warn);
+  background: transparent;
+  color: var(--warn);
+}
+
+.src-verify.is-fail {
+  border-color: var(--err);
+  background: transparent;
+  color: var(--err);
+}
+
+/* --- 右侧操作区：开关 / 状态 / 展开 / 删除，整体右对齐、可换行 --- */
+.src-ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.src-state {
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* 启用开关（源管理与设置页共用同一个类，不另造） */
+.src-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition:
+    background var(--fade-in-ms) ease,
+    border-color var(--fade-in-ms) ease;
+}
+
+.src-switch:hover {
+  border-color: var(--accent);
+}
+
+.src-switch.is-on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.src-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.src-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition:
+    transform var(--fade-in-ms) ease,
+    background var(--fade-in-ms) ease;
+}
+
+.src-switch.is-on .src-knob {
+  transform: translateX(16px);
+  background: var(--text);
+}
+
+/* --- 详情展开面板：行内右侧/整宽面板，内容可滚 --- */
+.src-detail-pane {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(480px, 100%);
+  max-height: 320px;
+  overflow-y: auto;
+  margin-left: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.src-detail-h {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.src-detail-p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.src-caps {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+
+/* --- 导入三通道：URL / 脚本 / 本地文件分区（各带标题与说明） --- */
+.src-import {
+  margin-top: 8px;
+}
+
+.src-channels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.src-channel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+}
+
+.src-ch-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.src-ch-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
+.src-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.src-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+
+.src-input::placeholder {
+  color: var(--text-dim);
+}
+
+.src-input:focus {
+  border-color: var(--accent);
+}
+
+.src-file {
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.src-err {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--err);
+  overflow-wrap: anywhere;
+}
+
+/* --- 导入预览弹层：居中面板，列表可滚，底部固定操作条 --- */
+.src-preview {
+  width: min(560px, 100%);
+  max-height: 84vh;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+}
+
+.src-preview .pick-head {
+  padding: 16px 16px 0;
+}
+
+.src-preview-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 12px 16px;
+}
+
+.src-preview-item {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+}
+
+.src-preview-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+.src-preview-row:hover {
+  border-color: var(--accent);
+}
+
+.src-check {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+.src-preview-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.src-preview-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.src-preview-meta {
+  font-size: 12px;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.src-preview-desc {
+  font-size: 12px;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+/* 底部固定「取消 / 导入 N 项」 */
+.src-preview .scope-foot {
+  position: sticky;
+  bottom: 0;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* --- 窄屏兜底：操作区换行、三通道单列、不横向溢出 --- */
+@media (max-width: 719.98px) {
+  .src-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .src-ops {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .src-main {
+    flex-basis: 100%;
+  }
+
+  .src-detail-pane {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .src-channels {
+    grid-template-columns: 1fr;
+  }
+
+  .src-field .btn {
+    flex: 0 0 auto;
+  }
+}
+
+/* --- 片库：三栏互斥的分栏 --- */
+.lib-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lib-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lib-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  color: var(--text-dim);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.lib-tab:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.lib-tab.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.lib-tab-n {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-xl);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.lib-tab.is-on .lib-tab-n {
+  background: var(--stage-veil);
+}
+
+.lib-pane {
+  margin-top: 16px;
+}
+
+/* --- 空态（片库三栏与源管理列表共用）：文案 + 可执行入口 --- */
+.lib-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 22px 16px;
+  border: 1px dashed var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.lib-empty-text {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.lib-empty-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+/* --- 收藏卡：卡外套一层放「取消收藏」按钮（button 不嵌套） --- */
+.lib-cell {
+  position: relative;
+}
+
+.lib-fav-del {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  display: flex;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--stage-veil);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.lib-fav-del:hover {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.lib-fav-del svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+/* --- 片库：历史栏 --- */
+.lib-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.lib-count {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.lib-confirm {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.lib-hist {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+
+.lib-hist-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.lib-hist-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lib-hist-main:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.lib-hist-main:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.lib-hist-title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-hist-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.lib-hist-src {
+  color: var(--text);
+}
+
+.lib-hist-pos {
+  font-variant-numeric: tabular-nums;
+}
+
+.lib-na {
+  padding: 1px 6px;
+  border: 1px solid var(--warn);
+  border-radius: var(--r-sm);
+  color: var(--warn);
+  font-size: 11px;
+}
+
+.lib-hist-del {
+  flex: 0 0 auto;
+  align-self: center;
+  display: flex;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.lib-hist-del:hover {
+  border-color: var(--err);
+  color: var(--err);
+}
+
+.lib-hist-del svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+/* --- 片库：本机源栏 --- */
+.lib-src {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+
+.lib-src-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+}
+
+.lib-src-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-src-state {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.lib-src-state.is-on {
+  color: var(--accent-strong);
+}
+
+/* --- 写操作反馈条（片库 / 源管理共用） --- */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 60;
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 10px 16px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  box-shadow: 0 14px 34px var(--stage-veil);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* --- 首页舞台：当前源集合指示（docs §2.1 顶部当前源） --- */
+.stage-sources {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 190px);
+  margin: 0;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.stage-sources-k {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--stage-veil);
+  color: var(--text-dim);
+}
+
+.stage-sources-names {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 2px 10px var(--stage-veil);
+}
+
+/* --- 详情抽屉：收藏开关（docs §2.4 收藏在画面内操作） --- */
+.drawer-fav {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.drawer-fav:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.drawer-fav.is-on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--text);
+}
+
+.drawer-fav svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+/* ============ UI-3c 追加：设置页（五组；全部走 token，无 hex） ============ */
+
+.page-settings {
+  max-width: 760px;
+}
+
+.set-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.set-h {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* 每组一行标题 + 控件：文字块左、控件右；窄屏换行不溢出 */
+.set-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.set-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.set-label {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.set-hint {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
+.set-ctrl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.set-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.set-diag {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+/* 存储：占用汇总表 */
+.set-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+}
+
+.set-usage-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.set-usage-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.set-usage-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.set-usage-key {
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.set-usage-bytes {
+  flex: 0 0 auto;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 二次确认操作条 */
+.set-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.set-confirm-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.set-confirm-check input {
+  accent-color: var(--accent);
+}
+
+/* 关于 */
+.set-about {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.set-about-row {
+  display: flex;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.set-about-row dt {
+  flex: 0 0 72px;
+  color: var(--text-dim);
+}
+
+.set-about-row dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.set-about-row a {
+  color: var(--accent-strong);
+}
+
+.set-reset {
+  margin-top: 24px;
+}
+
+/* --- 设置页窄屏兜底 --- */
+@media (max-width: 719.98px) {
+  .set-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .set-ctrl {
+    width: 100%;
+  }
+}
