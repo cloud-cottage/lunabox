@@ -6,10 +6,10 @@ import type {
 } from "../fixtures/ppp-view";
 import { IconClose } from "../icons";
 
-/** 风险标记文案：gray 必须显式标「需成人开关」（docs §2.2 / 本单 A） */
+/** 风险标记文案：gray 必须显式标「需开启成人开关」（docs §2.2 / 本单 A） */
 const RISK_TEXT: Record<RiskLevel, string> = {
   safe: "安全",
-  gray: "需成人开关",
+  gray: "需开启成人开关",
   forbidden: "禁止播放",
 };
 

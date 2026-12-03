@@ -296,7 +296,11 @@ export default function Controls({
         aria-valuemin={0}
         aria-valuemax={Math.max(1, Math.round(duration))}
         aria-valuenow={Math.round(shownSec)}
-        aria-valuetext={`${fmtTime(shownSec)} / ${fmtTime(duration)}`}
+        aria-valuetext={
+          Number.isFinite(duration) && duration > 0
+            ? `${fmtTime(Math.min(shownSec, duration))} / ${fmtTime(duration)}`
+            : `已播 ${fmtTime(Math.max(shownSec, 0))}`
+        }
         onPointerDown={onSeekDown}
         onPointerMove={onSeekMove}
         onPointerUp={onSeekUp}
@@ -333,9 +337,15 @@ export default function Controls({
         </button>
 
         <span className="ctl-time" data-testid="ctl-time">
-          {fmtTime(shownSec)}
-          <span className="ctl-time-sep"> / </span>
-          {fmtTime(duration)}
+          {Number.isFinite(duration) && duration > 0 ? (
+            <>
+              {fmtTime(Math.min(shownSec, duration))}
+              <span className="ctl-time-sep"> / </span>
+              {fmtTime(duration)}
+            </>
+          ) : (
+            <>已播 {fmtTime(Math.max(shownSec, 0))}</>
+          )}
         </span>
 
         <div className="ctl-spacer" />

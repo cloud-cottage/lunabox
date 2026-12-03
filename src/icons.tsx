@@ -200,3 +200,75 @@ export function IconPip({ className }: IconProps) {
     </svg>
   );
 }
+
+/** 分类页：剧集 */
+export function IconTv({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="3.5" y="7.5" width="17" height="11.5" rx="2" />
+      <path d="m8.6 3.6 3.4 3.9 3.4-3.9" />
+      <path d="M9.5 12.2h5" />
+    </svg>
+  );
+}
+
+/** 分类页：电影 */
+export function IconFilm({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="3.5" y="5" width="17" height="14" rx="2.2" />
+      <path d="M8 5v14M16 5v14M3.5 12h17M3.5 8.5h4.5M3.5 15.5h4.5M16 8.5h4.5M16 15.5h4.5" />
+    </svg>
+  );
+}
+
+/** 分类页：短片 */
+export function IconShort({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M13.4 3.5 5.8 13.2h5.3l-.9 7.3 7.7-9.8h-5.3z" />
+    </svg>
+  );
+}
+
+/** 分类页：纪录片 */
+export function IconDoc({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M6.2 3.8h7.4l4.2 4.2v12.2H6.2z" />
+      <path d="M13.6 3.8v4.2h4.2M9 12.4h6M9 15.8h6" />
+    </svg>
+  );
+}
+
+/** 重试（分类块 / 分栏独立重试） */
+export function IconRefresh({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5" />
+      <path d="M19.7 4.6v4.2h-4.2" />
+    </svg>
+  );
+}
+
+/** 搜索页：范围 */
+export function IconFilter({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M4 7.5h16M4 12h16M4 16.5h16" />
+      <circle cx="9" cy="7.5" r="1.9" />
+      <circle cx="15" cy="12" r="1.9" />
+      <circle cx="8" cy="16.5" r="1.9" />
+    </svg>
+  );
+}
+
+/** 搜索页：历史 */
+export function IconClock({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <circle cx="12" cy="12" r="8.2" />
+      <path d="M12 7.4V12l3.2 2" />
+    </svg>
+  );
+}

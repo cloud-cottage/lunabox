@@ -2,13 +2,9 @@ import { useEffect } from "react";
 import { RouterProvider, useRouter } from "./router";
 import Shell from "./components/Shell";
 import Home from "./pages/Home";
-import {
-  CategoryPage,
-  LibraryPage,
-  SearchPage,
-  SettingsPage,
-  SourcesPage,
-} from "./pages/Placeholders";
+import CategoryPage from "./pages/Category";
+import SearchPage from "./pages/Search";
+import { LibraryPage, SettingsPage, SourcesPage } from "./pages/Placeholders";
 
 const KNOWN_ROUTES = [
   "/",

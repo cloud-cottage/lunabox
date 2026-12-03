@@ -1,0 +1,643 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { useRouter } from "../router";
+import {
+  BROWSE_PEERS,
+  fetchSearch,
+  isAbortError,
+  type BrowseItem,
+} from "../fixtures/browse";
+import { loadGridCols, type GridCols } from "../state/settings";
+import {
+  HISTORY_LIMIT,
+  clearHistory,
+  loadScope,
+  pushHistory,
+  readHistory,
+  saveScope,
+  type ScopeMode,
+  type SearchScope,
+} from "../state/search";
+import PosterCard, { posterData } from "../components/PosterCard";
+import Player from "../components/Player/Player";
+import {
+  IconChevronLeft,
+  IconClose,
+  IconFilter,
+  IconRefresh,
+  IconSearch,
+} from "../icons";
+
+/**
+ * 搜索页（docs §2.2「搜索」一行）：
+ *  顶部搜索框 + 右侧「范围」按钮 —— 三档（单源 / 多源 / 综合），存 `flow.searchScope`，
+ *   与首页源选择 `flow.sources` 互不影响（两套键、两套语义）；
+ *  未搜索时展示本地历史（≤20 条、去重置顶、点击重搜、可清空，走 state/search.ts 的 API）；
+ *  结果用 PosterCard（封面 / 更新标记 / 标题 / 作者或源名 / 播放数）；
+ *  综合模式首栏「全部」把标题完全相等且 type 相同的条目合并成一张卡并标「N 个来源」，
+ *  后续分栏为各源原始结果；
+ *  各源独立请求、独立到达、独立失败（单源失败只影响自己分栏，可单独重试）；
+ *  点合并卡 → 来源选择弹层 → 选定后进播放器（复用 <Player>，多一个返回按钮）。
+ */
+
+/** fixture 的两个自造源 = 「全部已启用源」（与首页 flow.sources 互不影响） */
+const VALID_PEERS = BROWSE_PEERS.map((p) => p.peerId);
+
+function peerName(id: string): string {
+  return BROWSE_PEERS.find((p) => p.peerId === id)?.name ?? id;
+}
+
+const MODES: { key: ScopeMode; label: string; hint: string }[] = [
+  { key: "single", label: "单源", hint: "只搜一个源" },
+  { key: "multi", label: "多源", hint: "搜所选的若干个源" },
+  { key: "all", label: "综合", hint: "全部已启用源" },
+];
+
+type SecStatus = "loading" | "ok" | "error";
+
+type Section = {
+  peerId: string;
+  status: SecStatus;
+  items: BrowseItem[];
+  /** 第几次尝试（单源失败注入只作用于第 1 次，重试即成功） */
+  attempt: number;
+};
+
+/** 综合模式合并卡：标题完全相等 + type 相同 → 一条记录、多个来源 */
+type MergeRec = { item: BrowseItem; peers: string[] };
+
+/** M1 本地代理信息（Tauri command：proxy_info），与首页同一来源 */
+type ProxyInfo = { port: number; token: string };
+
+function proxiedUrl(raw: string, info: ProxyInfo): string {
+  return `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(raw)}&t=${info.token}`;
+}
+
+export default function Search() {
+  const { query, navigate } = useRouter();
+  const routeQ = query.get("q") ?? "";
+  const [text, setText] = useState(routeQ);
+  const [scope, setScope] = useState<SearchScope>(() => loadScope(VALID_PEERS));
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [history, setHistory] = useState<string[]>(() => readHistory());
+  const [sections, setSections] = useState<Section[]>([]);
+  const [picker, setPicker] = useState<BrowseItem[] | null>(null);
+  const [playing, setPlaying] = useState<BrowseItem | null>(null);
+  const [proxy, setProxy] = useState<ProxyInfo | null>(null);
+  const [cols] = useState<GridCols>(() => loadGridCols());
+  /** 同词重搜（历史点击 / 再次提交）时强制重跑一遍 */
+  const [rerun, setRerun] = useState(0);
+
+  const term = routeQ.trim();
+  const scopeKey = `${scope.mode}:${[...scope.peerIds].sort().join(",")}`;
+  const pending = sections.some((s) => s.status === "loading");
+  const total = sections.reduce((n, s) => n + s.items.length, 0);
+
+  const seqRef = useRef<Record<string, number>>({});
+  const acsRef = useRef<Record<string, AbortController>>({});
+  const pushedRef = useRef("");
+
+  const scopeLabel =
+    scope.mode === "all"
+      ? "综合"
+      : scope.mode === "single"
+        ? `单源 · ${peerName(scope.peerIds[0] ?? VALID_PEERS[0])}`
+        : `多源 · ${scope.peerIds.length}`;
+
+  // 宿主本地代理：浏览器预览不可用 → 演示占位（与首页一致，不伪造播放成功）
+  useEffect(() => {
+    let alive = true;
+    try {
+      invoke<ProxyInfo>("proxy_info")
+        .then((info) => {
+          if (alive) setProxy(info);
+        })
+        .catch(() => {
+          if (alive) setProxy(null);
+        });
+    } catch {
+      if (alive) setProxy(null);
+    }
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // 路由 q → 输入框回填（侧栏全局搜索同样走 /search?q=…）
+  useEffect(() => {
+    setText(routeQ);
+  }, [routeQ]);
+
+  /** 单源请求：只动自己那一栏（独立到达 / 独立失败 / 独立取消） */
+  const runPeer = (peerId: string, q: string, attempt: number) => {
+    const seq = (seqRef.current[peerId] ?? 0) + 1;
+    seqRef.current[peerId] = seq;
+    acsRef.current[peerId]?.abort();
+    const ac = new AbortController();
+    acsRef.current[peerId] = ac;
+    setSections((prev) =>
+      prev.map((s) =>
+        s.peerId === peerId
+          ? { ...s, status: "loading", items: [], attempt }
+          : s,
+      ),
+    );
+    fetchSearch(peerId, q, { signal: ac.signal, attempt })
+      .then((items) => {
+        if (ac.signal.aborted || seqRef.current[peerId] !== seq) return;
+        setSections((prev) =>
+          prev.map((s) =>
+            s.peerId === peerId ? { ...s, status: "ok", items } : s,
+          ),
+        );
+      })
+      .catch((err: unknown) => {
+        if (
+          ac.signal.aborted ||
+          isAbortError(err) ||
+          seqRef.current[peerId] !== seq
+        )
+          return;
+        setSections((prev) =>
+          prev.map((s) =>
+            s.peerId === peerId ? { ...s, status: "error" } : s,
+          ),
+        );
+      });
+  };
+
+  // 换词 / 换范围档位 → 按当前档位的目标源重新搜索；旧请求一律 abort，过期响应丢弃
+  useEffect(() => {
+    if (!term) {
+      setSections([]);
+      return;
+    }
+    if (pushedRef.current !== term) {
+      pushedRef.current = term;
+      setHistory(pushHistory(term));
+    }
+    const targets = scope.mode === "all" ? VALID_PEERS : scope.peerIds;
+    setSections(
+      targets.map((id) => ({
+        peerId: id,
+        status: "loading" as SecStatus,
+        items: [],
+        attempt: 1,
+      })),
+    );
+    targets.forEach((id) => runPeer(id, term, 1));
+    return () => {
+      for (const ac of Object.values(acsRef.current)) ac.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeQ, scopeKey, rerun]);
+
+  /** 单源重试：只重跑该源，不影响其它分栏 */
+  const retry = (peerId: string) => {
+    if (!term) return;
+    const attempt =
+      (sections.find((s) => s.peerId === peerId)?.attempt ?? 1) + 1;
+    runPeer(peerId, term, attempt);
+  };
+
+  /** 提交搜索：改路由 q（触发上面的 effect）；同词则就地重跑 + 置顶历史 */
+  const submit = (raw: string) => {
+    const next = raw.trim();
+    if (!next) return;
+    if (next === routeQ) {
+      setHistory(pushHistory(next));
+      setRerun((n) => n + 1);
+      return;
+    }
+    navigate(`/search?q=${encodeURIComponent(next)}`, { replace: true });
+  };
+
+  const applyMode = (mode: ScopeMode) => {
+    const next: SearchScope =
+      mode === "all"
+        ? { mode: "all", peerIds: [] }
+        : mode === "single"
+          ? { mode: "single", peerIds: [scope.peerIds[0] ?? VALID_PEERS[0]] }
+          : {
+              mode: "multi",
+              peerIds:
+                scope.peerIds.length > 0 ? scope.peerIds : [...VALID_PEERS],
+            };
+    setScope(next);
+    saveScope(next);
+  };
+
+  const togglePeer = (id: string) => {
+    if (scope.mode === "all") return;
+    let ids: string[];
+    if (scope.mode === "single") {
+      ids = [id];
+    } else {
+      ids = scope.peerIds.includes(id)
+        ? scope.peerIds.filter((p) => p !== id)
+        : [...scope.peerIds, id];
+      if (ids.length === 0) return; // 多源至少留一个源
+    }
+    const next: SearchScope = { mode: scope.mode, peerIds: ids };
+    setScope(next);
+    saveScope(next);
+  };
+
+  /** 综合模式首栏：跨源合并（标题完全相等且 type 相同 → 一条） */
+  const merged = useMemo<MergeRec[]>(() => {
+    if (scope.mode !== "all") return [];
+    const map = new Map<string, MergeRec>();
+    for (const s of sections) {
+      for (const it of s.items) {
+        const key = `${it.title} ${it.type}`;
+        const rec = map.get(key);
+        if (rec) {
+          if (!rec.peers.includes(it.peerId)) rec.peers.push(it.peerId);
+        } else {
+          map.set(key, { item: it, peers: [it.peerId] });
+        }
+      }
+    }
+    return [...map.values()];
+  }, [sections, scope.mode]);
+
+  /** 点卡：多来源 → 来源选择弹层；单来源 → 直接进播放器 */
+  const openCard = (rec: MergeRec) => {
+    if (rec.peers.length <= 1) {
+      setPlaying(rec.item);
+      return;
+    }
+    setPicker(
+      sections
+        .flatMap((s) => s.items)
+        .filter((i) => i.title === rec.item.title && i.type === rec.item.type),
+    );
+  };
+
+  /** 普通结果卡（各源分栏）：单条单源，直接进播放器 */
+  const playItem = (item: BrowseItem) => setPlaying(item);
+
+  // ---- 进播放器（复用 <Player>，多一个返回按钮） ----
+  if (playing !== null) {
+    const stream = proxy ? proxiedUrl(playing.streamUrl, proxy) : "";
+    return (
+      <div className="page page-search" data-testid="search-player">
+        <div className="player-top">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid="player-back"
+            onClick={() => setPlaying(null)}
+          >
+            <IconChevronLeft className="btn-icon" />
+            返回搜索
+          </button>
+          <span className="player-title" data-testid="player-title">
+            {playing.title}
+          </span>
+        </div>
+        <div className="player-box">
+          <Player
+            stream={stream}
+            urn={`search:${playing.peerId}/${playing.id}#1-1`}
+            title={playing.title}
+            demo={!proxy}
+            demoHint="未连接宿主本地代理（浏览器预览），此处为占位画面；桌面壳内将经 127.0.0.1 本地代理播放。"
+          />
+        </div>
+        <p className="page-note" data-testid="player-source">
+          来源：{peerName(playing.peerId)}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="page page-search"
+      data-testid="page-search"
+      data-cols={cols}
+    >
+      <h1 className="page-title">搜索</h1>
+
+      <div className="search-bar">
+        <form
+          className="search-field"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit(text);
+          }}
+        >
+          <IconSearch className="search-field-icon" />
+          <input
+            className="search-field-input"
+            data-testid="search-input"
+            value={text}
+            placeholder="搜索标题 / 作者"
+            aria-label="搜索"
+            onChange={(e) => setText(e.target.value)}
+          />
+          {text ? (
+            <button
+              type="button"
+              className="search-clear"
+              data-testid="search-clear"
+              aria-label="清空输入"
+              onClick={() => setText("")}
+            >
+              <IconClose />
+            </button>
+          ) : null}
+        </form>
+
+        <div className="scope-wrap">
+          <button
+            type="button"
+            className="btn btn-ghost scope-btn"
+            data-testid="scope-toggle"
+            aria-expanded={scopeOpen}
+            onClick={() => setScopeOpen((o) => !o)}
+          >
+            <IconFilter className="btn-icon" />
+            <span data-testid="scope-label">范围 · {scopeLabel}</span>
+          </button>
+          {/* TODO-1: 范围弹层（三档 + 源勾选） */}
+          {scopeOpen ? (
+            <div
+              className="scope-pop"
+              role="dialog"
+              aria-label="搜索范围"
+              data-testid="scope-pop"
+            >
+              <p className="scope-hint" data-testid="scope-mode-hint">
+                {MODES.find((m) => m.key === scope.mode)?.hint} · 存
+                flow.searchScope，与首页源选择互不影响
+              </p>
+              <div className="scope-modes" role="group" aria-label="范围档位">
+                {MODES.map((m) => (
+                  <button
+                    key={m.key}
+                    type="button"
+                    className="chip"
+                    data-testid={`scope-${m.key}`}
+                    aria-pressed={scope.mode === m.key}
+                    onClick={() => applyMode(m.key)}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <ul className="scope-peers">
+                {VALID_PEERS.map((id) => {
+                  const on =
+                    scope.mode === "all" || scope.peerIds.includes(id);
+                  return (
+                    <li key={id}>
+                      <button
+                        type="button"
+                        className="scope-peer"
+                        data-testid={`scope-peer-${id}`}
+                        aria-pressed={on}
+                        disabled={scope.mode === "all"}
+                        onClick={() => togglePeer(id)}
+                      >
+                        <span
+                          className={`scope-dot${on ? " is-on" : ""}`}
+                          aria-hidden="true"
+                        />
+                        <span>{peerName(id)}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="scope-foot">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  data-testid="scope-close"
+                  onClick={() => setScopeOpen(false)}
+                >
+                  完成
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-testid="search-submit"
+          onClick={() => submit(text)}
+        >
+          搜索
+        </button>
+      </div>
+
+      {term === "" ? (
+        <section className="hist" data-testid="search-history">
+          <header className="hist-head">
+            <h2 className="res-title">搜索历史</h2>
+            <span className="hist-meta" data-testid="hist-count">
+              {history.length}/{HISTORY_LIMIT}
+            </span>
+            {history.length > 0 ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                data-testid="history-clear"
+                onClick={() => setHistory(clearHistory())}
+              >
+                清空
+              </button>
+            ) : null}
+          </header>
+          {history.length === 0 ? (
+            <p className="res-state" data-testid="history-empty">
+              暂无搜索历史
+            </p>
+          ) : (
+            <div className="hist-list" data-testid="hist-list">
+              {history.map((h) => (
+                <button
+                  key={h}
+                  type="button"
+                  className="chip hist-chip"
+                  data-testid={`hist-${h}`}
+                  onClick={() => submit(h)}
+                >
+                  {h}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : (
+        <>
+          <p className="res-summary" data-testid="res-summary">
+            「{term}」· 共 {total} 条结果
+          </p>
+          {/* TODO-2: 综合模式「全部」合并栏 + 各源分栏 */}
+          {scope.mode === "all" ? (
+            <section
+              className="res-sec"
+              data-testid="sec-all"
+              data-status={pending ? "loading" : merged.length ? "ok" : "empty"}
+            >
+              <header className="res-head">
+                <h2 className="res-title">全部</h2>
+                <span className="res-count" data-testid="count-all">
+                  {merged.length} 条 · 按标题合并
+                </span>
+              </header>
+              {merged.length === 0 ? (
+                <p className="res-state" data-testid="all-empty">
+                  {pending ? "加载中…" : "没有匹配结果"}
+                </p>
+              ) : (
+                <div className="card-grid" data-cols={cols} data-testid="grid-all">
+                  {merged.map((rec) => {
+                    const multi = rec.peers.length > 1;
+                    return (
+                      <PosterCard
+                        key={`${rec.item.title} ${rec.item.type}`}
+                        data={posterData(rec.item, {
+                          sub: multi
+                            ? rec.peers.map(peerName).join(" / ")
+                            : (rec.item.author ?? peerName(rec.item.peerId)),
+                          badge: multi
+                            ? `${rec.peers.length} 个来源`
+                            : undefined,
+                        })}
+                        peerId={rec.item.peerId}
+                        testId={`merged-${rec.item.id}`}
+                        onClick={() => openCard(rec)}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          {sections.map((s) => {
+            const name = peerName(s.peerId);
+            return (
+              <section
+                key={s.peerId}
+                className="res-sec"
+                data-testid={`sec-${s.peerId}`}
+                data-status={s.status}
+              >
+                <header className="res-head">
+                  <h2 className="res-title">{name}</h2>
+                  <span className="res-count" data-testid={`count-${s.peerId}`}>
+                    {s.status === "ok" ? `${s.items.length} 条` : ""}
+                  </span>
+                </header>
+
+                {s.status === "loading" ? (
+                  <p className="res-state" data-testid={`loading-${s.peerId}`}>
+                    {name} 加载中…
+                  </p>
+                ) : null}
+
+                {s.status === "error" ? (
+                  <div className="res-state" data-testid={`error-${s.peerId}`}>
+                    <span>{name} 搜索失败</span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      data-testid={`retry-${s.peerId}`}
+                      onClick={() => retry(s.peerId)}
+                    >
+                      <IconRefresh className="btn-icon" />
+                      重试
+                    </button>
+                  </div>
+                ) : null}
+
+                {s.status === "ok" && s.items.length === 0 ? (
+                  <p className="res-state" data-testid={`empty-${s.peerId}`}>
+                    没有匹配结果
+                  </p>
+                ) : null}
+
+                {s.status === "ok" && s.items.length > 0 ? (
+                  <div
+                    className="card-grid"
+                    data-cols={cols}
+                    data-testid={`grid-${s.peerId}`}
+                  >
+                    {s.items.map((item) => (
+                      <PosterCard
+                        key={item.id}
+                        data={posterData(item, {
+                          sub: item.author ?? name,
+                        })}
+                        peerId={item.peerId}
+                        testId={`res-${item.id}`}
+                        onClick={() => playItem(item)}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+              </section>
+            );
+          })}
+          {/* TODO-3: 来源选择弹层 */}
+          {picker !== null ? (
+            <div
+              className="pick-mask"
+              role="dialog"
+              aria-modal="true"
+              aria-label="选择来源"
+              data-testid="source-pick"
+            >
+              <div className="pick-panel">
+                <header className="pick-head">
+                  <div>
+                    <h2 className="pick-title">选择来源</h2>
+                    <p className="pick-sub">{picker[0]?.title}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="pick-close"
+                    data-testid="pick-close"
+                    aria-label="关闭"
+                    onClick={() => setPicker(null)}
+                  >
+                    <IconClose />
+                  </button>
+                </header>
+                <ul className="pick-list">
+                  {picker.map((it) => (
+                    <li key={it.id}>
+                      <button
+                        type="button"
+                        className="pick-item"
+                        data-testid={`pick-${it.peerId}`}
+                        onClick={() => {
+                          setPicker(null);
+                          setPlaying(it);
+                        }}
+                      >
+                        <span className="pick-src">{peerName(it.peerId)}</span>
+                        <span className="pick-meta">
+                          {it.playCount !== undefined
+                            ? `播放 ${it.playCount}`
+                            : "播放 —"}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
