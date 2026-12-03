@@ -7,7 +7,7 @@
  *    未访问过源管理的全新 profile 里注册表为空 —— 首页仍走「无源」空态，未注册的 fixture 源视为可用。
  *  - 纯 localStorage，无网络。
  */
-import { BROWSE_PEERS } from "../fixtures/browse";
+import { BROWSE_PEERS, FIXTURE_ORIGIN_BROWSE, FIXTURE_ORIGIN_STAGE } from "../data";
 import { loadSettings } from "./settings";
 
 export type SourceTier = "L0" | "L1";
@@ -51,7 +51,7 @@ export const BUILTIN_SOURCES: SourceEntry[] = [
     name: p.name,
     demo: true,
     version: i === 0 ? "1.4.0" : "1.2.1",
-    origin: "src/fixtures/browse.ts（内置 fixture）",
+    origin: FIXTURE_ORIGIN_BROWSE,
     tier: "L0" as SourceTier,
     risk: (i === 0 ? "safe" : "gray") as SourceRisk,
     description: `示例${p.name}：分类 / 搜索 fixture 数据（占位，非真实内容）`,
@@ -65,7 +65,7 @@ export const BUILTIN_SOURCES: SourceEntry[] = [
     name: "演示源（本机静态）",
     demo: true,
     version: "1.0.0",
-    origin: "src/fixtures/ppp-view.ts（内置 fixture）",
+    origin: FIXTURE_ORIGIN_STAGE,
     tier: "L0",
     risk: "safe",
     description: "示例本机静态源：首页舞台与详情 fixture（占位，非真实内容）",

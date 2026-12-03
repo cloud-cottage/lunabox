@@ -6,7 +6,7 @@ import {
   fetchSearch,
   isAbortError,
   type BrowseItem,
-} from "../fixtures/browse";
+} from "../data";
 import { loadGridCols, type GridCols } from "../state/settings";
 import { ADULT_CHANGED_EVENT, isSourceVisible } from "../state/sources";
 import { recordHistory } from "../state/library";

@@ -9,7 +9,7 @@ import type {
   PppDetail,
   PppStream,
   RiskLevel,
-} from "../fixtures/ppp-view";
+} from "../data";
 import { hasFavorite, toggleFavorite } from "../state/library";
 import { IconBookmark, IconClose } from "../icons";
 

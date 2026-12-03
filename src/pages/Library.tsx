@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useRouter } from "../router";
-import { findBrowseItem } from "../fixtures/browse";
 import {
+  findBrowseItem,
   fixtureSections,
   fixtureStageItems,
   fixtureStreams,
-} from "../fixtures/ppp-view";
+} from "../data";
 import {
   isSourceAvailable,
   listedSources,

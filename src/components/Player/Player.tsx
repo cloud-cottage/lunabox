@@ -11,7 +11,7 @@ import Controls from "./Controls";
 import VideoSurface from "./VideoSurface";
 import { useProgress } from "./useProgress";
 import { useShortcuts } from "./useShortcuts";
-import type { PppSubtitle } from "../../fixtures/ppp-view";
+import type { PppSubtitle } from "../../data";
 
 type HlsErr = { fatal?: boolean; type?: string; details?: string };
 

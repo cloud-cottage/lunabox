@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import type { PppSubtitle } from "../../fixtures/ppp-view";
+import type { PppSubtitle } from "../../data";
 
 type Props = {
   videoRef: RefObject<HTMLVideoElement>;

@@ -13,7 +13,7 @@ import {
   fixtureStreams,
   fixtureWithSubs,
   type PppDetail,
-} from "../fixtures/ppp-view";
+} from "../data";
 import {
   ADULT_CHANGED_EVENT,
   DEMO_SOURCE,

@@ -1,4 +1,4 @@
-import type { BrowseItem } from "../fixtures/browse";
+import type { BrowseItem } from "../data";
 
 /**
  * 海报卡片（分类网格 / 横滑预览 / 搜索结果共用）：
