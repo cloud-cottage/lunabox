@@ -26,3 +26,19 @@ reqwest = { version = "0.12", features = ["stream"] }
 url = "2"
 percent-encoding = "2"
 rand = "0.8"
+
+# e2e 探针默认不构建、不随应用分发（release 包里多出 4.73MB 的 proxy_probe 就是它）。
+# 保留文件；跑 e2e 用：cargo build --features probe / cargo run --features probe --bin proxy_probe
+[[bin]]
+name = "proxy_probe"
+path = "src/bin/proxy_probe.rs"
+required-features = ["probe"]
+
+[features]
+probe = []
+
+[profile.release]
+lto = "thin"
+strip = true
+codegen-units = 1
+opt-level = "s"
