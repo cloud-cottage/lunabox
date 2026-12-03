@@ -76,7 +76,9 @@ export const BUILTIN_SOURCES: SourceEntry[] = [
   },
 ];
 
-export const DEMO_SOURCE: SourceEntry = BUILTIN_SOURCES[2];
+/** 内置舞台源（列表末条；runtime 档内置源只有 2 条，写死索引会越界） */
+export const DEMO_SOURCE: SourceEntry =
+  BUILTIN_SOURCES[BUILTIN_SOURCES.length - 1];
 
 function isStr(v: unknown): v is string {
   return typeof v === "string" && v.length > 0;

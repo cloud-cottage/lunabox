@@ -1,0 +1,119 @@
+{
+  "ppp": "0",
+  "note": "M2b 自造 L0 静态夹具（e2e-src/l0-demo.json）：仅供本地验收，不含任何真实站点 / 真实剧集 / 真实直链。播放地址为本地占位 http://127.0.0.1:5316/demo.m3u8 —— 允许 http 是因为走本地代理口径；浏览器内没有 Tauri 代理时预期「加载失败但 URL 正确」。",
+  "peer": {
+    "id": "demo-l0",
+    "name": "演示 L0 静态源",
+    "riskLevel": "safe"
+  },
+  "categories": [
+    {
+      "id": "cat-demo-series",
+      "label": "示例剧集",
+      "name": "示例剧集",
+      "desc": "自造的分集连载占位条目（L0 静态夹具，非真实内容）",
+      "icon": "tv",
+      "subs": ["全部", "示例子类甲", "示例子类乙"]
+    },
+    {
+      "id": "cat-demo-movie",
+      "label": "示例电影",
+      "name": "示例电影",
+      "desc": "自造的单片长度占位条目（L0 静态夹具，非真实内容）",
+      "icon": "film",
+      "subs": ["全部", "示例子类甲", "示例子类乙"]
+    }
+  ],
+  "items": [
+    {
+      "id": "s01",
+      "type": "series",
+      "title": "示例剧集 01",
+      "description": "第 1 条自造剧集占位简介（L0 静态夹具，非真实内容）。",
+      "tags": ["示例", "占位"],
+      "score": 7.4,
+      "categoryId": "cat-demo-series",
+      "sub": "示例子类甲",
+      "addedAt": 106,
+      "hot": 92,
+      "stats": { "plays": 1280, "likes": 264 },
+      "author": { "id": "author-1", "name": "示例作者 1" },
+      "status": "finished",
+      "episodeCount": 3,
+      "totalEpisodes": 6,
+      "entryEpisodeId": "pl-a-1",
+      "playlists": [
+        {
+          "id": "pl-a",
+          "kind": "line",
+          "label": "示例线路一",
+          "episodes": [
+            { "id": "pl-a-1", "index": 1, "label": "第 1 集", "episodeNumber": 1, "title": "示例分集 1", "durationSec": 1260, "urls": [{ "url": "http://127.0.0.1:5316/demo.m3u8", "kind": "hls", "format": "m3u8", "codec": "h264", "label": "示例流 720p" }] },
+            { "id": "pl-a-2", "index": 2, "label": "第 2 集", "episodeNumber": 2, "title": "示例分集 2", "durationSec": 1320, "urls": [{ "url": "http://127.0.0.1:5316/demo.m3u8", "kind": "hls", "format": "m3u8", "codec": "h264", "label": "示例流 720p" }] },
+            { "id": "pl-a-3", "index": 3, "label": "第 3 集", "episodeNumber": 3, "title": "示例分集 3", "durationSec": 1380, "urls": [{ "url": "http://127.0.0.1:5316/demo.m3u8", "kind": "hls", "format": "m3u8", "codec": "h264", "label": "示例流 720p" }] }
+          ]
+        },
+        {
+          "id": "pl-b",
+          "kind": "line",
+          "label": "示例线路二",
+          "episodes": [
+            { "id": "pl-b-1", "index": 1, "label": "第 1 集", "episodeNumber": 1, "title": "示例分集 1", "durationSec": 1260, "urls": [{ "url": "http://127.0.0.1:5316/demo.m3u8", "kind": "hls", "format": "m3u8", "codec": "h264", "label": "示例流 480p" }] },
+            { "id": "pl-b-2", "index": 2, "label": "第 2 集", "episodeNumber": 2, "title": "示例分集 2", "durationSec": 1320, "urls": [{ "url": "http://127.0.0.1:5316/demo.m3u8", "kind": "hls", "format": "m3u8", "codec": "h264", "label": "示例流 480p" }] },
+            { "id": "pl-b-3", "index": 3, "label": "第 3 集", "episodeNumber": 3, "title": "示例分集 3", "durationSec": 1380, "urls": [{ "url": "http://127.0.0.1:5316/demo.m3u8", "kind": "hls", "format": "m3u8", "codec": "h264", "label": "示例流 480p" }] }
+          ]
+        }
+      ]
+    },
+    { "id": "s02", "type": "series", "title": "示例剧集 02", "description": "第 2 条自造剧集占位简介（L0 静态夹具，非真实内容）。", "tags": ["示例", "占位"], "score": 6.8, "categoryId": "cat-demo-series", "sub": "示例子类甲", "addedAt": 105, "hot": 74, "stats": { "plays": 980, "likes": 171 }, "author": { "id": "author-2", "name": "示例作者 2" }, "status": "ongoing" },
+    { "id": "s03", "type": "series", "title": "示例剧集 03", "description": "第 3 条自造剧集占位简介（L0 静态夹具，非真实内容）。", "tags": ["示例", "占位"], "score": 8.1, "categoryId": "cat-demo-series", "sub": "示例子类甲", "addedAt": 104, "hot": 88, "stats": { "plays": 1560, "likes": 342 }, "author": { "id": "author-3", "name": "示例作者 3" }, "status": "finished" },
+    { "id": "s04", "type": "series", "title": "示例剧集 04", "description": "第 4 条自造剧集占位简介（L0 静态夹具，非真实内容）。", "tags": ["示例", "占位"], "score": 6.2, "categoryId": "cat-demo-series", "sub": "示例子类乙", "addedAt": 103, "hot": 51, "stats": { "plays": 640, "likes": 96 }, "author": { "id": "author-4", "name": "示例作者 4" }, "status": "ongoing" },
+    { "id": "s05", "type": "series", "title": "示例剧集 05", "description": "第 5 条自造剧集占位简介（L0 静态夹具，非真实内容）。", "tags": ["示例", "占位"], "score": 7.7, "categoryId": "cat-demo-series", "sub": "示例子类乙", "addedAt": 102, "hot": 69, "stats": { "plays": 1120, "likes": 205 }, "author": { "id": "author-5", "name": "示例作者 5" }, "status": "finished" },
+    { "id": "s06", "type": "series", "title": "示例剧集 06", "description": "第 6 条自造剧集占位简介（L0 静态夹具，非真实内容）。", "tags": ["示例", "占位"], "score": 5.9, "categoryId": "cat-demo-series", "sub": "示例子类乙", "addedAt": 101, "hot": 43, "stats": { "plays": 520, "likes": 61 }, "author": { "id": "author-6", "name": "示例作者 6" }, "status": "ongoing" },
+    {
+      "id": "m01",
+      "type": "movie",
+      "title": "示例电影 01",
+      "description": "第 1 条自造电影占位简介（L0 静态夹具，非真实内容）。",
+      "tags": ["示例", "占位"],
+      "score": 7.9,
+      "categoryId": "cat-demo-movie",
+      "sub": "示例子类甲",
+      "addedAt": 206,
+      "hot": 95,
+      "stats": { "plays": 2040, "likes": 512 },
+      "author": { "id": "author-7", "name": "示例作者 7" },
+      "status": "finished",
+      "episodeCount": 3,
+      "totalEpisodes": 6,
+      "entryEpisodeId": "pl-c-1",
+      "playlists": [
+        {
+          "id": "pl-c",
+          "kind": "line",
+          "label": "示例线路一",
+          "episodes": [
+            { "id": "pl-c-1", "index": 1, "label": "第 1 集", "episodeNumber": 1, "title": "示例分集 1", "durationSec": 5400, "urls": [{ "url": "http://127.0.0.1:5316/demo.m3u8", "kind": "hls", "format": "m3u8", "codec": "h264", "label": "示例流 1080p" }] },
+            { "id": "pl-c-2", "index": 2, "label": "第 2 集", "episodeNumber": 2, "title": "示例分集 2", "durationSec": 5460, "urls": [{ "url": "http://127.0.0.1:5316/demo.m3u8", "kind": "hls", "format": "m3u8", "codec": "h264", "label": "示例流 1080p" }] },
+            { "id": "pl-c-3", "index": 3, "label": "第 3 集", "episodeNumber": 3, "title": "示例分集 3", "durationSec": 5520, "urls": [{ "url": "http://127.0.0.1:5316/demo.m3u8", "kind": "hls", "format": "m3u8", "codec": "h264", "label": "示例流 1080p" }] }
+          ]
+        },
+        {
+          "id": "pl-d",
+          "kind": "line",
+          "label": "示例线路二",
+          "episodes": [
+            { "id": "pl-d-1", "index": 1, "label": "第 1 集", "episodeNumber": 1, "title": "示例分集 1", "durationSec": 5400, "urls": [{ "url": "http://127.0.0.1:5316/demo.m3u8", "kind": "hls", "format": "m3u8", "codec": "h264", "label": "示例流 720p" }] },
+            { "id": "pl-d-2", "index": 2, "label": "第 2 集", "episodeNumber": 2, "title": "示例分集 2", "durationSec": 5460, "urls": [{ "url": "http://127.0.0.1:5316/demo.m3u8", "kind": "hls", "format": "m3u8", "codec": "h264", "label": "示例流 720p" }] },
+            { "id": "pl-d-3", "index": 3, "label": "第 3 集", "episodeNumber": 3, "title": "示例分集 3", "durationSec": 5520, "urls": [{ "url": "http://127.0.0.1:5316/demo.m3u8", "kind": "hls", "format": "m3u8", "codec": "h264", "label": "示例流 720p" }] }
+          ]
+        }
+      ]
+    },
+    { "id": "m02", "type": "movie", "title": "示例电影 02", "description": "第 2 条自造电影占位简介（L0 静态夹具，非真实内容）。", "tags": ["示例", "占位"], "score": 6.5, "categoryId": "cat-demo-movie", "sub": "示例子类甲", "addedAt": 205, "hot": 77, "stats": { "plays": 1430, "likes": 288 }, "author": { "id": "author-8", "name": "示例作者 8" }, "status": "finished" },
+    { "id": "m03", "type": "movie", "title": "示例电影 03", "description": "第 3 条自造电影占位简介（L0 静态夹具，非真实内容）。", "tags": ["示例", "占位"], "score": 8.4, "categoryId": "cat-demo-movie", "sub": "示例子类甲", "addedAt": 204, "hot": 90, "stats": { "plays": 2310, "likes": 604 }, "author": { "id": "author-9", "name": "示例作者 9" }, "status": "finished" },
+    { "id": "m04", "type": "movie", "title": "示例电影 04", "description": "第 4 条自造电影占位简介（L0 静态夹具，非真实内容）。", "tags": ["示例", "占位"], "score": 6.1, "categoryId": "cat-demo-movie", "sub": "示例子类乙", "addedAt": 203, "hot": 58, "stats": { "plays": 770, "likes": 118 }, "author": { "id": "author-10", "name": "示例作者 10" }, "status": "finished" },
+    { "id": "m05", "type": "movie", "title": "示例电影 05", "description": "第 5 条自造电影占位简介（L0 静态夹具，非真实内容）。", "tags": ["示例", "占位"], "score": 7.2, "categoryId": "cat-demo-movie", "sub": "示例子类乙", "addedAt": 202, "hot": 66, "stats": { "plays": 1090, "likes": 197 }, "author": { "id": "author-11", "name": "示例作者 11" }, "status": "finished" },
+    { "id": "m06", "type": "movie", "title": "示例电影 06", "description": "第 6 条自造电影占位简介（L0 静态夹具，非真实内容）。", "tags": ["示例", "占位"], "score": 5.6, "categoryId": "cat-demo-movie", "sub": "示例子类乙", "addedAt": 201, "hot": 39, "stats": { "plays": 430, "likes": 52 }, "author": { "id": "author-12", "name": "示例作者 12" }, "status": "finished" }
+  ]
+}

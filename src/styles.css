@@ -2676,6 +2676,45 @@ button.card:hover {
   text-shadow: 0 2px 10px var(--stage-veil);
 }
 
+/* --- M2b：首页分区标题 + 错误面（两档同一结构；runtime 档显示 runtime 分区名 / 错误文案） --- */
+.stage-sections {
+  position: absolute;
+  top: 44px;
+  left: 16px;
+  right: 16px;
+  z-index: 5;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+  text-shadow: 0 2px 10px var(--stage-veil);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.stage-error {
+  position: absolute;
+  top: 64px;
+  left: 16px;
+  right: 16px;
+  z-index: 5;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--stage-veil);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+/* 没有错误时不占位（fixture 档恒为空 → 版式零变化） */
+.stage-error:empty {
+  display: none;
+}
+
 /* --- 详情抽屉：收藏开关（docs §2.4 收藏在画面内操作） --- */
 .drawer-fav {
   flex: 0 0 auto;

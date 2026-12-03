@@ -294,7 +294,7 @@ export default function Settings() {
         </Row>
         <Row
           label="数据源"
-          hint="runtime 未接入前请保持 fixture（M2a 口径）"
+          hint="fixture = 内置夹具；runtime = @ppp/runtime + 自造 L0 夹具 e2e-src/l0-demo.json（M2b 已接入，切换后刷新生效）"
           testid="set-datasource"
         >
           <Chips
@@ -303,7 +303,12 @@ export default function Settings() {
               { value: "fixture", label: "fixture" },
               { value: "runtime", label: "runtime" },
             ]}
-            onChange={(v) => update({ dataSource: v })}
+            onChange={(v) => {
+              if (v === s.dataSource) return;
+              update({ dataSource: v });
+              // 分档在模块加载时定：落盘后刷新页面，新档立即生效（M2b）
+              window.location.reload();
+            }}
             testid="set-datasource"
           />
         </Row>

@@ -6,8 +6,8 @@ import {
   type ComponentType,
 } from "react";
 import {
-  BROWSE_CATEGORIES,
   BROWSE_PEERS,
+  fetchCategories,
   fetchCategoryGrid,
   fetchCategoryPreview,
   isAbortError,
@@ -383,8 +383,32 @@ export default function Category() {
     : (peers[0]?.peerId ?? "");
   const [openId, setOpenId] = useState<string | null>(null);
   const [cols] = useState<GridCols>(() => loadGridCols());
+  /**
+   * M2b：分类列表经门面异步取（fixture 档 = 内置分类，微任务即回；runtime 档 = `runtime.categories()`）。
+   * 两档同一渲染结构：加载中 `cat-overview` 为空容器，到位后逐块渲染。
+   */
+  const [categories, setCategories] = useState<BrowseCategory[]>([]);
+  const [catStatus, setCatStatus] = useState<"loading" | "ok" | "error">(
+    "loading",
+  );
+  useEffect(() => {
+    let alive = true;
+    setCatStatus("loading");
+    fetchCategories()
+      .then((list) => {
+        if (!alive) return;
+        setCategories(list);
+        setCatStatus("ok");
+      })
+      .catch(() => {
+        if (alive) setCatStatus("error");
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
-  const openCategory = BROWSE_CATEGORIES.find((c) => c.id === openId) ?? null;
+  const openCategory = categories.find((c) => c.id === openId) ?? null;
 
   return (
     <div
@@ -420,15 +444,21 @@ export default function Category() {
 
       {peers.length === 0 ? null : openCategory === null ? (
         <div className="cat-overview" data-testid="cat-overview">
-          {BROWSE_CATEGORIES.map((cat) => (
-            <CategoryBlock
-              key={`${peerId}:${cat.id}`}
-              peerId={peerId}
-              category={cat}
-              cols={cols}
-              onOpen={(id) => setOpenId(id)}
-            />
-          ))}
+          {catStatus === "error" ? (
+            <div className="cat-state" data-testid="cat-error">
+              分类加载失败
+            </div>
+          ) : (
+            categories.map((cat) => (
+              <CategoryBlock
+                key={`${peerId}:${cat.id}`}
+                peerId={peerId}
+                category={cat}
+                cols={cols}
+                onOpen={(id) => setOpenId(id)}
+              />
+            ))
+          )}
         </div>
       ) : (
         <CategoryGrid

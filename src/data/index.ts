@@ -1,19 +1,22 @@
 /**
- * 本文件是 UI 与数据源之间唯一的缝；以后接 `@ppp/runtime` 只改这里。
+ * 本文件是 UI 与数据源之间唯一的缝；接 `@ppp/runtime` 只改这里。
  *
  * M2a：页面 / 组件一律 `from ".../data"`（本文件）取数据，不再直接 import `src/fixtures/*`。
- * 本单只换入口 —— 所有函数签名、常量与返回值与原 fixtures 逐字一致（常量为同一引用），
- * 不新增功能、不改文案、不改 DOM，行为零变化。
- * `DataSource` 开关本单只落盘（`flow.settings.dataSource`，默认 `fixture`），
- * runtime 接入留给后续分片。
+ * M2b：**所有导出按 `getDataSource()` 分支** —— fixture 走原实现（行为与 M2a 逐字一致），
+ * runtime 走 `src/data/runtimeProvider.ts`（`@ppp/runtime` + 自造 L0 夹具 `e2e-src/l0-demo.json`，
+ * peerId `demo-l0`）。runtime 分支的异步调用在首次使用时才懒初始化 runtime 单例
+ * （`runtimeProvider.getRuntime()` 缓存同一个 Promise），fixture 档不会触发任何 runtime 代码。
+ *
+ * 分档在模块加载时定（`RUNTIME`）：设置页切档后刷新页面生效。
  */
 import * as browseFixture from "../fixtures/browse";
 import * as pppViewFixture from "../fixtures/ppp-view";
 import { loadSettings, saveSettings } from "../state/settings";
+import * as runtimeProvider from "./runtimeProvider";
 
-/* ---------------- 数据源开关（占位：本单只存不接） ---------------- */
+/* ---------------- 数据源开关（M2a 落盘 → M2b 接 runtime） ---------------- */
 
-/** 数据源档位：fixture = 内置夹具；runtime = `@ppp/runtime`（本单未接） */
+/** 数据源档位：fixture = 内置夹具；runtime = `@ppp/runtime` */
 export type DataSource = "fixture" | "runtime";
 
 /** 读 `localStorage['flow.settings'].dataSource`，缺省 / 坏值一律 `fixture` */
@@ -21,17 +24,29 @@ export function getDataSource(): DataSource {
   return loadSettings().dataSource;
 }
 
-/** 只把开关存起来（合并写回 `flow.settings`；本单不接 runtime、不广播、不触发加载） */
+/** 只把开关存起来（合并写回 `flow.settings`；切档由设置页刷新页面后生效） */
 export function setDataSource(next: DataSource): void {
   saveSettings({ dataSource: next });
 }
 
+/** 本模块加载时的档位：fixture 走旧实现，runtime 走 runtimeProvider */
+const RUNTIME = getDataSource() === "runtime";
+
+/** 懒初始化 runtime 单例（首次调用才建，Promise 缓存；fixture 档永不调用） */
+export function getRuntime() {
+  return runtimeProvider.getRuntime();
+}
+
 /* ---------------- 源管理「来源」占位文案（值与从前逐字一致，仅字面量挪到缝这一侧） ---------------- */
 
-export const FIXTURE_ORIGIN_BROWSE = "src/fixtures/browse.ts（内置 fixture）";
-export const FIXTURE_ORIGIN_STAGE = "src/fixtures/ppp-view.ts（内置 fixture）";
+export const FIXTURE_ORIGIN_BROWSE = RUNTIME
+  ? "e2e-src/l0-demo.json（自造 L0 静态夹具 · @ppp/runtime）"
+  : "src/fixtures/browse.ts（内置 fixture）";
+export const FIXTURE_ORIGIN_STAGE = RUNTIME
+  ? "e2e-src/l0-demo.json（自造 L0 静态夹具 · @ppp/runtime）"
+  : "src/fixtures/ppp-view.ts（内置 fixture）";
 
-/* ---------------- browse（分类 / 搜索）：转调 `src/fixtures/browse` ---------------- */
+/* ---------------- browse（分类 / 搜索） ---------------- */
 
 export type BrowsePeer = browseFixture.BrowsePeer;
 export type CategoryIcon = browseFixture.CategoryIcon;
@@ -42,12 +57,21 @@ export type BrowseItem = browseFixture.BrowseItem;
 export type GridQuery = browseFixture.GridQuery;
 export type GridPage = browseFixture.GridPage;
 
-export const BROWSE_PEERS: BrowsePeer[] = browseFixture.BROWSE_PEERS;
-export const BROWSE_CATEGORIES: BrowseCategory[] = browseFixture.BROWSE_CATEGORIES;
+/** runtime 形状的分页页（fixture 分支由 `GridPage` / 分区切片拼出） */
+export type DataPage<T> = { items: T[]; next: string | null; total?: number };
+
+export const BROWSE_PEERS: BrowsePeer[] = RUNTIME
+  ? runtimeProvider.BROWSE_PEERS
+  : browseFixture.BROWSE_PEERS;
+export const BROWSE_CATEGORIES: BrowseCategory[] = RUNTIME
+  ? runtimeProvider.BROWSE_CATEGORIES
+  : browseFixture.BROWSE_CATEGORIES;
 
 /** 按 peerId + id 反查条目（片库历史续播用） */
 export function findBrowseItem(peerId: string, id: string): BrowseItem | undefined {
-  return browseFixture.findBrowseItem(peerId, id);
+  return RUNTIME
+    ? runtimeProvider.findBrowseItem(peerId, id)
+    : browseFixture.findBrowseItem(peerId, id);
 }
 
 /** 判定是否 AbortError（切源 / 换查询的过期响应丢弃用） */
@@ -61,12 +85,16 @@ export function fetchCategoryPreview(
   categoryId: string,
   opts: FetchOpts = {},
 ): Promise<BrowseItem[]> {
-  return browseFixture.fetchCategoryPreview(peerId, categoryId, opts);
+  return RUNTIME
+    ? runtimeProvider.fetchCategoryPreview(peerId, categoryId, opts)
+    : browseFixture.fetchCategoryPreview(peerId, categoryId, opts);
 }
 
 /** 分类完整网格：子分类过滤 + 排序 + 游标分页 */
 export function fetchCategoryGrid(query: GridQuery, opts: FetchOpts = {}): Promise<GridPage> {
-  return browseFixture.fetchCategoryGrid(query, opts);
+  return RUNTIME
+    ? runtimeProvider.fetchCategoryGrid(query, opts)
+    : browseFixture.fetchCategoryGrid(query, opts);
 }
 
 /** 搜索：标题 / 作者包含关键词即命中，按热度排序 */
@@ -75,10 +103,19 @@ export function fetchSearch(
   q: string,
   opts: FetchOpts = {},
 ): Promise<BrowseItem[]> {
-  return browseFixture.fetchSearch(peerId, q, opts);
+  return RUNTIME
+    ? runtimeProvider.fetchSearch(peerId, q, opts)
+    : browseFixture.fetchSearch(peerId, q, opts);
 }
 
-/* ---------------- ppp-view（首页舞台 / 详情 / 播放）：转调 `src/fixtures/ppp-view` ---------------- */
+/** 分类列表（分类页首屏；runtime 档 = `runtime.categories()`） */
+export function fetchCategories(): Promise<BrowseCategory[]> {
+  return RUNTIME
+    ? runtimeProvider.fetchCategories()
+    : Promise.resolve(browseFixture.BROWSE_CATEGORIES);
+}
+
+/* ---------------- ppp-view（首页舞台 / 详情 / 播放） ---------------- */
 
 export type RiskLevel = pppViewFixture.RiskLevel;
 export type PppImage = pppViewFixture.PppImage;
@@ -92,10 +129,135 @@ export type PppSubtitle = pppViewFixture.PppSubtitle;
 export type PppPlayback = pppViewFixture.PppPlayback;
 export type StageItem = pppViewFixture.StageItem;
 
-export const fixtureSections: PppSection[] = pppViewFixture.fixtureSections;
-export const fixtureDetail: PppDetail = pppViewFixture.fixtureDetail;
-export const fixtureStreams: PppStream[] = pppViewFixture.fixtureStreams;
-export const fixturePlayback: PppPlayback = pppViewFixture.fixturePlayback;
-export const fixtureStageItems: StageItem[] = pppViewFixture.fixtureStageItems;
+export const fixtureSections: PppSection[] = RUNTIME
+  ? runtimeProvider.docSections
+  : pppViewFixture.fixtureSections;
+export const fixtureDetail: PppDetail = RUNTIME
+  ? runtimeProvider.docDetail
+  : pppViewFixture.fixtureDetail;
+export const fixtureStreams: PppStream[] = RUNTIME
+  ? runtimeProvider.docStreams
+  : pppViewFixture.fixtureStreams;
+export const fixturePlayback: PppPlayback = RUNTIME
+  ? runtimeProvider.docPlayback
+  : pppViewFixture.fixturePlayback;
+export const fixtureStageItems: StageItem[] = RUNTIME
+  ? runtimeProvider.docStageItems
+  : pppViewFixture.fixtureStageItems;
+/** `?subs=1` 字幕测试钩子（两档同一份自造 VTT，非内容数据） */
 export const fixtureWithSubs: PppDetail & { subtitles: PppSubtitle[] } =
   pppViewFixture.fixtureWithSubs;
+
+/* ---------------- runtime 形状的公开方法（fixture 档给等价实现，签名与 runtime 档一致） ---------------- */
+
+/** 分区（首页分区；runtime 档 = `runtime.home()` 的 sections） */
+export function sections(): Promise<PppSection[]> {
+  return RUNTIME ? runtimeProvider.sections() : Promise.resolve(pppViewFixture.fixtureSections);
+}
+
+/** 分区更多（游标原样透传） */
+export function listSection(
+  sectionId: string,
+  cursor: string | null = null,
+): Promise<DataPage<PppItem>> {
+  if (!RUNTIME) {
+    const section = pppViewFixture.fixtureSections.find((s) => s.id === sectionId);
+    if (!section) return Promise.reject(new Error(`未知分区：${sectionId}`));
+    const start = cursor ? Number(cursor) : 0;
+    const from = Number.isFinite(start) && start > 0 ? Math.floor(start) : 0;
+    const items = section.items.slice(from, from + PAGE_SIZE);
+    return Promise.resolve({
+      items,
+      next: from + PAGE_SIZE < section.items.length ? String(from + PAGE_SIZE) : null,
+    });
+  }
+  return runtimeProvider.listSection(sectionId, cursor);
+}
+
+/** 分类列表（runtime 档 = `runtime.categories()`） */
+export function categories(): Promise<{ peerId: string; categories: { id: string; label: string }[] }> {
+  if (RUNTIME) return runtimeProvider.categories();
+  return Promise.resolve({
+    peerId: BROWSE_PEERS[0]?.peerId ?? "",
+    categories: browseFixture.BROWSE_CATEGORIES.map((c) => ({ id: c.id, label: c.name })),
+  });
+}
+
+/** 分类网格 / 排序（游标原样透传） */
+export function catalog(params: {
+  categoryId?: string;
+  sort?: string;
+  cursor?: string | null;
+  peerId?: string;
+} = {}): Promise<DataPage<PppItem>> {
+  if (RUNTIME) return runtimeProvider.catalog(params);
+  const query: GridQuery = {
+    peerId: params.peerId ?? BROWSE_PEERS[0]?.peerId ?? "",
+    categoryId: params.categoryId ?? BROWSE_CATEGORIES[0]?.id ?? "",
+    sub: "全部",
+    sort: asSortKey(params.sort),
+    cursor: params.cursor ?? null,
+  };
+  return browseFixture.fetchCategoryGrid(query).then((page) => ({
+    items: page.items.map(browseToPppItem),
+    next: page.nextCursor,
+  }));
+}
+
+/** 搜索（单源档传 peerId） */
+export function search(
+  query: string,
+  options: { peerId?: string; cursor?: string | null } = {},
+): Promise<{ peerId: string | null; items: PppItem[]; next: string | null }> {
+  if (RUNTIME) return runtimeProvider.search(query, options);
+  const peerId = options.peerId ?? BROWSE_PEERS[0]?.peerId ?? "";
+  return browseFixture.fetchSearch(peerId, query).then((items) => ({
+    peerId,
+    items: items.map(browseToPppItem),
+    next: null,
+  }));
+}
+
+/** 详情（urn：`ppp://peer/item[#ep]`；fixture 档按 urn 反查内置分区条目） */
+export function getDetail(urn: string): Promise<PppDetail> {
+  if (RUNTIME) return runtimeProvider.getDetail(urn);
+  const all = pppViewFixture.fixtureSections.flatMap((s) => s.items);
+  const item = all.find((i) => urn === i.urn || urn.startsWith(`${i.urn}#`));
+  if (!item) return Promise.reject(new Error(`不是有效的 PPP 地址：${urn}`));
+  return Promise.resolve({ ...pppViewFixture.fixtureDetail, ...item });
+}
+
+/** 播放地址（严格绑定 peer；fixture 档给内置候选流） */
+export function getPlayback(_urn: string): Promise<PppPlayback> {
+  if (RUNTIME) return runtimeProvider.getPlayback(_urn);
+  return Promise.resolve(pppViewFixture.fixturePlayback);
+}
+
+/** 首页舞台（分区 + 每分区首条；两档同构） */
+export function fetchStage(): Promise<{ sections: PppSection[]; items: StageItem[] }> {
+  if (RUNTIME) return runtimeProvider.fetchStage();
+  return Promise.resolve({
+    sections: pppViewFixture.fixtureSections,
+    items: pppViewFixture.fixtureStageItems,
+  });
+}
+
+/* ---------------- fixture 分支的内部小工具 ---------------- */
+
+const PAGE_SIZE = 10;
+
+function asSortKey(sort: string | undefined): SortKey {
+  return sort === "hot" || sort === "name" ? sort : "new";
+}
+
+/** fixture 浏览条目 → PPP 视图条目（fixture 浏览条目不带 PPP 视图的可选字段） */
+function browseToPppItem(item: BrowseItem): PppItem {
+  return {
+    urn: `ppp://${item.peerId}/${item.id}`,
+    peerId: item.peerId,
+    id: item.id,
+    title: item.title,
+    type: item.type,
+    riskLevel: item.riskLevel,
+  };
+}

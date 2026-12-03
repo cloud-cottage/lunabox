@@ -8,15 +8,26 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { useRouter } from "../router";
 import {
+  BROWSE_PEERS,
+  fetchStage,
   fixtureDetail,
+  fixtureSections,
   fixtureStageItems,
   fixtureStreams,
   fixtureWithSubs,
+  getDataSource,
+  getDetail,
+  getPlayback,
   type PppDetail,
+  type PppSection,
+  type PppStream,
+  type StageItem,
 } from "../data";
 import {
   ADULT_CHANGED_EVENT,
+  BUILTIN_SOURCES,
   DEMO_SOURCE,
+  isSourceVisible,
   upsertSource,
   visibleSources,
   type SourceEntry,
@@ -33,6 +44,12 @@ function proxiedUrl(raw: string, info: ProxyInfo): string {
   return `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(raw)}&t=${info.token}`;
 }
 
+/** runtime 错误 → 可见文案（错误面：只展示 message，不吞错、不白屏） */
+function messageOf(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message;
+  return String(err);
+}
+
 /**
  * 首页 = 沉浸式舞台：无页面大标题、无推荐卡片瀑布流（刻意取舍）。
  * 无源 → 大号空态（不弹 toast）；有源 → 播放器（视频面 + 控制栏）+ 底部标题 + 上下切换。
@@ -41,14 +58,31 @@ function proxiedUrl(raw: string, info: ProxyInfo): string {
  */
 export default function Home() {
   const { navigate, query } = useRouter();
-  // 首页源集合 = 已导入、启用且当前可见的源（停用 / 删除 / 未开成人开关的 gray 源 → 立即消失）
-  const [sources, setSources] = useState<SourceEntry[]>(() => visibleSources());
+  /** 数据源档位在挂载时定（设置页切档后刷新生效）；fixture 档完全走原路径 */
+  const [runtimeMode] = useState(() => getDataSource() === "runtime");
+  /**
+   * 首页源集合：
+   *  - fixture 档 = 已导入、启用且当前可见的源（停用 / 删除 / 未开成人开关的 gray 源 → 立即消失）；
+   *  - runtime 档 = 已注册进 runtime 的 L0 源（同样受源开关与成人门槛约束）。
+   */
+  const readSources = useCallback(
+    (): SourceEntry[] =>
+      runtimeMode
+        ? BUILTIN_SOURCES.filter(
+            (s) =>
+              BROWSE_PEERS.some((p) => p.peerId === s.peerId) &&
+              isSourceVisible(s.peerId),
+          )
+        : visibleSources(),
+    [runtimeMode],
+  );
+  const [sources, setSources] = useState<SourceEntry[]>(readSources);
   // 成人开关即时生效：设置页切换 → CustomEvent → 这里重算（无需刷新页面）
   useEffect(() => {
-    const sync = () => setSources(visibleSources());
+    const sync = () => setSources(readSources());
     window.addEventListener(ADULT_CHANGED_EVENT, sync);
     return () => window.removeEventListener(ADULT_CHANGED_EVENT, sync);
-  }, []);
+  }, [readSources]);
   const [proxy, setProxy] = useState<ProxyInfo | null>(null);
   const [playError, setPlayError] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
@@ -64,30 +98,51 @@ export default function Home() {
   const lockedRef = useRef(false);
   const lastWheelRef = useRef(0);
 
-  const items = fixtureStageItems;
-  const item = items[Math.min(index, items.length - 1)];
+  /* ---- M2b runtime 档状态（fixture 档不参与渲染，原路径逐字不变） ---- */
+  const [rtSections, setRtSections] = useState<PppSection[]>([]);
+  const [rtItems, setRtItems] = useState<StageItem[]>([]);
+  const [rtDetail, setRtDetail] = useState<PppDetail | null>(null);
+  const [rtStreams, setRtStreams] = useState<PppStream[]>([]);
+  const [rtStreamUrl, setRtStreamUrl] = useState("");
+  const [rtError, setRtError] = useState<string | null>(null);
+  const [rtLoaded, setRtLoaded] = useState(false);
+  /** M2b 错误面入口：`?urn=` 深链（仅 runtime 档生效；非法 urn → 详情失败 → 文案可见） */
+  const urnOverride = runtimeMode ? query.get("urn") ?? "" : "";
 
-  // 详情 = 舞台条目字段 + fixture 的线路/分集（详情抽屉展示用）
-  const detail: PppDetail = {
-    ...fixtureDetail,
-    urn: item.urn,
-    peerId: item.peerId,
-    id: item.id,
-    title: item.title,
-    type: item.type,
-    description: item.description,
-    tags: item.tags,
-    score: item.score,
-    riskLevel: item.riskLevel,
-  };
+  /** M2b：fixture 档舞台 = 内置夹具；runtime 档 = `runtime.home()` 的分区首条 */
+  const items: StageItem[] = runtimeMode ? rtItems : fixtureStageItems;
+  const sections: PppSection[] = runtimeMode ? rtSections : fixtureSections;
+  const item = items[Math.min(index, Math.max(items.length - 1, 0))];
+  /** 加载期兜底（runtime 档首帧 items 可能为空；fixture 档恒等于 item） */
+  const baseItem = item ?? fixtureStageItems[0];
+
+  // 详情 = 舞台条目字段 + 分区线路/分集（fixture 档 = 内置详情；runtime 档 = `runtime.detail()`）
+  const detail: PppDetail = runtimeMode
+    ? (rtDetail ?? { ...baseItem, playlists: [] })
+    : {
+        ...fixtureDetail,
+        urn: baseItem.urn,
+        peerId: baseItem.peerId,
+        id: baseItem.id,
+        title: baseItem.title,
+        type: baseItem.type,
+        description: baseItem.description,
+        tags: baseItem.tags,
+        score: baseItem.score,
+        riskLevel: baseItem.riskLevel,
+      };
   const line = detail.playlists[lineIndex] ?? detail.playlists[0];
   const episode =
-    line.episodes[Math.min(epIndex, line.episodes.length - 1)] ??
-    line.episodes[0];
+    line?.episodes[Math.min(epIndex, line.episodes.length - 1)] ??
+    line?.episodes[0];
   /** 当前集 urn：`ppp://peer/item#<line>-<ep>`（进度键 flow.progress:<urn>） */
-  const urn = `${item.urn}#${line.id}-${episode.index}`;
+  const urn = item
+    ? line && episode
+      ? `${item.urn}#${line.id}-${episode.index}`
+      : item.urn
+    : "";
   const sourceName =
-    sources.find((s) => s.peerId === item.peerId)?.name ?? "未知源";
+    sources.find((s) => s.peerId === item?.peerId)?.name ?? "未知源";
   /** 字幕变体（门 d'）：?subs=1 时给 <track> 挂自造 VTT；默认不挂 → CC disabled */
   const subtitles =
     query.get("subs") === "1" ? fixtureWithSubs.subtitles : undefined;
@@ -111,9 +166,72 @@ export default function Home() {
     };
   }, []);
 
+  /* ---- M2b runtime 档数据链（fixture 档不进这些 effect，原路径不变） ---- */
+
+  // 1) 首页分区 + 舞台条目：首次调用才懒初始化 runtime 单例（Promise 缓存）
+  useEffect(() => {
+    if (!runtimeMode) return;
+    let alive = true;
+    fetchStage()
+      .then((st) => {
+        if (!alive) return;
+        setRtSections(st.sections);
+        setRtItems(st.items);
+        setRtLoaded(true);
+        setRtError(null);
+      })
+      .catch((err: unknown) => {
+        if (alive) setRtError(messageOf(err));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [runtimeMode]);
+
+  // 2) 当前条目详情（`?urn=` 深链覆盖目标 → 非法 urn 走错误面：文案可见、舞台不塌）
+  useEffect(() => {
+    if (!runtimeMode || !item) return;
+    const target = urnOverride || item.urn;
+    let alive = true;
+    setRtDetail(null);
+    getDetail(target)
+      .then((d) => {
+        if (!alive) return;
+        setRtDetail(d);
+        setRtError(null);
+      })
+      .catch((err: unknown) => {
+        if (alive) setRtError(messageOf(err));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [runtimeMode, item, urnOverride]);
+
+  // 3) 播放地址走 runtime.playback（换线路 / 换集 → urn 变 → 重新取址）
+  useEffect(() => {
+    if (!runtimeMode || !urn) return;
+    let alive = true;
+    getPlayback(urn)
+      .then((pb) => {
+        if (!alive) return;
+        setRtStreams(pb.streams);
+        setRtStreamUrl(pb.streams[0]?.url ?? "");
+      })
+      .catch((err: unknown) => {
+        if (!alive) return;
+        setRtStreams([]);
+        setRtStreamUrl("");
+        setRtError(messageOf(err));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [runtimeMode, urn]);
+
   // 观看记录：进入舞台条目即记一条历史（同 urn 置顶去重、上限 200；位置与进度键取齐）
   useEffect(() => {
-    if (sources.length === 0) return;
+    if (sources.length === 0 || !item || !urn) return;
     recordHistory({
       urn,
       peerId: item.peerId,
@@ -128,6 +246,7 @@ export default function Home() {
   const step = useCallback(
     (delta: number) => {
       if (lockedRef.current) return;
+      if (items.length === 0) return; // runtime 档首帧未加载（fixture 档恒有条目）
       setIndex((prev) => (prev + delta + items.length) % items.length);
       setPlayError(null);
     },
@@ -172,8 +291,22 @@ export default function Home() {
 
   // 无宿主代理或播放出错 → 演示占位（不伪造播放成功）
   const demo = !proxy || playError !== null;
-  const stream =
-    proxy && !playError ? proxiedUrl(item.streamUrl, proxy) : "";
+  /**
+   * 播放地址：
+   *  - fixture 档 = 夹具直链经宿主本地代理（无代理 → 空串，占位画面）；
+   *  - runtime 档 = `runtime.playback()` 拿到的地址（浏览器无 Tauri 代理时直连，
+   *    加载失败由 onMediaError 切回占位 —— 允许「加载失败但 URL 正确」）。
+   */
+  const rawStream = runtimeMode ? rtStreamUrl : baseItem.streamUrl;
+  const stream = runtimeMode
+    ? playError !== null
+      ? ""
+      : proxy
+        ? proxiedUrl(rawStream, proxy)
+        : rawStream
+    : proxy && !playError
+      ? proxiedUrl(baseItem.streamUrl, proxy)
+      : "";
 
   const onWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
     if (Math.abs(e.deltaY) < 8) return;
@@ -185,8 +318,14 @@ export default function Home() {
 
   const importDemoSource = () => {
     // upsert：同 peerId 覆盖（若此前被删除 / 停用则复活并启用），不产生重复条目
-    upsertSource({ ...DEMO_SOURCE, enabled: true, deleted: undefined });
-    setSources(visibleSources());
+    // runtime 档补的是「已注册进 runtime 的 L0 源」；fixture 档仍是内置舞台源
+    const entry = runtimeMode
+      ? (BUILTIN_SOURCES.find((s) =>
+          BROWSE_PEERS.some((p) => p.peerId === s.peerId),
+        ) ?? DEMO_SOURCE)
+      : DEMO_SOURCE;
+    upsertSource({ ...entry, enabled: true, deleted: undefined });
+    setSources(readSources());
     setIndex(0);
   };
 
@@ -215,6 +354,26 @@ export default function Home() {
           >
             去源管理
           </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- runtime 档：分区 / 条目未到（或首帧失败）→ 舞台壳 + 加载 / 错误文案，不白屏 ----
+  if (!item) {
+    return (
+      <div className="stage" data-testid="stage">
+        <div className="stage-main">
+          <p
+            className="stage-sections"
+            data-testid="stage-sections"
+            title="首页分区"
+          >
+            {rtError ? null : "加载中…"}
+          </p>
+          <p className="stage-error" data-testid="stage-error" role="status">
+            {rtError ? `加载失败：${rtError}` : null}
+          </p>
         </div>
       </div>
     );
@@ -253,6 +412,22 @@ export default function Home() {
           <span className="stage-sources-names">
             {sources.map((s) => s.name).join(" / ")}
           </span>
+        </p>
+
+        {/* M2b：首页分区标题（fixture 档 = 内置分区名；runtime 档 = `runtime.home()` 的分区名 ⊆ 夹具分类名） */}
+        <p
+          className="stage-sections"
+          data-testid="stage-sections"
+          title="首页分区"
+        >
+          {runtimeMode && !rtLoaded && !rtError
+            ? "加载中…"
+            : sections.map((s) => s.title).join(" / ")}
+        </p>
+
+        {/* M2b 错误面：runtime 抛错的可见文案（fixture 档恒为空 → :empty 隐藏，不改版式） */}
+        <p className="stage-error" data-testid="stage-error" role="status">
+          {rtError ? `加载失败：${rtError}` : null}
         </p>
 
         <button
@@ -308,7 +483,7 @@ export default function Home() {
       {drawerOpen && (
         <DetailDrawer
           detail={detail}
-          streams={fixtureStreams}
+          streams={runtimeMode ? rtStreams : fixtureStreams}
           sourceName={sourceName}
           lineIndex={lineIndex}
           epIndex={epIndex}

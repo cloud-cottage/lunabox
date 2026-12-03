@@ -226,7 +226,10 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
 
   // 经本地媒体流播放（仅在拿到候选流且已进入播放态时挂载）
   useEffect(() => {
-    if (!stream || demo || !playing) return;
+    // `demo` 只决定占位层展示，不再阻断媒体装载：fixture 档 `demo ⇒ stream 为空`
+    // （`!stream` 已经拦住，行为逐字不变）；runtime 档要让 runtime 给的地址真到 hls.js
+    // （浏览器无 Tauri 代理 → 直连加载失败 → onMediaError 切回占位，URL 仍然正确）。
+    if (!stream || !playing) return;
     const video = videoRef.current;
     if (!video) return;
     if (!Hls.isSupported()) {
