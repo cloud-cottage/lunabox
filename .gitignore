@@ -13,6 +13,10 @@ src-tauri/gen/
 *.log
 .DS_Store
 
+# QA 夹具运行时产物（Chrome profile 每个 100–200MB，绝不入库）
+qa/.chrome*/
+qa/.logs/
+
 # editor
 .vscode/
 .idea/
