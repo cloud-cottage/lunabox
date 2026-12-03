@@ -20,6 +20,15 @@
  * 红线：本文件不含任何真实站点 / 真实剧集 / 真实直链；夹具里的播放地址是
  * `http://127.0.0.1:5316/demo.m3u8` 本地占位（仅夹具，浏览器内无 Tauri 代理时
  * 预期「加载失败但 URL 正确」）。
+ *
+ * M2c（L1 HPP 脚本档）：
+ *  - `registerHppPeer(id, sourceText)` 走 `@ppp/hpp-bridge` 的 `createHppPeer`
+ *    （loader → sandbox → PeerAdapter → `runtime.registerPeer`），与 L0 peer 共存；
+ *  - 首页分区 / 分类 / 搜索在 runtime 分支改为**跨源聚合**（每个已启用 peer 各取一次再合并），
+ *    详情 / 播放仍严格按 urn 绑定 peer（`ppp://<peerId>/<item>`）；
+ *  - 源码落盘 `flow.hppSources`，`createRuntime()` 启动时按源注册表的启停状态恢复；
+ *  - 本文件**不 import `src/state/sources`**（那边反向 import 了 `src/data`，会成环），
+ *    需要注册表状态时直接读 localStorage 同名键。
  */
 import {
   PppError,
@@ -44,6 +53,12 @@ import {
   type StaticDocLike,
   type StaticPeer,
 } from "@ppp/runtime";
+import {
+  createHppPeer,
+  createLocalStorageBackend,
+  type HgStorageBackend,
+  type HppPeer,
+} from "@ppp/hpp-bridge";
 import l0Demo from "../../e2e-src/l0-demo.json";
 import type {
   BrowseCategory,
@@ -302,10 +317,12 @@ export function createRuntime(): Promise<PppRuntime> {
     pageSize: DOC.items.length,
     policy: { allowHttp: true, allowPrivateHosts: true },
     insecure: false,
-  }).then((base) => {
+  }).then(async (base) => {
     const runtime = new PppRuntime(runtimeOptions());
     runtime.registerPeer(createDemoPeer(base, parsed));
     syncAdult(runtime);
+    // M2c：把落盘的 L1 脚本源按源注册表的启停状态恢复进来（与 L0 共存）
+    await restoreHppSources(runtime);
     return runtime;
   });
 }
@@ -323,6 +340,264 @@ function syncAdult(runtime: PppRuntime): void {
   } catch {
     /* 存储不可用 → 保持 runtime 默认（关） */
   }
+}
+
+/* ---------------- L1 HPP 源：注册 / 启停 / 落盘恢复（M2c） ---------------- */
+
+/** L1 插件源码落盘键：`{ [peerId]: { source, url?, alias? } }`（浏览器 localStorage） */
+export const HPP_SOURCES_KEY = "flow.hppSources";
+
+/** 源注册表键（与 `src/state/sources.ts` 的 `SOURCES_KEY` 同名同形，此处不 import 以避免成环） */
+const SOURCES_REGISTRY_KEY = "flow.sources";
+
+type SavedHppSource = { source: string; url?: string; alias?: string };
+
+type RegistryState = { deleted: boolean; enabled: boolean };
+
+function hasLocalStorage(): boolean {
+  try {
+    return typeof localStorage !== "undefined" && localStorage !== null;
+  } catch {
+    return false;
+  }
+}
+
+function readSavedHppSources(): Record<string, SavedHppSource> {
+  if (!hasLocalStorage()) return {};
+  try {
+    const raw = localStorage.getItem(HPP_SOURCES_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, SavedHppSource> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const record = value as Partial<SavedHppSource> | null;
+      if (record && typeof record.source === "string" && record.source.trim()) {
+        out[key] = {
+          source: record.source,
+          url: typeof record.url === "string" ? record.url : undefined,
+          alias: typeof record.alias === "string" ? record.alias : undefined,
+        };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeSavedHppSources(next: Record<string, SavedHppSource>): void {
+  if (!hasLocalStorage()) return;
+  try {
+    if (Object.keys(next).length > 0) {
+      localStorage.setItem(HPP_SOURCES_KEY, JSON.stringify(next));
+    } else {
+      localStorage.removeItem(HPP_SOURCES_KEY);
+    }
+  } catch {
+    /* 存储不可用：本会话内仍生效，下次启动回落未注册 */
+  }
+}
+
+/**
+ * 源注册表里该源的状态（直接读 `flow.sources`，语义与 `src/state/sources.ts` 一致）：
+ * 没有条目（还没进过源管理）⇒ 未删除、启用。
+ */
+function registryState(peerId: string): RegistryState {
+  if (!hasLocalStorage()) return { deleted: false, enabled: true };
+  try {
+    const raw = localStorage.getItem(SOURCES_REGISTRY_KEY);
+    if (!raw) return { deleted: false, enabled: true };
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return { deleted: false, enabled: true };
+    const hit = (parsed as Record<string, unknown>[]).find(
+      (entry) => entry && entry.peerId === peerId,
+    );
+    if (!hit) return { deleted: false, enabled: true };
+    return { deleted: hit.deleted === true, enabled: hit.enabled !== false };
+  } catch {
+    return { deleted: false, enabled: true };
+  }
+}
+
+/** `hg.storage` 后端：浏览器用 localStorage（跨会话可验），其它环境交给桥的内存后端 */
+function hppStorageBackend(): HgStorageBackend | undefined {
+  if (!hasLocalStorage()) return undefined;
+  try {
+    return createLocalStorageBackend(localStorage, "ppp:hg:");
+  } catch {
+    return undefined;
+  }
+}
+
+/** HPP 能力面 → 源管理详情区展示的能力标签 */
+function capabilityLabels(peer: HppPeer): string[] {
+  const checks: {
+    label: string;
+    capability: "endpoints" | "home" | "catalog" | "search" | "detail" | "media" | "comments";
+  }[] = [
+    { label: "endpoints", capability: "endpoints" },
+    { label: "browse", capability: "home" },
+    { label: "catalog", capability: "catalog" },
+    { label: "search", capability: "search" },
+    { label: "detail", capability: "detail" },
+    { label: "playback", capability: "media" },
+    { label: "comments", capability: "comments" },
+  ];
+  return checks.filter((entry) => peer.has(entry.capability)).map((entry) => entry.label);
+}
+
+export type HppSourceInfo = {
+  /** 真实 peerId（= 插件 `meta.id`），源注册表与 urn 都用它 */
+  peerId: string;
+  /** 调用方给的注册键（与 peerId 不同才会成为 runtime 别名） */
+  alias: string;
+  name: string;
+  version: string;
+  riskLevel: RiskLevel;
+  capabilities: string[];
+  isolation: "none" | "worker";
+  /** 源码来源（同源 URL 或「粘贴的插件源码」），仅展示用 */
+  url: string;
+};
+
+/**
+ * 把一份 HPP 插件源码装进 runtime：`createHppPeer`（loader → sandbox → PeerAdapter）
+ * → `runtime.registerPeer`。可重复调用：同 `meta.id` 会先释放旧引擎再注册新的。
+ *
+ * 不调用 `getRuntime()`（`restoreHppSources` 在 `createRuntime` 内部，走这里会自锁），
+ * 所以拿 runtime 实例是入参。
+ */
+async function attachHppPeer(
+  runtime: PppRuntime,
+  id: string,
+  sourceText: string,
+  options: { url?: string; persist?: boolean } = {},
+): Promise<HppSourceInfo> {
+  if (typeof sourceText !== "string" || !sourceText.trim()) {
+    throw new PppError("INVALID_ARGUMENT", "插件源码为空");
+  }
+  const peer = await createHppPeer({
+    source: sourceText,
+    url: options.url,
+    host: {
+      // 自造夹具的播放 / 探测地址都是本机占位：出网策略与 L0 夹具同一口径
+      policy: { allowHttp: true, allowPrivateHosts: true },
+      storage: hppStorageBackend(),
+    },
+    logger: (message, detail) => {
+      try {
+        console.warn(`[hpp] ${message}`, detail ?? "");
+      } catch {
+        /* 无 console：证据已随字段回传 */
+      }
+    },
+  });
+
+  const previous = runtime.listPeers().find((entry) => entry.id === peer.id);
+  if (previous) {
+    try {
+      runtime.removePeer(peer.id);
+    } catch {
+      /* 旧 peer 没有 dispose 也不致命 */
+    }
+  }
+  runtime.registerPeer(peer, id && id !== peer.id ? id : undefined);
+  if (!BROWSE_PEERS.some((entry) => entry.peerId === peer.id)) {
+    BROWSE_PEERS.push({ peerId: peer.id, name: peer.name });
+  }
+  // 源注册表是启停的唯一真相：注册完立刻对齐（删除墓碑 / 手动停用都照办）
+  const state = registryState(peer.id);
+  if (!state.deleted && state.enabled) runtime.enablePeer(peer.id);
+  else runtime.disablePeer(peer.id);
+  syncAdult(runtime);
+  categoryIndex = null;
+
+  if (options.persist !== false) {
+    const saved = readSavedHppSources();
+    saved[peer.id] = {
+      source: sourceText,
+      url: options.url,
+      alias: id && id !== peer.id ? id : undefined,
+    };
+    writeSavedHppSources(saved);
+  }
+
+  return {
+    peerId: peer.id,
+    alias: id,
+    name: peer.name,
+    version: peer.meta.version ?? "0.0.0",
+    riskLevel: peer.riskLevel,
+    capabilities: capabilityLabels(peer),
+    isolation: peer.isolation,
+    url: options.url ?? "",
+  };
+}
+
+/**
+ * M2c 公开入口：把一个 HPP 1.0 插件（单文件、零 import 的 ESM 源码）注册成 L1 peer，
+ * 与 L0 静态 peer 共存于同一个 runtime。成功后源码落盘，下次启动自动恢复。
+ *
+ * @param id 源注册键（源管理侧的临时 peerId）；与插件 `meta.id` 不同时以 `meta.id`
+ *           为真实 peer、`id` 作为 runtime 别名保留。
+ * @param sourceText 插件源码文本（同源 URL 拉下来的，或直接粘贴的）
+ */
+export async function registerHppPeer(
+  id: string,
+  sourceText: string,
+  options: { url?: string } = {},
+): Promise<HppSourceInfo> {
+  const runtime = await getRuntime();
+  return attachHppPeer(runtime, id, sourceText, options);
+}
+
+/** 源管理的启用 / 停用开关接到 runtime（fixture 档且 runtime 未起 → no-op） */
+export async function setPeerEnabled(peerId: string, enabled: boolean): Promise<void> {
+  let runtimeMode = false;
+  try {
+    runtimeMode = loadSettings().dataSource === "runtime";
+  } catch {
+    runtimeMode = false;
+  }
+  // runtime 已经在跑就直接用；否则只有 runtime 档才值得把它建起来
+  const boot = runtimePromise ?? (runtimeMode ? getRuntime() : null);
+  if (!boot) return;
+  try {
+    const runtime = await boot;
+    if (enabled) runtime.enablePeer(peerId);
+    else runtime.disablePeer(peerId);
+    categoryIndex = null;
+  } catch {
+    /* peer 还没注册 / runtime 起不来：源注册表仍是唯一真相，下次启动再对齐 */
+  }
+}
+
+/** 启动时恢复落盘的 L1 源（失败只告警，绝不拖垮 L0） */
+async function restoreHppSources(runtime: PppRuntime): Promise<void> {
+  const saved = readSavedHppSources();
+  const peerIds = Object.keys(saved);
+  if (peerIds.length === 0) return;
+  for (const peerId of peerIds) {
+    const record = saved[peerId];
+    if (registryState(peerId).deleted) {
+      delete saved[peerId];
+      continue;
+    }
+    try {
+      await attachHppPeer(runtime, record.alias ?? peerId, record.source, {
+        url: record.url,
+        persist: false,
+      });
+    } catch (error) {
+      try {
+        console.warn(`[hpp] 恢复源 ${peerId} 失败`, error);
+      } catch {
+        /* 无 console */
+      }
+    }
+  }
+  writeSavedHppSources(saved);
 }
 
 /* ---------------- L0 peer：静态 peer + 分区 / 分类 / 排序 / 游标 ---------------- */
@@ -431,14 +706,105 @@ function createDemoPeer(base: StaticPeer, doc: StaticDocLike): PeerAdapter {
 
 /* ---------------- runtime 形状的公开方法（任务口径同名同签名） ---------------- */
 
-/** 首页分区（`runtime.home()` → `HomeResult.sections`） */
+/* ---- 多源聚合：L0 + L1 共存时，首页 / 分类 / 搜索各取一遍再合并 ---- */
+
+type CategoryIndex = {
+  categories: PppCategory[];
+  /** categoryId → 拥有它的 peerId（分类跨源唯一，先到先得） */
+  owner: Map<string, string>;
+  firstPeerId: string;
+};
+
+/** 分类索引（懒建 + 缓存；注册 / 注销 L1 源时置空重建） */
+let categoryIndex: Promise<CategoryIndex> | null = null;
+
+/**
+ * 已注册且可用的 peer：启用中，且（非 gray 或成人开关已开）。
+ * 与 runtime `eligiblePeers` 同一口径，只是这里逐 peer 各调一次以做聚合。
+ */
+async function activePeers(): Promise<PeerAdapter[]> {
+  const runtime = await getRuntime();
+  syncAdult(runtime);
+  return runtime
+    .listPeers()
+    .filter((peer) => runtime.isPeerEnabled(peer.id))
+    .filter((peer) => peer.riskLevel !== "gray" || runtime.adultMode);
+}
+
+async function loadCategoryIndex(): Promise<CategoryIndex> {
+  if (!categoryIndex) {
+    categoryIndex = (async (): Promise<CategoryIndex> => {
+      const runtime = await getRuntime();
+      syncAdult(runtime);
+      const peers = (await activePeers()).filter((peer) => peer.has("catalog"));
+      const categories: PppCategory[] = [];
+      const owner = new Map<string, string>();
+      let firstPeerId = "";
+      let lastError: unknown = null;
+      for (const peer of peers) {
+        try {
+          const result = await run(runtime.categories({ peerId: peer.id }));
+          if (!firstPeerId) firstPeerId = result.peerId;
+          for (const category of result.categories) {
+            if (owner.has(category.id)) continue;
+            owner.set(category.id, peer.id);
+            categories.push(category);
+          }
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      if (categories.length === 0) {
+        if (lastError) return toUiError(lastError);
+        throw new PppError("NOT_FOUND", "没有支持 catalog 的源");
+      }
+      return { categories, owner, firstPeerId: firstPeerId || RUNTIME_PEER_ID };
+    })();
+    // 失败不缓存（下一次调用重试），但已挂上的调用方照常拿到同一次拒绝
+    categoryIndex.catch(() => {
+      categoryIndex = null;
+    });
+  }
+  return categoryIndex;
+}
+
+/** 某 id 归哪个 peer（分类 / 分区都用）；索引建不起来就按调用方给的兜底 */
+async function ownerPeerId(id: string, fallback: string): Promise<string> {
+  try {
+    const index = await loadCategoryIndex();
+    return index.owner.get(id) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** 首页分区：每个可用 peer 各取一次，按注册顺序合并（分区 id 跨源去重） */
 export async function sections(): Promise<PppSection[]> {
   const runtime = await getRuntime();
   syncAdult(runtime);
-  return run(runtime.home({ peerId: RUNTIME_PEER_ID })).then((r) => r.sections);
+  const peers = (await activePeers()).filter((peer) => peer.has("home"));
+  const out: PppSection[] = [];
+  const seen = new Set<string>();
+  let lastError: unknown = null;
+  for (const peer of peers) {
+    try {
+      const result = await run(runtime.home({ peerId: peer.id }));
+      for (const section of result.sections) {
+        const key = `${peer.id}:${section.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(section);
+      }
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (out.length > 0) return out;
+  if (lastError) return toUiError(lastError);
+  throw new PppError("NOT_FOUND", "没有支持 home 的源");
 }
 
-/** 分区更多（游标原样透传） */
+/** 分区更多（游标原样透传；按分区归属路由到拥有它的那个源） */
 export async function listSection(
   sectionId: string,
   cursor: string | null = null,
@@ -446,17 +812,19 @@ export async function listSection(
 ): Promise<PppPage<PppItem>> {
   const runtime = await getRuntime();
   syncAdult(runtime);
-  return run(runtime.listSection(sectionId, cursor, { peerId })).then((r) => r.page);
+  const target = await ownerPeerId(sectionId, peerId);
+  return run(runtime.listSection(sectionId, cursor, { peerId: target })).then(
+    (r) => r.page,
+  );
 }
 
-/** 分类列表（`runtime.categories()`） */
+/** 分类列表：跨源合并（`peerId` 取第一个有分类的源，仅作调用方提示） */
 export async function categories(): Promise<{ peerId: string; categories: PppCategory[] }> {
-  const runtime = await getRuntime();
-  syncAdult(runtime);
-  return run(runtime.categories({ peerId: RUNTIME_PEER_ID }));
+  const index = await loadCategoryIndex();
+  return { peerId: index.firstPeerId, categories: index.categories };
 }
 
-/** 分类网格 / 排序（游标原样透传） */
+/** 分类网格 / 排序（游标原样透传；分类归属的源优先于调用方传的 peerId） */
 export async function catalog(params: {
   categoryId?: string;
   sort?: string;
@@ -465,23 +833,49 @@ export async function catalog(params: {
 } = {}): Promise<PppPage<PppItem>> {
   const runtime = await getRuntime();
   syncAdult(runtime);
-  return run(
-    runtime.catalog({ peerId: RUNTIME_PEER_ID, ...params }),
-  ).then((r) => r.page);
+  const wanted = params.categoryId && params.categoryId !== "all" ? params.categoryId : undefined;
+  const fallback = params.peerId ?? RUNTIME_PEER_ID;
+  const peerId = wanted ? await ownerPeerId(wanted, fallback) : fallback;
+  return run(runtime.catalog({ ...params, peerId })).then((r) => r.page);
 }
 
-/** 搜索（单源档传 peerId；runtime 内部做本地子串扫描） */
+/**
+ * 搜索：传 `peerId` = 单源档（原样透传）；不传 = 综合档，逐源取回后按 urn 去重合并。
+ */
 export async function search(
   query: string,
   options: { peerId?: string; cursor?: string | null } = {},
 ): Promise<{ peerId: string | null; items: PppItem[]; next: string | null }> {
   const runtime = await getRuntime();
   syncAdult(runtime);
-  return run(runtime.search(query, { peerId: RUNTIME_PEER_ID, ...options })).then((r) => ({
-    peerId: r.peerId,
-    items: r.items,
-    next: r.next,
-  }));
+  if (options.peerId) {
+    return run(runtime.search(query, options)).then((r) => ({
+      peerId: r.peerId,
+      items: r.items,
+      next: r.next,
+    }));
+  }
+  const peers = (await activePeers()).filter((peer) => peer.has("search"));
+  const seen = new Set<string>();
+  const items: PppItem[] = [];
+  let peerId: string | null = null;
+  let lastError: unknown = null;
+  for (const peer of peers) {
+    try {
+      const result = await run(runtime.search(query, { peerId: peer.id }));
+      if (!peerId) peerId = result.peerId;
+      for (const item of result.items) {
+        if (seen.has(item.urn)) continue;
+        seen.add(item.urn);
+        items.push(item);
+      }
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (items.length > 0) return { peerId, items, next: null };
+  if (lastError) return toUiError(lastError);
+  return { peerId: null, items: [], next: null };
 }
 
 /** 详情（urn：`ppp://peer/item[#ep]`） */
@@ -522,23 +916,26 @@ export async function fetchStage(): Promise<{ sections: PppSection[]; items: Sta
   return { sections: secs, items };
 }
 
-/** 分类块横滑预览：按「最新」排序取前 12 条 */
+/** 分类块横滑预览：按「最新」排序取前 12 条（分类归属的源优先于传入的 peerId） */
 export async function fetchCategoryPreview(
   peerId: string,
   categoryId: string,
   opts: FetchOpts = {},
 ): Promise<BrowseItem[]> {
-  void peerId;
-  const page = await withSignal(opts, catalog({ categoryId, sort: "new" }));
+  const page = await withSignal(opts, catalog({ peerId, categoryId, sort: "new" }));
   return page.items.slice(0, PREVIEW_COUNT).map(toBrowseItem);
 }
 
 /** 取整个分类（游标循环），供子分类过滤后再按 UI 口径分页 */
-async function fetchAll(categoryId: string, sort: string): Promise<PppItem[]> {
+async function fetchAll(
+  categoryId: string,
+  sort: string,
+  peerId?: string,
+): Promise<PppItem[]> {
   const out: PppItem[] = [];
   let cursor: string | null = null;
   for (let i = 0; i < MAX_PAGES; i += 1) {
-    const page = await catalog({ categoryId, sort, cursor });
+    const page = await catalog({ categoryId, sort, cursor, peerId });
     out.push(...page.items);
     if (!page.next) break;
     cursor = page.next;
@@ -551,7 +948,10 @@ export async function fetchCategoryGrid(
   query: GridQuery,
   opts: FetchOpts = {},
 ): Promise<GridPage> {
-  const items = await withSignal(opts, fetchAll(query.categoryId, query.sort));
+  const items = await withSignal(
+    opts,
+    fetchAll(query.categoryId, query.sort, query.peerId),
+  );
   const filtered =
     query.sub === "全部" ? items : items.filter((i) => metaOf(i.id).sub === query.sub);
   const offsetRaw = query.cursor ? Number(query.cursor) : 0;

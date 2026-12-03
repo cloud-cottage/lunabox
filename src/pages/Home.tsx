@@ -28,6 +28,7 @@ import {
   BUILTIN_SOURCES,
   DEMO_SOURCE,
   isSourceVisible,
+  listedSources,
   upsertSource,
   visibleSources,
   type SourceEntry,
@@ -42,6 +43,16 @@ type ProxyInfo = { port: number; token: string };
 
 function proxiedUrl(raw: string, info: ProxyInfo): string {
   return `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(raw)}&t=${info.token}`;
+}
+
+/** 按 peerId 去重（内置 L0 源与源注册表可能同时命中同一条） */
+function dedupeSources(list: SourceEntry[]): SourceEntry[] {
+  const seen = new Set<string>();
+  return list.filter((s) => {
+    if (seen.has(s.peerId)) return false;
+    seen.add(s.peerId);
+    return true;
+  });
 }
 
 /** runtime 错误 → 可见文案（错误面：只展示 message，不吞错、不白屏） */
@@ -68,11 +79,16 @@ export default function Home() {
   const readSources = useCallback(
     (): SourceEntry[] =>
       runtimeMode
-        ? BUILTIN_SOURCES.filter(
-            (s) =>
-              BROWSE_PEERS.some((p) => p.peerId === s.peerId) &&
-              isSourceVisible(s.peerId),
-          )
+        ? dedupeSources([
+            ...BUILTIN_SOURCES.filter(
+              (s) =>
+                BROWSE_PEERS.some((p) => p.peerId === s.peerId) &&
+                isSourceVisible(s.peerId),
+            ),
+            ...listedSources().filter(
+              (s) => s.tier === "L1" && isSourceVisible(s.peerId),
+            ),
+          ])
         : visibleSources(),
     [runtimeMode],
   );

@@ -37,6 +37,16 @@ export function getRuntime() {
   return runtimeProvider.getRuntime();
 }
 
+/* ---------------- M2c：L1 HPP 脚本源（源管理「脚本 URL」通道的落地口） ---------------- */
+
+export type HppSourceInfo = runtimeProvider.HppSourceInfo;
+
+/** 把一份 HPP 1.0 插件源码注册成 L1 peer（与 L0 共存；源码落盘，下次启动恢复） */
+export const registerHppPeer = runtimeProvider.registerHppPeer;
+
+/** 源管理的启用 / 停用开关接到 runtime（fixture 档 no-op） */
+export const setPeerEnabled = runtimeProvider.setPeerEnabled;
+
 /* ---------------- 源管理「来源」占位文案（值与从前逐字一致，仅字面量挪到缝这一侧） ---------------- */
 
 export const FIXTURE_ORIGIN_BROWSE = RUNTIME

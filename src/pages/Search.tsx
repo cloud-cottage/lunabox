@@ -4,11 +4,13 @@ import { useRouter } from "../router";
 import {
   BROWSE_PEERS,
   fetchSearch,
+  getDataSource,
+  getPlayback,
   isAbortError,
   type BrowseItem,
 } from "../data";
 import { loadGridCols, type GridCols } from "../state/settings";
-import { ADULT_CHANGED_EVENT, isSourceVisible } from "../state/sources";
+import { ADULT_CHANGED_EVENT, isSourceVisible, listedSources } from "../state/sources";
 import { recordHistory } from "../state/library";
 import {
   HISTORY_LIMIT,
@@ -43,17 +45,28 @@ import {
  */
 
 /**
- * fixture 的两个自造源 = 「全部已启用且可见的源」（与首页 flow.sources 互不影响）。
- * 可搜集合实时过滤：停用 / 删除的源、以及成人开关关着时的 gray 源，都不出现在范围选项里。
+ * 可搜集合 = 内置 L0 源 ∪ 源注册表里已导入且可见的源（含 L1 脚本源）。
+ * fixture 档与改动前逐字一致（只认 BROWSE_PEERS）；runtime 档才把注册表源并入，
+ * 否则 runtime 下搜索范围里看不到 L1 脚本源。
+ * 实时过滤：停用 / 删除的源、以及成人开关关着时的 gray 源，都不出现在范围选项里。
  */
 function searchablePeers() {
-  return BROWSE_PEERS.filter((p) => isSourceVisible(p.peerId)).map(
-    (p) => p.peerId,
-  );
+  const ids =
+    getDataSource() === "runtime"
+      ? [
+          ...BROWSE_PEERS.map((p) => p.peerId),
+          ...listedSources().map((s) => s.peerId),
+        ]
+      : BROWSE_PEERS.map((p) => p.peerId);
+  return Array.from(new Set(ids)).filter((id) => isSourceVisible(id));
 }
 
 function peerName(id: string): string {
-  return BROWSE_PEERS.find((p) => p.peerId === id)?.name ?? id;
+  return (
+    BROWSE_PEERS.find((p) => p.peerId === id)?.name ??
+    listedSources().find((s) => s.peerId === id)?.name ??
+    id
+  );
 }
 
 const MODES: { key: ScopeMode; label: string; hint: string }[] = [
@@ -94,6 +107,14 @@ export default function Search() {
   const [sections, setSections] = useState<Section[]>([]);
   const [picker, setPicker] = useState<BrowseItem[] | null>(null);
   const [playing, setPlaying] = useState<BrowseItem | null>(null);
+  /** runtime 档：进播放器时按真实 urn 解析播放地址（fixture 档沿用 streamUrl，行为不变） */
+  const runtimeMode = getDataSource() === "runtime";
+  const [pb, setPb] = useState<{
+    urn: string;
+    url: string;
+    loading: boolean;
+    err: string | null;
+  }>({ urn: "", url: "", loading: false, err: null });
   const [proxy, setProxy] = useState<ProxyInfo | null>(null);
   const [cols] = useState<GridCols>(() => loadGridCols());
   /** 同词重搜（历史点击 / 再次提交）时强制重跑一遍 */
@@ -316,22 +337,68 @@ export default function Search() {
 
   /** 进播放器前记一条历史（同 urn 置顶去重；位置与进度键 flow.progress:<urn> 取齐） */
   const startPlay = (item: BrowseItem) => {
+    const urn = runtimeMode
+      ? `ppp://${item.peerId}/${item.id}`
+      : `search:${item.peerId}/${item.id}#1-1`;
     recordHistory({
-      urn: `search:${item.peerId}/${item.id}#1-1`,
+      urn,
       peerId: item.peerId,
       title: item.title,
       cover: item.cover,
       type: item.type,
     });
     setPlaying(item);
+    if (runtimeMode) setPb({ urn, url: "", loading: true, err: null });
   };
+
+  /** runtime 档：真 urn → runtime.playback（换集/换线路时 urn 变即重取） */
+  useEffect(() => {
+    if (!runtimeMode || !pb.urn || !pb.loading) return;
+    let alive = true;
+    const target = pb.urn;
+    getPlayback(target)
+      .then((res) => {
+        if (!alive) return;
+        const url = res.streams[0]?.url ?? "";
+        setPb({
+          urn: target,
+          url,
+          loading: false,
+          err: url ? null : "该条目没有可用播放地址",
+        });
+      })
+      .catch((e: unknown) => {
+        if (!alive) return;
+        setPb({
+          urn: target,
+          url: "",
+          loading: false,
+          err: e instanceof Error ? e.message : String(e),
+        });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [runtimeMode, pb.urn, pb.loading]);
 
   /** 普通结果卡（各源分栏）：单条单源，直接进播放器 */
   const playItem = (item: BrowseItem) => startPlay(item);
 
   // ---- 进播放器（复用 <Player>，多一个返回按钮） ----
   if (playing !== null) {
-    const stream = proxy ? proxiedUrl(playing.streamUrl, proxy) : "";
+    const rawUrl = runtimeMode ? pb.url : playing.streamUrl;
+    const stream = runtimeMode
+      ? pb.err
+        ? ""
+        : proxy
+          ? proxiedUrl(rawUrl, proxy)
+          : rawUrl
+      : proxy
+        ? proxiedUrl(playing.streamUrl, proxy)
+        : "";
+    const playUrn = runtimeMode
+      ? pb.urn || `ppp://${playing.peerId}/${playing.id}`
+      : `search:${playing.peerId}/${playing.id}#1-1`;
     return (
       <div className="page page-search" data-testid="search-player">
         <div className="player-top">
@@ -349,9 +416,19 @@ export default function Search() {
           </span>
         </div>
         <div className="player-box">
+          {runtimeMode && pb.loading ? (
+            <p className="page-note" data-testid="player-loading">
+              正在解析播放地址…
+            </p>
+          ) : null}
+          {runtimeMode && pb.err ? (
+            <p className="page-note" data-testid="player-error">
+              播放地址解析失败：{pb.err}
+            </p>
+          ) : null}
           <Player
             stream={stream}
-            urn={`search:${playing.peerId}/${playing.id}#1-1`}
+            urn={playUrn}
             title={playing.title}
             demo={!proxy}
             demoHint="未连接宿主本地代理（浏览器预览），此处为占位画面；桌面壳内将经 127.0.0.1 本地代理播放。"

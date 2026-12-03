@@ -1,5 +1,10 @@
 import { useRef, useState } from "react";
 import {
+  registerHppPeer,
+  setPeerEnabled,
+  type HppSourceInfo,
+} from "../data";
+import {
   IMPORT_ERR_TEXT,
   buildManifest,
   ensureSeeded,
@@ -343,6 +348,68 @@ function makeScriptEntry(name: string, origin: string): SourceEntry {
   };
 }
 
+/** 通道 ② 输入判定：含 `export const/default …` 就当插件源码（URL 里不会出现这种串） */
+function looksLikePluginSource(raw: string): boolean {
+  return /\bexport\s+(const|default|let|var|function|class)\b/.test(raw);
+}
+
+/**
+ * 脚本地址解析（M2c）：https 一律放行；http 只放行**同源**（dev server 上的
+ * `/e2e-src/*.js`）；`file://` 浏览器取不到码 → 明确提示改用同源路径或粘贴源码。
+ */
+function resolveScriptUrl(
+  raw: string,
+): { ok: true; url: string } | { ok: false; code: ErrCode; detail: string } {
+  const text = raw.trim();
+  if (/^file:/i.test(text)) {
+    return {
+      ok: false,
+      code: "invalid-url",
+      detail:
+        "浏览器禁止从 file:// 取码：请改用同源路径（如 /e2e-src/hpp-demo.js）或直接粘贴源码",
+    };
+  }
+  try {
+    const base = typeof location !== "undefined" ? location.href : undefined;
+    const url = new URL(text, base);
+    if (url.protocol === "https:") return { ok: true, url: url.href };
+    if (url.protocol === "http:" && base && url.origin === new URL(base).origin) {
+      return { ok: true, url: url.href };
+    }
+    return {
+      ok: false,
+      code: "not-https",
+      detail: `仅支持 https 或同源 http，当前为 ${url.protocol.replace(":", "")}：${text}`,
+    };
+  } catch {
+    return {
+      ok: false,
+      code: "invalid-url",
+      detail: `「${text.slice(0, 60)}」不是合法 URL（需含协议，或以 / 开头的同源路径）`,
+    };
+  }
+}
+
+/** 注册成功 → 落源注册表（peerId 用插件自己的 meta.id） */
+function entryFromHpp(info: HppSourceInfo, origin: string, note: string): SourceEntry {
+  return {
+    ...makeScriptEntry(info.name, origin),
+    peerId: info.peerId,
+    version: info.version,
+    risk: info.riskLevel === "gray" ? "gray" : "safe",
+    description: `HPP 1.0 脚本源 · ${note} · 能力 ${info.capabilities.join(" / ")}`,
+    capabilities: info.capabilities,
+    verify: "ok",
+    enabled: true,
+    importedAt: Date.now(),
+    deleted: undefined,
+  };
+}
+
+function isolationNote(info: HppSourceInfo): string {
+  return info.isolation === "worker" ? "Worker 隔离" : "同 realm 加载";
+}
+
 function ErrLine({ err }: { err: ErrState }) {
   return (
     <p
@@ -446,28 +513,88 @@ function ImportPanel({
     notify(`已导入 ${chosen.length} 个源（新增 ${added} · 更新 ${updated}）`);
   };
 
-  /** 通道 ②：脚本 URL 单源导入（只校验地址，加载交给 Runtime） */
-  const importScript = () => {
+  /**
+   * 通道 ②：脚本 URL / 同源相对路径 / 直接粘贴源码 → **真加载进 runtime**
+   * （`registerHppPeer` → hpp-bridge loader/sandbox → `runtime.registerPeer`）。
+   * 成功才落源注册表并出现在源列表；失败按错误分类提示，不登记半成品。
+   */
+  const importScript = async () => {
     const raw = scriptUrl.trim();
     setErr(null);
     if (!raw) {
-      fail("script", "invalid-url", "请粘贴脚本 URL（https://…/*.js）");
+      fail("script", "invalid-url", "请粘贴脚本 URL、同源路径或插件源码");
       return;
     }
-    const check = validateHttpsUrl(raw);
-    if (!check.ok) {
-      fail("script", check.code, check.detail);
+    let text: string;
+    let origin: string;
+    let sourceUrl: string | undefined;
+    if (looksLikePluginSource(raw)) {
+      text = raw;
+      origin = "粘贴的插件源码";
+    } else {
+      const check = resolveScriptUrl(raw);
+      if (!check.ok) {
+        fail("script", check.code, check.detail);
+        return;
+      }
+      sourceUrl = check.url;
+      origin = check.url;
+      try {
+        const res = await fetch(check.url);
+        if (!res.ok) {
+          fail("script", "fetch-failed", `HTTP ${res.status}：${check.url}`);
+          return;
+        }
+        text = await res.text();
+      } catch (e) {
+        fail(
+          "script",
+          "fetch-failed",
+          `${check.url}：${e instanceof Error ? e.message : String(e)}`,
+        );
+        return;
+      }
+    }
+    let info: HppSourceInfo;
+    try {
+      info = await registerHppPeer(`script-${slug(origin)}`, text, {
+        url: sourceUrl,
+      });
+    } catch (e) {
+      fail(
+        "script",
+        "parse-failed",
+        `插件加载失败：${e instanceof Error ? e.message : String(e)}`,
+      );
       return;
     }
-    const url = check.url;
-    const base = url.pathname.split("/").filter(Boolean).pop() ?? "script";
-    const name = base.replace(/\.m?js$/i, "") || "script";
-    onImported(upsertSource(makeScriptEntry(name, url.toString())));
+    // 先落注册表（启停的唯一真相），再把 runtime 侧的开关对齐到「启用」
+    const next = upsertSource(entryFromHpp(info, origin, isolationNote(info)));
+    await setPeerEnabled(info.peerId, true);
+    onImported(next);
     setScriptUrl("");
-    notify(`已登记脚本源「${name}」（L1 · 待 Runtime 加载校验）`);
+    notify(`已导入脚本源「${info.name}」（L1 · ${info.capabilities.length} 项能力）`);
   };
 
-  /** 通道 ③：本地文件（.json 走预览；.js / .mjs 单源登记） */
+  /** 通道 ③：本地 .js 脚本同样真加载（读文件 → registerHppPeer） */
+  const importLocalScript = async (file: File, text: string) => {
+    const origin = `local:${file.name}`;
+    try {
+      const info = await registerHppPeer(`script-${slug(file.name)}`, text);
+      const next = upsertSource(entryFromHpp(info, origin, isolationNote(info)));
+      await setPeerEnabled(info.peerId, true);
+      onImported(next);
+      notify(`已导入本地脚本「${info.name}」（L1 · ${info.capabilities.length} 项能力）`);
+    } catch (e) {
+      fail(
+        "file",
+        "parse-failed",
+        `插件加载失败：${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  };
+
+  /** 通道 ③：本地文件（.json 走预览；.js / .mjs 单源真加载） */
   const onFile = async (file: File) => {
     setErr(null);
     const lower = file.name.toLowerCase();
@@ -489,9 +616,14 @@ function ImportPanel({
       return;
     }
     if (lower.endsWith(".js") || lower.endsWith(".mjs")) {
-      const name = file.name.replace(/\.m?js$/i, "") || "script";
-      onImported(upsertSource(makeScriptEntry(name, `local:${file.name}`)));
-      notify(`已登记本地脚本「${name}」（L1 · 待 Runtime 加载校验）`);
+      let text = "";
+      try {
+        text = await file.text();
+      } catch {
+        fail("file", "parse-failed", `读取文件失败：${file.name}`);
+        return;
+      }
+      await importLocalScript(file, text);
       return;
     }
     fail("file", "bad-file", `${file.name}：只接受 .json / .js 文件`);
@@ -535,19 +667,21 @@ function ImportPanel({
 
         <div className="src-channel" data-testid="ch-script">
           <h3 className="src-ch-title">② 脚本 URL</h3>
-          <p className="src-ch-hint">单个 L1 脚本源，登记后待 Runtime 加载</p>
+          <p className="src-ch-hint">
+            L1 脚本源：https URL、同源路径（/e2e-src/*.js）或直接粘贴源码
+          </p>
           <form
             className="src-field"
             onSubmit={(e) => {
               e.preventDefault();
-              importScript();
+              void importScript();
             }}
           >
             <input
               className="src-input"
               data-testid="script-input"
               value={scriptUrl}
-              placeholder="https://example.com/source.js"
+              placeholder="https://example.com/source.js 或 /e2e-src/hpp-demo.js"
               aria-label="脚本 URL"
               spellCheck={false}
               onChange={(e) => setScriptUrl(e.target.value)}
@@ -622,6 +756,8 @@ export default function Sources() {
     setList(
       setSourceEnabled(s.peerId, next).filter((x) => !x.deleted),
     );
+    // runtime 档：开关立刻落到 runtime（L1 的 registerPeer / L0 的静态 peer 同一口径）
+    void setPeerEnabled(s.peerId, next);
     notify(
       next
         ? `已启用「${s.name}」`
@@ -631,6 +767,7 @@ export default function Sources() {
 
   const doDelete = (s: SourceEntry) => {
     setList(removeSource(s.peerId).filter((x) => !x.deleted));
+    void setPeerEnabled(s.peerId, false);
     setConfirming(null);
     setExpanded(null);
     notify(`已删除「${s.name}」：收藏与历史保留，条目标为来源不可用`);
