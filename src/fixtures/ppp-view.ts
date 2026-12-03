@@ -114,6 +114,9 @@ export const fixtureSections: PppSection[] = [
   makeSection(3, "示例分区三", "short"),
 ];
 
+/** 本地静态流地址（M1 自测源；字段名不改，仅抽成常量供 episodes.urls 复用） */
+const STREAM_URL = "http://127.0.0.1:5297/index.m3u8";
+
 function makeEpisodes(playlistsId: string, count: number): PppEpisode[] {
   const eps: PppEpisode[] = [];
   for (let i = 1; i <= count; i += 1) {
@@ -124,6 +127,16 @@ function makeEpisodes(playlistsId: string, count: number): PppEpisode[] {
       episodeNumber: i,
       title: `示例分集 ${i}`,
       durationSec: 1200 + i * 60,
+      // UI-2 新增字段（additive）：该集的候选流，urls[0] 为默认播放地址
+      urls: [
+        {
+          url: STREAM_URL,
+          kind: "hls",
+          format: "m3u8",
+          codec: "h264",
+          label: `示例流 ${i}`,
+        },
+      ],
     });
   }
   return eps;

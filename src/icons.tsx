@@ -101,3 +101,92 @@ export function IconChevronDown({ className }: IconProps) {
     </svg>
   );
 }
+
+export function IconPlay({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M8.5 5.8v12.4L18.5 12z" />
+    </svg>
+  );
+}
+
+export function IconPause({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M9.2 5.8v12.4M14.8 5.8v12.4" />
+    </svg>
+  );
+}
+
+export function IconVolume({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M4 9.5h3.4L12 5.9v12.2L7.4 14.5H4z" />
+      <path d="M15.3 9.6a3.6 3.6 0 0 1 0 4.8" />
+      <path d="M17.9 7.3a7 7 0 0 1 0 9.4" />
+    </svg>
+  );
+}
+
+export function IconMute({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M4 9.5h3.4L12 5.9v12.2L7.4 14.5H4z" />
+      <path d="m15.6 9.8 4.6 4.4M20.2 9.8l-4.6 4.4" />
+    </svg>
+  );
+}
+
+export function IconFullscreen({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M4.5 9.2V4.5h4.7M19.5 9.2V4.5h-4.7M4.5 14.8v4.7h4.7M19.5 14.8v4.7h-4.7" />
+    </svg>
+  );
+}
+
+export function IconLock({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="5.2" y="10.4" width="13.6" height="9.1" rx="2" />
+      <path d="M8.6 10.4V7.9a3.4 3.4 0 0 1 6.8 0v2.5" />
+    </svg>
+  );
+}
+
+export function IconUnlock({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="5.2" y="10.4" width="13.6" height="9.1" rx="2" />
+      <path d="M8.6 10.4V7.9a3.4 3.4 0 0 1 6.6-1.2" />
+    </svg>
+  );
+}
+
+export function IconClose({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="m6.5 6.5 11 11M17.5 6.5l-11 11" />
+    </svg>
+  );
+}
+
+/** 字幕/CC（UI-2 控制栏） */
+export function IconCaptions({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2.4" />
+      <path d="M10.2 10.6a2.6 2.6 0 1 0 0 3.1M17.4 10.6a2.6 2.6 0 1 0 0 3.1" />
+    </svg>
+  );
+}
+
+/** 画中画（UI-2 控制栏） */
+export function IconPip({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="3.5" y="5" width="17" height="14" rx="2.4" />
+      <rect x="12" y="12" width="6.5" height="5" rx="1.3" />
+    </svg>
+  );
+}

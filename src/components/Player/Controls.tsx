@@ -1,0 +1,484 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from "react";
+import {
+  IconCaptions,
+  IconFullscreen,
+  IconLock,
+  IconMute,
+  IconPip,
+  IconPause,
+  IconPlay,
+  IconUnlock,
+  IconVolume,
+} from "../../icons";
+import { fmtTime } from "./useProgress";
+
+/** 倍速档位：0.5 / 0.75 / 1 / 1.25 / 1.5 / 2 */
+const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+/** 无 mousemove / keydown / focus 的多久后淡出（docs §5：3s） */
+const IDLE_MS = 3000;
+
+type Props = {
+  videoRef: RefObject<HTMLVideoElement>;
+  playing: boolean;
+  /** 当前播放位置（秒） */
+  current: number;
+  /** 总时长（秒；未知时为 0） */
+  duration: number;
+  /** 已缓冲位置（秒） */
+  buffered: number;
+  locked: boolean;
+  /** 内部全屏状态（headless 下 document.fullscreenElement 读不到，故以内部状态为准） */
+  fullscreen: boolean;
+  onTogglePlay: () => void;
+  onToggleLock: () => void;
+  onToggleFullscreen: () => void;
+  onSeekTo: (sec: number) => void;
+};
+
+function subtitleTracks(video: HTMLVideoElement): TextTrack[] {
+  return Array.from(video.textTracks).filter(
+    (t) => t.kind === "subtitles" || t.kind === "captions",
+  );
+}
+
+/**
+ * 播放器控制栏：播放/暂停 · 可拖进度（轨道 4px / 已播 4px / 手柄 10px）·
+ * 当前与总时长 · 音量与静音 · 倍速 · 字幕 · 全屏 · 画中画 · 锁定。
+ * 闲置 3s 淡出（opacity:0 + pointer-events:none），鼠标/键盘/焦点一到立即回显。
+ */
+export default function Controls({
+  videoRef,
+  playing,
+  current,
+  duration,
+  buffered,
+  locked,
+  fullscreen,
+  onTogglePlay,
+  onToggleLock,
+  onToggleFullscreen,
+  onSeekTo,
+}: Props) {
+  // ---- 闲置淡出 ----
+  const [idle, setIdle] = useState(false);
+  const idleRef = useRef(false);
+  const timerRef = useRef(0);
+
+  useEffect(() => {
+    const wake = () => {
+      window.clearTimeout(timerRef.current);
+      if (idleRef.current) {
+        idleRef.current = false;
+        setIdle(false);
+      }
+      timerRef.current = window.setTimeout(() => {
+        idleRef.current = true;
+        setIdle(true);
+      }, IDLE_MS);
+    };
+    wake();
+    window.addEventListener("mousemove", wake);
+    window.addEventListener("keydown", wake);
+    window.addEventListener("focusin", wake);
+    return () => {
+      window.clearTimeout(timerRef.current);
+      window.removeEventListener("mousemove", wake);
+      window.removeEventListener("keydown", wake);
+      window.removeEventListener("focusin", wake);
+    };
+  }, []);
+
+  // ---- 音量 / 静音 / 倍速（一律以 <video> 的事件为准回写） ----
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [rate, setRate] = useState(1);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const sync = () => {
+      setVolume(v.volume);
+      setMuted(v.muted);
+      setRate(v.playbackRate);
+    };
+    sync();
+    v.addEventListener("volumechange", sync);
+    v.addEventListener("ratechange", sync);
+    return () => {
+      v.removeEventListener("volumechange", sync);
+      v.removeEventListener("ratechange", sync);
+    };
+  }, [videoRef]);
+
+  // ---- 字幕：源未给字幕轨时补一条空的内部占位轨（不写任何 cue，不伪造字幕内容） ----
+  const [ccAvail, setCcAvail] = useState(false);
+  const [ccOn, setCcOn] = useState(false);
+  const [ccPlaceholder, setCcPlaceholder] = useState(false);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const list = v.textTracks;
+
+    if (subtitleTracks(v).length === 0) {
+      try {
+        const track = v.addTextTrack("subtitles", "中文", "zh");
+        track.mode = "hidden";
+        setCcPlaceholder(true);
+      } catch {
+        /* 平台不支持 addTextTrack → 字幕按钮保持 disabled */
+      }
+    }
+
+    const sync = () => {
+      const subs = subtitleTracks(v);
+      setCcAvail(subs.length > 0);
+      setCcOn(subs.some((t) => t.mode === "showing"));
+    };
+    sync();
+    list.addEventListener("addtrack", sync);
+    list.addEventListener("removetrack", sync);
+    return () => {
+      list.removeEventListener("addtrack", sync);
+      list.removeEventListener("removetrack", sync);
+    };
+  }, [videoRef]);
+
+  const toggleCc = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const subs = subtitleTracks(v);
+    if (subs.length === 0) return;
+    const target = subs[0];
+    const next: TextTrackMode = target.mode === "showing" ? "hidden" : "showing";
+    subs.forEach((t) => {
+      t.mode = t === target ? next : "disabled";
+    });
+    setCcOn(next === "showing");
+  }, [videoRef]);
+
+  // ---- 画中画 ----
+  const [pipEnabled] = useState(
+    () =>
+      typeof document !== "undefined" && document.pictureInPictureEnabled !== false,
+  );
+  const [pip, setPip] = useState(false);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const onEnter = () => setPip(true);
+    const onLeave = () => setPip(false);
+    v.addEventListener("enterpictureinpicture", onEnter);
+    v.addEventListener("leavepictureinpicture", onLeave);
+    return () => {
+      v.removeEventListener("enterpictureinpicture", onEnter);
+      v.removeEventListener("leavepictureinpicture", onLeave);
+    };
+  }, [videoRef]);
+
+  const togglePip = useCallback(async () => {
+    const v = videoRef.current;
+    if (!v || !pipEnabled) return;
+    try {
+      if (!document.pictureInPictureElement) await v.requestPictureInPicture();
+      else await document.exitPictureInPicture();
+    } catch {
+      setPip(false);
+    }
+  }, [pipEnabled, videoRef]);
+
+  // ---- 进度条（指针拖动） ----
+  const seekRef = useRef<HTMLDivElement>(null);
+  const [dragRatio, setDragRatio] = useState<number | null>(null);
+
+  const ratioAt = (clientX: number): number => {
+    const el = seekRef.current;
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  };
+
+  const applyRatio = useCallback(
+    (ratio: number) => {
+      if (!Number.isFinite(duration) || duration <= 0) return;
+      onSeekTo(ratio * duration);
+    },
+    [duration, onSeekTo],
+  );
+
+  const onSeekDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (locked) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const r = ratioAt(e.clientX);
+    setDragRatio(r);
+    applyRatio(r);
+  };
+
+  const onSeekMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragRatio === null) return;
+    const r = ratioAt(e.clientX);
+    setDragRatio(r);
+    applyRatio(r);
+  };
+
+  const onSeekUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragRatio === null) return;
+    const r = ratioAt(e.clientX);
+    setDragRatio(null);
+    applyRatio(r);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      /* 指针可能已释放 */
+    }
+  };
+
+  // ---- 倍速菜单 ----
+  const [rateOpen, setRateOpen] = useState(false);
+  const rateWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!rateOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      const el = rateWrapRef.current;
+      if (el && !el.contains(e.target as Node | null)) setRateOpen(false);
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setRateOpen(false);
+    };
+    document.addEventListener("click", onDocClick);
+    document.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("click", onDocClick);
+      document.removeEventListener("keydown", onEsc);
+    };
+  }, [rateOpen]);
+
+  const applyRate = (r: number) => {
+    const v = videoRef.current;
+    setRate(r);
+    if (!v) return;
+    try {
+      v.playbackRate = r;
+    } catch {
+      /* 无媒体数据时可能拒绝：忽略，界面上仍显示所选档位 */
+    }
+  };
+
+  const seekRatio =
+    dragRatio ?? (duration > 0 ? Math.min(1, Math.max(0, current / duration)) : 0);
+  const shownSec = dragRatio !== null ? dragRatio * duration : current;
+  const bufferedRatio =
+    duration > 0 ? Math.min(1, Math.max(0, buffered / duration)) : 0;
+
+  const ccTitle = !ccAvail
+    ? "该源未提供字幕"
+    : ccPlaceholder
+      ? "该源未提供字幕（已内置占位轨，无可显示内容）"
+      : "字幕";
+
+  return (
+    <div
+      className={`player-controls${idle ? " is-idle" : ""}`}
+      data-testid="controls"
+      data-idle={idle ? "true" : "false"}
+      role="group"
+      aria-label="播放控制栏"
+    >
+      <div
+        className="ctl-seek"
+        ref={seekRef}
+        data-testid="seek"
+        data-dragging={dragRatio !== null ? "true" : "false"}
+        role="slider"
+        tabIndex={0}
+        aria-label="播放进度"
+        aria-valuemin={0}
+        aria-valuemax={Math.max(1, Math.round(duration))}
+        aria-valuenow={Math.round(shownSec)}
+        aria-valuetext={`${fmtTime(shownSec)} / ${fmtTime(duration)}`}
+        onPointerDown={onSeekDown}
+        onPointerMove={onSeekMove}
+        onPointerUp={onSeekUp}
+        onPointerCancel={onSeekUp}
+      >
+        <div className="ctl-seek-track">
+          <div
+            className="ctl-seek-buffer"
+            style={{ width: `${bufferedRatio * 100}%` }}
+          />
+          <div
+            className="ctl-seek-fill"
+            data-testid="seek-fill"
+            style={{ width: `${seekRatio * 100}%` }}
+          />
+          <div
+            className="ctl-seek-handle"
+            data-testid="seek-handle"
+            style={{ left: `${seekRatio * 100}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="ctl-row">
+        <button
+          type="button"
+          className="ctl-btn"
+          data-testid="play-btn"
+          aria-label={playing ? "暂停" : "播放"}
+          title={playing ? "暂停（Space）" : "播放（Space）"}
+          onClick={onTogglePlay}
+        >
+          {playing ? <IconPause /> : <IconPlay />}
+        </button>
+
+        <span className="ctl-time" data-testid="ctl-time">
+          {fmtTime(shownSec)}
+          <span className="ctl-time-sep"> / </span>
+          {fmtTime(duration)}
+        </span>
+
+        <div className="ctl-spacer" />
+
+        <button
+          type="button"
+          className="ctl-btn"
+          data-testid="mute-btn"
+          aria-label={muted ? "取消静音" : "静音"}
+          aria-pressed={muted}
+          title={muted ? "取消静音（M）" : "静音（M）"}
+          onClick={() => {
+            const v = videoRef.current;
+            if (v) v.muted = !v.muted;
+          }}
+        >
+          {muted ? <IconMute /> : <IconVolume />}
+        </button>
+
+        <input
+          className="ctl-vol"
+          data-testid="vol"
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={volume}
+          aria-label="音量"
+          title="音量"
+          onChange={(e) => {
+            const next = Number(e.target.value);
+            setVolume(next);
+            const v = videoRef.current;
+            if (!v) return;
+            v.volume = next;
+            if (next > 0 && v.muted) v.muted = false;
+          }}
+        />
+
+        <div className="ctl-rate-wrap" ref={rateWrapRef}>
+          <button
+            type="button"
+            className="ctl-btn ctl-rate-btn"
+            data-testid="rate-btn"
+            aria-haspopup="menu"
+            aria-expanded={rateOpen}
+            aria-label={`倍速 ${rate}`}
+            title="倍速"
+            onClick={() => setRateOpen((o) => !o)}
+          >
+            <span className="ctl-rate-label">{rate}×</span>
+          </button>
+          {rateOpen && (
+            <div
+              className="ctl-menu"
+              data-testid="rate-menu"
+              role="menu"
+              aria-label="倍速"
+            >
+              {RATES.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={r === rate}
+                  data-rate={r}
+                  data-testid={`rate-${r}`}
+                  className="ctl-menu-item"
+                  onClick={() => {
+                    setRateOpen(false);
+                    applyRate(r);
+                  }}
+                >
+                  {r}×
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="ctl-btn"
+          data-testid="cc-btn"
+          aria-label="字幕"
+          aria-pressed={ccOn}
+          title={ccTitle}
+          disabled={!ccAvail}
+          onClick={toggleCc}
+        >
+          <IconCaptions />
+        </button>
+
+        <button
+          type="button"
+          className="ctl-btn"
+          data-testid="pip-btn"
+          aria-label="画中画"
+          aria-pressed={pip}
+          title="画中画"
+          hidden={!pipEnabled}
+          onClick={() => {
+            void togglePip();
+          }}
+        >
+          <IconPip />
+        </button>
+
+        <button
+          type="button"
+          className="ctl-btn"
+          data-testid="fs-btn"
+          aria-label="全屏"
+          aria-pressed={fullscreen}
+          title="全屏（F）"
+          onClick={onToggleFullscreen}
+        >
+          <IconFullscreen />
+        </button>
+
+        <button
+          type="button"
+          className="ctl-btn"
+          data-testid="lock-btn"
+          aria-label={locked ? "解锁" : "锁定"}
+          aria-pressed={locked}
+          title={locked ? "已锁定（快捷键与换片手势失效）" : "锁定（快捷键与换片手势失效）"}
+          onClick={onToggleLock}
+        >
+          {locked ? <IconLock /> : <IconUnlock />}
+        </button>
+      </div>
+    </div>
+  );
+}

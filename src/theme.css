@@ -28,6 +28,17 @@
   --r-md: 8px;
   --r-lg: 12px;
   --r-xl: 16px;
+
+  /* 播放器 / 详情抽屉结构 token（UI-2） */
+  --drawer-w: 360px;
+  --player-h: 76px;
+  --seek-h: 4px;
+  --seek-handle: 10px;
+  --seek-buffer: #38445a;
+  --stage-pad-b: 24px;
+  --stage-gap: 14px;
+  --fade-out-ms: 240ms;
+  --fade-in-ms: 60ms;
 }
 
 [data-theme="light"] {
@@ -46,4 +57,5 @@
   --border: #d5dbe5;
 
   --stage-veil: rgba(24, 28, 36, 0.66);
+  --seek-buffer: #c9d2e0;
 }
