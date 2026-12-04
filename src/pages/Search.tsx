@@ -429,13 +429,15 @@ export default function Search() {
   // ---- 进播放器（复用 <Player>，多一个返回按钮） ----
   if (playing !== null) {
     const rawUrl = runtimeMode ? pb.url : playing.streamUrl;
+    // 空地址一律不发代理（否则 `?u=` 会得到 403，看起来像网络问题）
+    const noUrl = !rawUrl;
     const stream = runtimeMode
-      ? pb.err
+      ? pb.err || noUrl
         ? ""
         : proxy
           ? proxiedUrl(rawUrl, proxy)
           : rawUrl
-      : proxy
+      : proxy && !noUrl
         ? proxiedUrl(playing.streamUrl, proxy)
         : "";
     const playUrn = runtimeMode

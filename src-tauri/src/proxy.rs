@@ -141,6 +141,11 @@ async fn handle_p(State(cfg): State<Arc<ProxyConfig>>, req: Request) -> Response
     let (Some(u), Some(t)) = (u, t) else {
         return text_response(StatusCode::BAD_REQUEST, "missing u or t");
     };
+    // 空上游地址是**调用方 bug**，不是网络问题：给 400 和明确措辞，
+    // 否则 check_url 会把空串判成非法 URL 并回 403，现象上跟"被墙/被拦"一样。
+    if u.trim().is_empty() {
+        return text_response(StatusCode::BAD_REQUEST, "empty upstream url (u=)");
+    }
     if t != cfg.token {
         return text_response(StatusCode::FORBIDDEN, "invalid token");
     }

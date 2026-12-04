@@ -309,13 +309,15 @@ export default function Home() {
    *    加载失败由 onMediaError 切回占位 —— 允许「加载失败但 URL 正确」）。
    */
   const rawStream = runtimeMode ? rtStreamUrl : baseItem.streamUrl;
+  // 地址为空时**绝不能**往代理发（`?u=` 空串会被判成非法上游，返回 403 误导成网络问题）
+  const noStream = !rawStream;
   const stream = runtimeMode
-    ? playError !== null
+    ? playError !== null || noStream
       ? ""
       : proxy
         ? proxiedUrl(rawStream, proxy)
         : rawStream
-    : proxy && !playError
+    : proxy && !playError && !noStream
       ? proxiedUrl(baseItem.streamUrl, proxy)
       : "";
 
@@ -417,6 +419,9 @@ export default function Home() {
           demo={demo}
           demoHint={
             playError ??
+            (noStream
+              ? `该条目没有可播放地址（${urn || "urn 缺失"}）· 源未提供地址，或地址被出口策略拒绝`
+              : undefined) ??
             "未连接宿主本地代理（浏览器预览），此处为占位画面；桌面壳内将经 127.0.0.1 本地代理播放。"
           }
           subtitles={subtitles}
