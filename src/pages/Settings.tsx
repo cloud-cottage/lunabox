@@ -516,7 +516,11 @@ export default function Settings() {
         <dl className="set-about">
           <div className="set-about-row">
             <dt>版本</dt>
-            <dd data-testid="set-version">0.1.0</dd>
+            <dd data-testid="set-version">{__APP_VERSION__}</dd>
+          </div>
+          <div className="set-about-row">
+            <dt>构建</dt>
+            <dd data-testid="set-build">{__BUILD_TIME__}</dd>
           </div>
           <div className="set-about-row">
             <dt>名称</dt>

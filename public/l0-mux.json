@@ -1,0 +1,41 @@
+{
+  "ppp": "0",
+  "note": "公网 HLS 对照源（仅用于验证播放链路）：单一 https 测试流，非任何真实站点的内容源。",
+  "peer": {
+    "id": "demo-mux",
+    "name": "公网 HLS 对照源",
+    "riskLevel": "safe"
+  },
+  "categories": [
+    { "id": "cat-test", "label": "测试流", "name": "测试流", "desc": "公网 HLS 测试流（非真实内容）" }
+  ],
+  "items": [
+    {
+      "id": "mux-1",
+      "type": "movie",
+      "title": "公网 HLS 测试流 01",
+      "description": "Mux 公开测试流（test-streams.mux.dev），用于验证 HLS 播放链路。",
+      "tags": ["测试", "hls"],
+      "categoryIds": ["cat-test"],
+      "year": 2016,
+      "cover": "https://dummyimage.com/600x900/1b2433/e8eef7&text=HLS",
+      "playlists": [
+        {
+          "id": "main",
+          "kind": "main",
+          "label": "主线",
+          "episodes": [
+            {
+              "id": "e1",
+              "index": 1,
+              "label": "正片",
+              "urls": [
+                { "url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "format": "hls", "label": "Mux" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
