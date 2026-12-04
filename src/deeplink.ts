@@ -120,10 +120,56 @@ export function parseDeepLink(
   if (url.protocol !== "ppp:") {
     return { ok: false, reason: "scheme" };
   }
-  if (RESERVED_HOSTS.includes(url.hostname.toLowerCase())) {
-    return parseImport(input, url);
-  }
+  const host = url.hostname.toLowerCase();
+  // `ppp://` 承担两种职责（Kevin 2026-12-04 口径）：
+  //   ① **导入源**：`ppp://i/<host>/<path>`（`i` 标记）或 `ppp://<host>/<path>`（host 含点时
+  //      逐字节把 `ppp:` 换成 `https:`）——目标是一个 manifest / L0 静态档地址；
+  //   ② **分享条目**：`ppp://<peerId>/<itemId>[#<line>-<ep>]`——单标签 host 即 peerId。
+  // 旧形态 `ppp://add?src=` / `ppp://import?url=` 仍兼容（已发出的链接不能立刻失效）。
+  if (host === "i") return parseImportUri(input, url, "marker");
+  if (RESERVED_HOSTS.includes(host)) return parseImport(input, url);
+  if (host.includes(".")) return parseImportUri(input, url, "scheme-swap");
+  // 单标签 host（且不是 `i`）⇒ 条目分享：peerId + itemId
   return parsePlay(input, url, hasPeer);
+}
+
+/** 目标唯一化：把 `ppp://` 还原成等价的 https 地址 */
+function targetOf(url: URL, mode: "marker" | "scheme-swap"): string {
+  const path = url.pathname; // 已含前导 /
+  const hostPart = mode === "marker" ? path.replace(/^\/+/, "") : url.hostname + path;
+  return `https://${hostPart}${url.search}`;
+}
+
+/**
+ * `ppp://i/...` 与 `ppp://<host>/...` 的导入解析。
+ * 校验口径与旧 `src` 完全一致：https、无 userinfo、非字面 IP、非回环/内网、长度上限。
+ */
+function parseImportUri(
+  input: string,
+  url: URL,
+  mode: "marker" | "scheme-swap",
+): ParsedDeepLink {
+  if (input.length > MAX_IMPORT_URL) return { ok: false, reason: "malformed" };
+  if (url.hash) {
+    // fragment 不得携带（防把 `#` 后的东西当参数使）——编码进地址本身即可
+    return { ok: false, reason: "malformed" };
+  }
+  const target = targetOf(url, mode);
+  const bare = target.replace(/^https:\/\//, "");
+  if (bare.trim() === "" || bare.endsWith("/")) {
+    return { ok: false, reason: "malformed" };
+  }
+  try {
+    new URL(target);
+  } catch {
+    return { ok: false, reason: "malformed" };
+  }
+  try {
+    assertFetchableUrl(target, { allowIpLiterals: false });
+  } catch {
+    return { ok: false, reason: "insecure" };
+  }
+  return { ok: true, kind: "import", urls: [target] };
 }
 
 /** 导入形态校验（§三.1 → .2 → .3；.4 scheme 已在分支前判过） */

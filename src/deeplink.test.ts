@@ -394,3 +394,77 @@ describe("handleDeepLink 分级反馈（D-6 / D-7）", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * ppp v0.4：`ppp://` 收敛为「与同址 https 等价、仅导入源」。
+ *   - `ppp://i/<host>/<path>`：`i` 标记（Kevin 给的形态）
+ *   - `ppp://<host>/<path>`（host 含点）：逐字节换 scheme
+ * 旧 `ppp://add?src=` / `ppp://import?url=` 仍兼容。
+ */
+describe("ppp v0.4 导入形态", () => {
+  it("i 标记：ppp://i/<host>/<path> 还原成 https", () => {
+    expect(
+      parseDeepLink(
+        "ppp://i/cdn.jsdelivr.net/gh/co-drink/ppp_bilibili@main/manifest.json",
+      ),
+    ).toEqual({
+      ok: true,
+      kind: "import",
+      urls: [
+        "https://cdn.jsdelivr.net/gh/co-drink/ppp_bilibili@main/manifest.json",
+      ],
+    });
+  });
+
+  it("scheme 互换：ppp://<host>/<path> 等价于 https", () => {
+    expect(
+      parseDeepLink(
+        "ppp://cdn.jsdelivr.net/gh/co-drink/ppp_fanmingming@main/dist/tv.json",
+      ),
+    ).toEqual({
+      ok: true,
+      kind: "import",
+      urls: [
+        "https://cdn.jsdelivr.net/gh/co-drink/ppp_fanmingming@main/dist/tv.json",
+      ],
+    });
+  });
+
+  it("query 原样透传", () => {
+    expect(parseDeepLink("ppp://i/example.com/s.json?v=1")).toEqual({
+      ok: true,
+      kind: "import",
+      urls: ["https://example.com/s.json?v=1"],
+    });
+  });
+
+  it("i 标记缺 path ⇒ malformed", () => {
+    expect(parseDeepLink("ppp://i/").ok).toBe(false);
+    expect(parseDeepLink("ppp://i")).toEqual({ ok: false, reason: "malformed" });
+  });
+
+  it("回环 / 字面 IP ⇒ insecure", () => {
+    expect(parseDeepLink("ppp://i/127.0.0.1/x.json")).toEqual({
+      ok: false,
+      reason: "insecure",
+    });
+  });
+
+  it("fragment 不得携带 ⇒ malformed", () => {
+    expect(parseDeepLink("ppp://i/example.com/x.json#frag")).toEqual({
+      ok: false,
+      reason: "malformed",
+    });
+  });
+
+  it("旧形态 add?src= 仍可用", () => {
+    const r = parseDeepLink(
+      "ppp://add?src=https%3A%2F%2Fexample.com%2Fm.json",
+    );
+    expect(r).toEqual({
+      ok: true,
+      kind: "import",
+      urls: ["https://example.com/m.json"],
+    });
+  });
+});
