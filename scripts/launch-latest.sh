@@ -24,7 +24,7 @@ if [ "${1:-}" = "--build" ]; then
 fi
 
 if [ ! -d "$APP" ]; then
-  say "未找到构建产物：$APP（先跑一次 ./scripts/launch-latest.sh --build）"
+  say "未找到构建产物：${APP}（先跑一次 ./scripts/launch-latest.sh --build）"
   exit 1
 fi
 
@@ -35,5 +35,5 @@ BUILT="$(stat -f '%Sm' -t '%Y-%m-%d %H:%M' "$APP" 2>/dev/null || echo '?')"
 pkill -f "LunaBox.app/Contents/MacOS/flowplayer" >/dev/null 2>&1 || true
 sleep 0.6
 open -a "$APP"
-say "已启动 $APP（v$VER，产物时间 $BUILT）"
+say "已启动 ${APP}（v${VER}，产物时间 ${BUILT}）"
 osascript -e "display notification \"v$VER · $BUILT\" with title \"流播 LunaBox 已启动\"" >/dev/null 2>&1 || true
