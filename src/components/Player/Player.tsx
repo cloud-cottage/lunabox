@@ -15,6 +15,38 @@ import type { PppSubtitle } from "../../data";
 
 type HlsErr = { fatal?: boolean; type?: string; details?: string };
 
+/**
+ * DEV 诊断入口（**保留，不要删**）：Hls 关键事件 + 实例状态打到
+ * `window.__hlsLog` 环形数组（≤ HLS_LOG_LIMIT 条，满了丢最旧的）。
+ * 生产构建里 `import.meta.env.DEV` 为 false，整段被摇掉（零开销）。
+ *
+ * 用法：控制台 / CDP 读 `window.__hlsLog`；
+ * 每条都带 `state`（当时 `hls.state`）与 `stream`（当时传入的流地址），
+ * 于是「effect 反复 mount/destroy」「attach 后没 startLoad」两类病一眼可辨。
+ */
+const HLS_LOG_LIMIT = 240;
+/** 第几次进入 hls effect（`'' → url → ''` 之类的身份翻转会连着跳号） */
+let hlsSeq = 0;
+
+function hlsLog(entry: Record<string, unknown>): void {
+  if (!import.meta.env.DEV) return;
+  const w = window as unknown as { __hlsLog?: Record<string, unknown>[] };
+  const arr = Array.isArray(w.__hlsLog) ? w.__hlsLog : (w.__hlsLog = []);
+  arr.push({ t: Date.now(), ...entry });
+  while (arr.length > HLS_LOG_LIMIT) arr.shift();
+}
+
+/**
+ * `hls.state`：1.7.x 的 `Hls` 类型上没有公开 state（只有 `loadingEnabled`），
+ * 真正的状态机在内部 `streamController.state`（IDLE/STARTING/PARSING/…）——
+ * 直接读运行时属性即可（诊断用途，类型上兜底成 "n/a"）。
+ */
+function hlsState(h: Hls): string {
+  const sc = (h as unknown as { streamController?: { state?: unknown } })
+    .streamController;
+  return typeof sc?.state === "string" ? sc.state : "n/a";
+}
+
 /** Player 对外（宿主 Home）的内部 API */
 export type PlayerHandle = {
   play: () => void;
@@ -78,6 +110,13 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
+  /**
+   * 上一次真正交给 hls 的 `<video>` 节点。
+   * React 若重建媒体元素（换 key / 条件渲染），hls 会握着一个已脱离文档的旧节点：
+   * blob src 还在、`sourceopen` 却再也不来 → MEDIA_ATTACHED 缺位、分片零请求。
+   * 跨 effect 比对 + 看门狗兜底都靠它。
+   */
+  const attachedNodeRef = useRef<HTMLVideoElement | null>(null);
 
   const [playing, setPlaying] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -90,6 +129,16 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   cbRef.current = { onEnded, onMediaError, onProgress, onPrev, onNext };
   const lockCbRef = useRef(onLockChange);
   lockCbRef.current = onLockChange;
+
+  /**
+   * 「用户希望正在播」的最新值（hls 挂载与 MANIFEST_PARSED 之间可能隔了好几拍，
+   * 闭包里那份 `playing` 会过期）：hls 只在它为 true 时才自动起播，
+   * 否则挂上就自动播 = 用户没点「开始播放」也自己动。
+   */
+  const playingRef = useRef(playing);
+  useEffect(() => {
+    playingRef.current = playing;
+  }, [playing]);
 
   const { current, duration, buffered, resume } = useProgress({
     videoRef,
@@ -133,6 +182,15 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     if (!hasMedia()) {
       setPlaying(true);
       return;
+    }
+    // 已到片尾再点「开始播放」→ 从头重来（否则 ended 后无法再播）
+    const d = Number.isFinite(v.duration) ? v.duration : 0;
+    if (v.ended || (d > 0 && v.currentTime >= d - 0.05)) {
+      try {
+        v.currentTime = 0;
+      } catch {
+        /* 无媒体数据：忽略 */
+      }
     }
     v.play().catch(() => undefined);
   }, [hasMedia]);
@@ -224,14 +282,22 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     onToggleFullscreen: toggleFullscreen,
   });
 
-  // 经本地媒体流播放（仅在拿到候选流且已进入播放态时挂载）
+  // 经本地媒体流播放：**只随 `stream` 变**。
+  // 早期依赖 [stream, demo, playing] 会在播放态翻转（ended/pause）时销毁 hls →
+  // hls.js 卸掉 src 并 load() → 媒体被 emptied（readyState 0、无报错、看起来「放了没反应」）。
+  // 装载与播放态解耦：是否自动起播看 playingRef，不再进依赖。
   useEffect(() => {
-    // `demo` 只决定占位层展示，不再阻断媒体装载：fixture 档 `demo ⇒ stream 为空`
-    // （`!stream` 已经拦住，行为逐字不变）；runtime 档要让 runtime 给的地址真到 hls.js
-    // （浏览器无 Tauri 代理 → 直连加载失败 → onMediaError 切回占位，URL 仍然正确）。
-    if (!stream || !playing) return;
+    if (!stream) {
+      // 空流也要留痕：`'' → url → ''` 的身份翻转正是「反复 mount/destroy」的来源
+      hlsLog({ ev: "skip", id: ++hlsSeq, state: "n/a", stream });
+      return;
+    }
     const video = videoRef.current;
-    if (!video) return;
+    if (!video) {
+      // 依赖只有 [stream]：拿不到节点就再也不会重跑 → 必须留痕，否则「静默不播」无从查起
+      hlsLog({ ev: "no_video_node", id: ++hlsSeq, state: "n/a", stream });
+      return;
+    }
     if (!Hls.isSupported()) {
       cbRef.current.onMediaError?.(
         "当前环境不支持 hls.js（MediaSource 不可用），已切回演示占位",
@@ -239,8 +305,99 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       return;
     }
     const hls = new Hls();
+    const id = ++hlsSeq;
+    /** effect 已卸载：延时回调到点先看它，绝不碰已 destroy 的实例 */
+    let destroyed = false;
+    /** MEDIA_ATTACHED 是否真的发生过（它 = MediaSource 的 `sourceopen` 到位） */
+    let mediaAttached = false;
+    const timers: number[] = [];
+    const later = (fn: () => void, ms: number) => {
+      timers.push(
+        window.setTimeout(() => {
+          if (!destroyed) fn();
+        }, ms),
+      );
+    };
+    const push = (ev: string, extra?: Record<string, unknown>) =>
+      hlsLog({
+        ev,
+        id,
+        state: hlsState(hls),
+        loading: hls.loadingEnabled,
+        stream,
+        ...extra,
+      });
+    const short = (u: unknown) =>
+      typeof u === "string" ? u.slice(u.lastIndexOf("/") + 1) : String(u ?? "");
+    push("create", {
+      connected: video.isConnected,
+      nodeStable: video === attachedNodeRef.current,
+    });
+    if (attachedNodeRef.current && attachedNodeRef.current !== video) {
+      // React 把 <video> 重建了：hls 会握着已脱离文档的旧节点，attach 等于白做
+      push("video_rebuilt", { wasConnected: attachedNodeRef.current.isConnected });
+    }
+
+    // ① 关键事件监听**全部先于** `attachMedia()` 注册，顺序在此显式固定。
+    //    MEDIA_ATTACHED 是整条链的总闸：hls 只有收到它才会把 streamController 从
+    //    STOPPED 推到 IDLE 并开 tick；缺了它就是「m3u8/LEVEL 都在、seg 一个不请求」
+    //    （StreamController.doTickIdle 见 `media === null` 直接 return）。
+    //    附注：Chrome 的 sourceopen 是异步任务，同一 tick 内 attach 与监听的先后
+    //    并不影响能否收到——固定顺序是防后人挪动，不是修丢事件。
+    hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+      mediaAttached = true;
+      push("MEDIA_ATTACHED", { connected: video.isConnected });
+    });
+    hls.on(Hls.Events.MEDIA_DETACHED, () => push("MEDIA_DETACHED"));
+    hls.on(Hls.Events.MANIFEST_PARSED, (_e: unknown, data: unknown) => {
+      push("MANIFEST_PARSED", {
+        levels: (data as { levels?: unknown[] })?.levels?.length ?? 0,
+      });
+      // ② 显式 `startLoad()`（幂等）：hls 自己的 auto startLoad 走 MANIFEST_LOADED →
+      //    `checkAutostartLoad`，若那一刻 levels 还没就位，startLoad 只会记
+      //    `_forceStartLoad` 并停在 STOPPED，之后没人再推它。故延后一拍断言状态：
+      //    仍 STOPPED 才补刀（正常路径此时已 IDLE，只留一条断言记录）。
+      later(() => {
+        const before = hlsState(hls);
+        if (before === "STOPPED") {
+          push("startLoad_fallback", { before });
+          try {
+            hls.startLoad();
+          } catch {
+            /* 实例已销毁：忽略 */
+          }
+          push("startLoad_fallback_done", {
+            state: hlsState(hls),
+            loading: hls.loadingEnabled,
+          });
+        } else {
+          push("startLoad_assert", {
+            state: before,
+            loading: hls.loadingEnabled,
+          });
+        }
+      }, 0);
+    });
+    hls.on(Hls.Events.LEVEL_LOADED, (_e: unknown, data: unknown) => {
+      const d = data as {
+        details?: { totalduration?: number; fragments?: unknown[] };
+        level?: number;
+      };
+      push("LEVEL_LOADED", {
+        level: d?.level,
+        totalduration: d?.details?.totalduration,
+        frags: d?.details?.fragments?.length ?? 0,
+      });
+    });
+    hls.on(Hls.Events.FRAG_LOADING, (_e: unknown, data: unknown) =>
+      push("FRAG_LOADING", { url: short((data as { frag?: { url?: string } })?.frag?.url) }),
+    );
+    hls.on(Hls.Events.FRAG_LOADED, (_e: unknown, data: unknown) =>
+      push("FRAG_LOADED", { url: short((data as { frag?: { url?: string } })?.frag?.url) }),
+    );
     hls.on(Hls.Events.ERROR, (_e: unknown, data: unknown) => {
       const d = data as HlsErr;
+      push("ERROR", { type: d.type, details: d.details, fatal: d.fatal });
       if (d.fatal) {
         cbRef.current.onMediaError?.(
           `HLS 播放失败（${d.type ?? "?"}），已切回演示占位`,
@@ -248,14 +405,55 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       }
     });
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
-      video.play().catch(() => undefined);
+      // 用户已经点过播放才自动起播；否则等用户按播放
+      if (playingRef.current) video.play().catch(() => undefined);
     });
-    hls.loadSource(stream);
+
+    // ③ attach：先把节点身份写进日志（React 重建 <video> 时 nodeStable/connected 会露馅）
+    push("attach", {
+      connected: video.isConnected,
+      nodeStable: video === attachedNodeRef.current,
+    });
     hls.attachMedia(video);
+    attachedNodeRef.current = video;
+    hls.loadSource(stream);
+
+    // ④ MEDIA_ATTACHED 看门狗：`sourceopen` 迟迟不来、或 <video> 被 React 重建导致
+    //    attach 指向已脱离文档的旧节点时，detach → attach 到 `videoRef` 当前节点，
+    //    状态仍 STOPPED 再补一次 `startLoad()`（幂等）。正常路径 MEDIA_ATTACHED 在
+    //    attach 后 ~1ms 就到，看门狗到点直接 return —— 对正常播放零影响。
+    later(() => {
+      const target = videoRef.current;
+      const stale = !video.isConnected || (target != null && target !== video);
+      if (mediaAttached && !stale) return;
+      push(mediaAttached ? "attach_stale" : "MEDIA_ATTACHED_missing", {
+        state: hlsState(hls),
+        connected: video.isConnected,
+        hasTarget: !!target,
+      });
+      if (!target) return;
+      try {
+        if (mediaAttached) hls.detachMedia();
+        hls.attachMedia(target);
+        attachedNodeRef.current = target;
+        if (hlsState(hls) === "STOPPED") hls.startLoad();
+        push("reattach", {
+          state: hlsState(hls),
+          loading: hls.loadingEnabled,
+          connected: target.isConnected,
+        });
+      } catch (err) {
+        push("reattach_error", { msg: String(err) });
+      }
+    }, 1200);
+
     return () => {
+      destroyed = true;
+      timers.forEach((t) => window.clearTimeout(t));
+      push("destroy");
       hls.destroy();
     };
-  }, [stream, demo, playing]);
+  }, [stream]);
 
   useImperativeHandle(
     ref,

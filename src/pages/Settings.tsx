@@ -39,6 +39,13 @@ const STARTUPS: { value: "/" | "/search" | "/category" | "/library"; label: stri
 
 const COL_OPTS: GridCols[] = ["auto", "4", "5", "6", "7", "8"];
 
+/** 三组全局快捷键（docs §五.4：只展示、无开关；Ctrl+Q/N/H 由 Rust 壳层注册） */
+const SHORTCUTS: { keys: string[]; label: string; testid: string }[] = [
+  { keys: ["Ctrl", "Q"], label: "老板键：隐藏 / 恢复窗口", testid: "sc-boss" },
+  { keys: ["Ctrl", "N"], label: "无痕模式：进入 / 退出", testid: "sc-incognito" },
+  { keys: ["Ctrl", "H"], label: "隐藏模式：无痕下进入 / 退出", testid: "sc-hidden" },
+];
+
 /* ---------------- 通用小件 ---------------- */
 
 function Row({
@@ -495,7 +502,29 @@ export default function Settings() {
         </Row>
       </section>
 
-      {/* 5. 关于 */}
+      {/* 5. 快捷键（只展示，无开关 —— 隐藏模式的前提） */}
+      <section className="set-group" data-testid="set-shortcuts">
+        <h2 className="set-h">快捷键</h2>
+        <div className="set-shortcuts" data-testid="set-shortcuts-list">
+          {SHORTCUTS.map((s) => (
+            <div
+              key={s.testid}
+              className="set-shortcut"
+              data-testid={s.testid}
+            >
+              <span className="set-shortcut-label">{s.label}</span>
+              <span className="set-shortcut-keys">
+                {s.keys.map((k) => (
+                  <kbd key={k}>{k}</kbd>
+                ))}
+              </span>
+            </div>
+          ))}
+        </div>
+        <p className="set-hint">固定生效，不提供关闭开关（隐藏模式的前提）</p>
+      </section>
+
+      {/* 6. 关于 */}
       <section className="set-group" data-testid="set-about">
         <h2 className="set-h">关于</h2>
         <dl className="set-about">

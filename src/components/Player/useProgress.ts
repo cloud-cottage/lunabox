@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { canWriteProgress } from "../../state/mode";
 
 /**
  * 播放进度：媒体事件 → 本地状态 + localStorage 落盘。
@@ -69,28 +70,38 @@ export function useProgress({ videoRef, urn }: UseProgressOpts) {
     lastSavedRef.current = -1;
     const v = videoRef.current;
 
-    // 1) 进入该集：先按 urn 读进度
-    const saved = readProgress(urn);
+    // 1) 进入该集：先按 urn 读进度。
+    //    续播 seek **必须等 loadedmetadata**：早期 eager seek 会在媒体还没数据时把
+    //    currentTime 推到末尾（saved ≥ duration），随后 ended → 播放器销毁媒体 →
+    //    readyState 归零且无任何报错（M2 真机复现过的死态）。
+    // 无痕 / 隐藏模式：既不留痕也不读旧进度（否则等于泄露上次看到哪）
+    const saved = canWriteProgress() ? readProgress(urn) : 0;
+    let resumedTarget = 0;
+    const applySeek = () => {
+      const vv = videoRef.current;
+      if (!vv) return;
+      const d = Number.isFinite(vv.duration) ? vv.duration : 0;
+      // 剩余不足 1s 视为看完 → 从头开始，避免「进片尾即结束」
+      const target = saved > 0 && d > 0 && saved >= d - 1 ? 0 : saved;
+      try {
+        vv.currentTime = Math.max(0, target);
+      } catch {
+        /* 仍无媒体数据：忽略，交给下一次 loadedmetadata */
+      }
+      resumedTarget = target;
+      setResume(target > 0);
+    };
+
     if (v) {
-      if (saved > 0) {
-        try {
-          v.currentTime = saved;
-        } catch {
-          /* 无媒体数据时置为默认起播位，加载后生效 */
-        }
-        setResume(true);
+      if (v.readyState >= 1 && Number.isFinite(v.duration) && v.duration > 0) {
+        applySeek();
       } else {
-        // 跨集不沿用时间
-        try {
-          v.currentTime = 0;
-        } catch {
-          /* 同上 */
-        }
-        setResume(false);
+        v.addEventListener("loadedmetadata", applySeek, { once: true });
       }
     } else {
       setResume(false);
     }
+
     const toastTimer =
       saved > 0 && v ? window.setTimeout(() => setResume(false), RESUME_TOAST_MS) : 0;
 
@@ -99,9 +110,11 @@ export function useProgress({ videoRef, urn }: UseProgressOpts) {
         if (toastTimer) window.clearTimeout(toastTimer);
       };
     }
+    void resumedTarget;
 
     // 2) 落盘：force = 暂停/切集/卸载时立即写
     const save = (force: boolean) => {
+      if (!canWriteProgress()) return;
       const t = v.currentTime;
       if (!Number.isFinite(t) || t <= 0) return;
       if (!force && Math.abs(t - lastSavedRef.current) < SAVE_INTERVAL_SEC) return;

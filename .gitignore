@@ -20,3 +20,6 @@ qa/.logs/
 # editor
 .vscode/
 .idea/
+
+# python cache
+__pycache__/

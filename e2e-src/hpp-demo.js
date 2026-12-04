@@ -53,7 +53,7 @@ const PROBE_URL = "http://127.0.0.1:59999/hpp-demo-probe";
 /** hg.storage 写读回环用的键（宿主侧后端，浏览器 = localStorage） */
 const STORE_KEY = "demo-l1:loopback";
 /** 播放占位地址（本机 dev server，仅占位，允许加载失败） */
-const STREAM_URL = "http://127.0.0.1:5324/demo-l1.m3u8";
+const STREAM_URL = "http://127.0.0.1:5342/index.m3u8";
 
 /**
  * M2d 自造封面（`e2e-src/cover-aes-cbc.enc`）：

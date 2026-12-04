@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { Link, useRouter } from "../router";
 import {
   IconBookmark,
@@ -10,8 +17,29 @@ import {
   IconSearch,
   IconSource,
 } from "../icons";
+import Logo from "./Logo";
+import { applyModeAction, getMode, subscribeMode, type ModeAction } from "../state/mode";
 
 const STORAGE_KEY = "flow.sidebar";
+
+/** 退出无痕 / 恢复显示用的小眼睛（自绘，仅图标无文字） */
+function IconEye() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2.6 12S6.2 5.6 12 5.6 21.4 12 21.4 12 17.8 18.4 12 18.4 2.6 12 2.6 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
 
 type NavDef = { to: string; label: string; icon: typeof IconHome };
 
@@ -41,6 +69,10 @@ export default function Shell({ children }: { children: ReactNode }) {
   );
   const inputRef = useRef<HTMLInputElement | null>(null);
   const timerRef = useRef<number | null>(null);
+
+  // 模式订阅（纯内存 store；useSyncExternalStore 保证 getSnapshot 稳定）
+  const mode = useSyncExternalStore(subscribeMode, getMode, getMode);
+  const privacy = mode !== "normal";
 
   const qFromRoute = path === "/search" ? query.get("q") ?? "" : "";
 
@@ -76,6 +108,46 @@ export default function Shell({ children }: { children: ReactNode }) {
     inputRef.current?.select();
   }, [wantFocus]);
 
+  // 无痕 / 隐藏：侧栏默认折叠（只在进入隐私态时收一次，用户随后可自行展开）
+  useEffect(() => {
+    if (privacy) setCollapsed(true);
+  }, [privacy]);
+
+  // 模式事件：Tauri `mode-action`（Rust 全局热键）+ 浏览器 keydown 兜底（仅本地调试）。
+  // 浏览器预览下 listen 必然 reject → 静默降级，不报错、不打断渲染。
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+      const k = e.key.toLowerCase();
+      if (k !== "n" && k !== "h") return;
+      e.preventDefault();
+      applyModeAction(k === "n" ? "incognito" : "hidden");
+    };
+    window.addEventListener("keydown", onKey);
+
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    (async () => {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        const off = await listen<{ action: ModeAction; bossHidden?: boolean }>(
+          "mode-action",
+          (ev) => applyModeAction(ev.payload?.action, ev.payload?.bossHidden),
+        );
+        if (disposed) off();
+        else unlisten = off;
+      } catch {
+        /* 浏览器预览无 Tauri 宿主：静默降级（keydown 兜底仍在） */
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      window.removeEventListener("keydown", onKey);
+      unlisten?.();
+    };
+  }, []);
+
   useEffect(
     () => () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
@@ -109,8 +181,17 @@ export default function Shell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="shell" data-collapsed={collapsed ? "true" : "false"}>
+    <div
+      className="shell"
+      data-collapsed={collapsed ? "true" : "false"}
+      data-mode={mode}
+      data-privacy={privacy ? "on" : "off"}
+    >
       <aside className="sidebar">
+        <div className="sidebar-brand">
+          <Logo mode={mode} />
+        </div>
+
         <div className="sidebar-search">
           {collapsed ? (
             <button
@@ -145,20 +226,23 @@ export default function Shell({ children }: { children: ReactNode }) {
         </div>
 
         <nav className="nav" aria-label="主导航">
-          {TOP_NAV.map(({ to, label, icon: Icon }) => {
-            const active = isActive(path, to);
-            return (
-              <Link
-                key={to}
-                to={to}
-                className={`nav-item${active ? " active" : ""}`}
-                aria-current={active ? "page" : undefined}
-              >
-                <Icon />
-                <span className="nav-label">{label}</span>
-              </Link>
-            );
-          })}
+          {/* 无痕 / 隐藏：设置入口收起（片库入口同理，见侧栏底部） */}
+          {TOP_NAV.filter(({ to }) => !privacy || to !== "/settings").map(
+            ({ to, label, icon: Icon }) => {
+              const active = isActive(path, to);
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  className={`nav-item${active ? " active" : ""}`}
+                  aria-current={active ? "page" : undefined}
+                >
+                  <Icon />
+                  <span className="nav-label">{label}</span>
+                </Link>
+              );
+            },
+          )}
         </nav>
 
         <div className="sidebar-foot">
@@ -177,14 +261,27 @@ export default function Shell({ children }: { children: ReactNode }) {
               </>
             )}
           </button>
-          <Link
-            to="/library"
-            className={`nav-item${isActive(path, "/library") ? " active" : ""}`}
-            aria-current={isActive(path, "/library") ? "page" : undefined}
-          >
-            <IconBookmark />
-            <span className="nav-label">我的片库</span>
-          </Link>
+          {!privacy && (
+            <Link
+              to="/library"
+              className={`nav-item${isActive(path, "/library") ? " active" : ""}`}
+              aria-current={isActive(path, "/library") ? "page" : undefined}
+            >
+              <IconBookmark />
+              <span className="nav-label">我的片库</span>
+            </Link>
+          )}
+          {privacy && (
+            <button
+              type="button"
+              className="exit-mode-btn"
+              data-testid="exit-privacy"
+              aria-label={mode === "hidden" ? "退出隐藏模式" : "退出无痕"}
+              onClick={() => applyModeAction("incognito")}
+            >
+              <IconEye />
+            </button>
+          )}
         </div>
       </aside>
 

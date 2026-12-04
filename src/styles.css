@@ -2994,3 +2994,171 @@ button.card:hover {
   object-fit: cover;
   border-radius: inherit;
 }
+
+
+/* ================= 模式：普通 / 无痕 / 隐藏 ================= */
+
+/* 侧栏顶部 Logo 按钮（自绘 SVG；三连击触发隐藏模式） */
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 12px 2px;
+}
+
+.shell[data-collapsed="true"] .sidebar-brand {
+  padding: 10px 0 2px;
+}
+
+.logo-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.logo-btn:hover {
+  background: var(--surface-1);
+}
+
+.logo-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+}
+
+.logo-mark {
+  display: flex;
+  width: 26px;
+  height: 26px;
+}
+
+.logo-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 每次点击：scale(0.94) 120ms 回弹 */
+@keyframes logo-press {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.logo-frame.logo-press {
+  animation: logo-press 120ms ease-out;
+}
+
+/* 第三次点击：--accent 边框脉冲 300ms（仅一次） */
+@keyframes logo-pulse {
+  0% {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  100% {
+    border-color: transparent;
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+
+.logo-frame.logo-pulse {
+  animation: logo-pulse 300ms ease-out;
+}
+
+/* 隐藏模式：Logo 描边态（无文字提示、无 toast） */
+.logo-btn.is-hidden-mode {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.logo-btn.is-hidden-mode:hover {
+  background: transparent;
+}
+
+/* 退出无痕 / 退出隐藏：图标入口（不显眼，无文字） */
+.exit-mode-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  border-radius: var(--r-md);
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+.exit-mode-btn:hover {
+  background: var(--surface-1);
+  color: var(--text);
+  opacity: 1;
+}
+
+.exit-mode-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.shell[data-collapsed="true"] .exit-mode-btn {
+  justify-content: center;
+  padding: 8px 0;
+}
+
+/* 设置页 · 快捷键小节（只展示，无开关） */
+.set-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.set-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  font-size: 13px;
+  color: var(--text);
+}
+
+.set-shortcut-label {
+  min-width: 0;
+}
+
+.set-shortcut-keys {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.set-shortcut-keys kbd {
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1;
+  padding: 4px 6px;
+  color: var(--text-dim);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  white-space: nowrap;
+}

@@ -305,8 +305,6 @@ export default function Home() {
     return () => window.removeEventListener("keydown", onKey);
   }, [step]);
 
-  // 无宿主代理或播放出错 → 演示占位（不伪造播放成功）
-  const demo = !proxy || playError !== null;
   /**
    * 播放地址：
    *  - fixture 档 = 夹具直链经宿主本地代理（无代理 → 空串，占位画面）；
@@ -323,6 +321,10 @@ export default function Home() {
     : proxy && !playError
       ? proxiedUrl(baseItem.streamUrl, proxy)
       : "";
+
+  // 占位层只在「没有真实流」或「播放出错」时出现——
+  // 早期用 `!proxy` 会让浏览器预览下不透明的占位层永远盖住正在播的视频（画面看不见但 rs=4 在推进）。
+  const demo = !stream || playError !== null;
 
   const onWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
     if (Math.abs(e.deltaY) < 8) return;

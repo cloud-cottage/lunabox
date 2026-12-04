@@ -9,6 +9,7 @@
  *    —— 播放器只写进度键，不回写本文件，两边互不越界。
  */
 import { readProgress } from "../components/Player/useProgress";
+import { canWriteHistory } from "./mode";
 
 export const FAVORITES_KEY = "flow.favorites";
 export const LIB_HISTORY_KEY = "flow.history";
@@ -145,6 +146,8 @@ export function recordHistory(rec: {
   cover?: string;
   type?: string;
 }): HistoryRecord[] {
+  // 写入闸（红线）：无痕 / 隐藏态零写入 —— 不读旧历史、不落任何键
+  if (!canWriteHistory()) return [];
   const list = readLibHistory();
   const prev = list.find((r) => r.urn === rec.urn);
   const positionSec = Math.max(prev?.positionSec ?? 0, readProgress(rec.urn));

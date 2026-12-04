@@ -461,7 +461,7 @@ export default function Library() {
             stream={stream}
             urn={playing.urn}
             title={playing.title}
-            demo={!proxy}
+            demo={!stream}
             demoHint="未连接宿主本地代理（浏览器预览），此处为占位画面；桌面壳内将经 127.0.0.1 本地代理播放。"
           />
         </div>

@@ -188,7 +188,7 @@ describe("M2c L0 + L1 双源共存（runtime 分支全链路）", () => {
     expect(both.items.some((i) => i.peerId === L1_PEER_ID)).toBe(true);
   });
 
-  it("详情 / 播放：线路与分集来自插件，播放地址含 demo-l1.m3u8", async () => {
+  it("详情 / 播放：线路与分集来自插件，播放地址来自插件声明的 STREAM_URL", async () => {
     const detail = await getDetail(`ppp://${L1_PEER_ID}/l1-item-1`);
     expect(detail.peerId).toBe(L1_PEER_ID);
     expect(detail.title).toBe("示例 L1 条目 1");
@@ -199,7 +199,8 @@ describe("M2c L0 + L1 双源共存（runtime 分支全链路）", () => {
 
     const pb = await getPlayback(`ppp://${L1_PEER_ID}/l1-item-1#l1-line-a-1`);
     expect(pb.streams).toHaveLength(1);
-    expect(pb.streams[0].url).toContain("demo-l1.m3u8");
+    // 夹具的 STREAM_URL 指向本机真 HLS（e2e 用），断言「是插件给的那个 m3u8」而不是写死文件名
+    expect(pb.streams[0].url).toMatch(/127\.0\.0\.1:\d+\/index\.m3u8$/);
     expect(pb.streams[0].label).toBe("示例 L1 720p");
     expect(pb.durationSec).toBe(900);
   });
