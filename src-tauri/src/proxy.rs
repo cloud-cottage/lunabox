@@ -2,6 +2,10 @@
 //!
 //! - 只监听 127.0.0.1:0（随机端口）
 //! - 路由 `/p?u=<urlencoded 上游 URL>&t=<token>[&r=<百分号编码的绝对 http(s) referer>]`
+//! - **方法透传：GET / POST 均可**（hghub 的 `resolvePlayback` 先 POST
+//!   `/api/videos/{vid}/episodes/{ep}/playback`），其它方法一律 405；
+//!   POST 请求体原样转发（上限 `MAX_POST_BODY_BYTES`，超限 413），`content-type` 透传。
+//!   其余出口策略（token / `check_url` / https-only / `&r=` 优先级 / m3u8 改写）**逐字不变**。
 //! - 上游请求头只放行白名单：Range / Accept，UA 与 Referer 走专用
 //!   `x-flow-ua` / `x-flow-referer` 参数头（脚本/前端不得任意注入）
 //! - Referer 优先级：`x-flow-referer` 头 > `&r=` > 不设。`r` **只进请求头**，
@@ -14,7 +18,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{to_bytes, Body, Bytes};
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::response::Response;
@@ -43,6 +47,10 @@ const FWD_RESP_HEADERS: &[&str] = &[
     "last-modified",
     "content-disposition",
 ];
+
+/// POST 请求体上限：**8 MiB**（代理只透传、不解析体；插件的 playback / 搜索类
+/// JSON 体都在 KB 级，够用且不会把内存撑爆）。超限回 `413 Payload Too Large`。
+const MAX_POST_BODY_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct ProxyConfig {
@@ -78,7 +86,9 @@ pub fn random_token(len: usize) -> String {
 
 pub fn build_router(cfg: ProxyConfig) -> Router {
     Router::new()
-        .route("/p", get(handle_p).options(handle_options))
+        // GET / POST 都进 handle_p（方法闸门在 handle_p 里，直调也能拿到同一口径）；
+        // DELETE / PUT / PATCH 等未注册方法由 axum 直接回 405（Allow 头自动带上）。
+        .route("/p", get(handle_p).post(handle_p).options(handle_options))
         .route("/healthz", get(handle_health))
         .with_state(Arc::new(cfg))
 }
@@ -103,7 +113,7 @@ fn cors_preflight() -> Response {
     Response::builder()
         .status(StatusCode::NO_CONTENT)
         .header("access-control-allow-origin", "*")
-        .header("access-control-allow-methods", "GET, OPTIONS")
+        .header("access-control-allow-methods", "GET, POST, OPTIONS")
         .header(
             "access-control-allow-headers",
             "Range, Content-Type, X-Flow-Ua, X-Flow-Referer, Accept",
@@ -127,8 +137,12 @@ async fn handle_options() -> Response {
 // ---------- 主路由 ----------
 
 async fn handle_p(State(cfg): State<Arc<ProxyConfig>>, req: Request) -> Response {
-    if req.method() != Method::GET {
-        return text_response(StatusCode::METHOD_NOT_ALLOWED, "only GET allowed");
+    // 方法闸门：GET / POST 透传，其它一律 405。
+    // 路由层只注册了 GET/POST/OPTIONS（DELETE/PUT/PATCH 由 axum 直接 405），
+    // 这道闸是直调 handle_p（单测）时的同一口径。
+    let method = req.method().clone();
+    if method != Method::GET && method != Method::POST {
+        return text_response(StatusCode::METHOD_NOT_ALLOWED, "only GET or POST allowed");
     }
 
     let query = req.uri().query().unwrap_or("");
@@ -159,9 +173,43 @@ async fn handle_p(State(cfg): State<Arc<ProxyConfig>>, req: Request) -> Response
         Err(e) => return text_response(StatusCode::FORBIDDEN, &e),
     };
 
-    // ---- 上游请求：只放行白名单头 ----
-    let in_headers = req.headers();
-    let mut rb = cfg.client.get(upstream.clone());
+    // ---- 请求体（仅 POST）：先读再发 —— 上限 8 MiB，超限 413（见 MAX_POST_BODY_BYTES） ----
+    // 头先克隆下来：下面 `req.into_body()` 会把请求吃掉。
+    let in_headers = req.headers().clone();
+    let body = if method == Method::POST {
+        match to_bytes(req.into_body(), MAX_POST_BODY_BYTES).await {
+            Ok(b) => b,
+            Err(e) => {
+                // axum 用 http_body_util::Limited 截断：超限时 Display 恒为
+                // "length limit exceeded"（本 crate 不直接依赖 http_body_util，按文案判）。
+                return if e.to_string().contains("length limit exceeded") {
+                    text_response(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "request body too large (limit 8 MiB)",
+                    )
+                } else {
+                    text_response(
+                        StatusCode::BAD_REQUEST,
+                        &format!("request body read failed: {e}"),
+                    )
+                };
+            }
+        }
+    } else {
+        Bytes::new()
+    };
+
+    // ---- 上游请求：方法原样透传；头只放行白名单 ----
+    let mut rb = if method == Method::POST {
+        // 请求体原样 + `content-type` 透传（请求头白名单里没有它，POST 必须单独带）
+        let mut post = cfg.client.post(upstream.clone());
+        if let Some(v) = in_headers.get(header::CONTENT_TYPE) {
+            post = post.header(header::CONTENT_TYPE, v);
+        }
+        post.body(body)
+    } else {
+        cfg.client.get(upstream.clone())
+    };
     if let Some(v) = in_headers.get(header::RANGE) {
         rb = rb.header(header::RANGE, v);
     }
@@ -199,7 +247,8 @@ async fn handle_p(State(cfg): State<Arc<ProxyConfig>>, req: Request) -> Response
     let content_type = up_headers.get(header::CONTENT_TYPE).cloned();
 
     // ---- m3u8：整体取回改写；其它：透传流（含 Range/206） ----
-    if m3u8_candidate(content_type.as_ref(), &upstream) {
+    // 改写**只对 GET 的 m3u8 生效**：POST 的响应一律原样透传（含状态码与白名单头）。
+    if method == Method::GET && m3u8_candidate(content_type.as_ref(), &upstream) {
         let bytes = match up.bytes().await {
             Ok(b) => b,
             Err(e) => {
@@ -687,14 +736,79 @@ mod tests {
 
     /// 直接调 handle_p（不经 tower：本 crate 没有 tower 直接依赖）。
     async fn call_p(cfg: &ProxyConfig, query: &str, headers: &[(&str, &str)]) -> Response {
+        call_p_method(cfg, Method::GET, query, headers, "").await
+    }
+
+    /// 同上，但方法与请求体可指定（POST 用例：体 / content-type 由调用方给）。
+    async fn call_p_method(
+        cfg: &ProxyConfig,
+        method: Method,
+        query: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> Response {
         let mut builder = axum::http::Request::builder()
-            .method(Method::GET)
+            .method(method)
             .uri(format!("/p?{query}"));
         for (k, v) in headers {
             builder = builder.header(*k, *v);
         }
-        let req = builder.body(Body::empty()).expect("request build");
+        let req = builder
+            .body(Body::from(body.to_string()))
+            .expect("request build");
         handle_p(State(Arc::new(cfg.clone())), req).await
+    }
+
+    /// 上游收到的一条请求（POST 用例还要看 method / body，故比 GET 用例多记两项）。
+    struct UpReq {
+        method: Method,
+        uri: axum::http::Uri,
+        headers: axum::http::HeaderMap,
+        body: Vec<u8>,
+    }
+
+    /// 记录 (method / uri / headers / body) 的本地上游，响应状态、响应体、响应
+    /// content-type 都可指定（POST 透传与状态/体透传用例共用）。
+    async fn spawn_post_upstream(
+        status: StatusCode,
+        resp_body: &'static str,
+        resp_content_type: &'static str,
+    ) -> (String, Arc<std::sync::Mutex<Vec<UpReq>>>) {
+        let seen: Arc<std::sync::Mutex<Vec<UpReq>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let app = {
+            let seen = seen.clone();
+            axum::Router::new().fallback(move |req: Request| {
+                let seen = seen.clone();
+                async move {
+                    let method = req.method().clone();
+                    let uri = req.uri().clone();
+                    let headers = req.headers().clone();
+                    let body = to_bytes(req.into_body(), 1 << 20)
+                        .await
+                        .map(|b| b.to_vec())
+                        .unwrap_or_default();
+                    seen.lock().unwrap().push(UpReq {
+                        method,
+                        uri,
+                        headers,
+                        body,
+                    });
+                    Response::builder()
+                        .status(status)
+                        .header(header::CONTENT_TYPE, resp_content_type)
+                        .body(Body::from(resp_body))
+                        .expect("upstream response")
+                }
+            })
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind upstream");
+        let addr = listener.local_addr().expect("upstream addr");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{addr}/video.mp4"), seen)
     }
 
     fn query_for(up: &str, r: Option<&str>) -> String {
@@ -857,5 +971,169 @@ mod tests {
             seen.lock().unwrap().is_empty(),
             "token 闸门之前绝不该打上游"
         );
+    }
+
+    // ---------- POST：/p 的方法透传（出口策略与 GET 逐条同口径） ----------
+
+    // 用例 19：POST 的 method / 请求体 / content-type 原样到上游（目标仍是 u）
+    #[tokio::test]
+    async fn post_forwards_method_body_and_content_type() {
+        let (up, seen) =
+            spawn_post_upstream(StatusCode::OK, "post-ok", "application/json").await;
+        let cfg = ProxyConfig::new(TOKEN.into(), true);
+        let payload = r#"{"vid":12,"ep":1,"action":"playback"}"#;
+        let resp = call_p_method(
+            &cfg,
+            Method::POST,
+            &query_for(&up, None),
+            &[("content-type", "application/json")],
+            payload,
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK, "POST 响应状态透传");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1, "上游只应被请求一次");
+        assert_eq!(seen[0].method, Method::POST, "上游收到的必须是 POST");
+        assert_eq!(
+            String::from_utf8_lossy(&seen[0].body),
+            payload,
+            "请求体原样转发"
+        );
+        assert_eq!(
+            seen[0]
+                .headers
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("application/json"),
+            "content-type 透传"
+        );
+        assert_eq!(seen[0].uri.path(), "/video.mp4", "目标仍是 u（与 GET 同口径）");
+    }
+
+    // 用例 20：POST 的响应状态与响应体原样透传（白名单响应头照旧）
+    #[tokio::test]
+    async fn post_response_status_and_body_pass_through() {
+        let (up, _seen) =
+            spawn_post_upstream(StatusCode::CREATED, "post-result", "application/json").await;
+        let cfg = ProxyConfig::new(TOKEN.into(), true);
+        let resp = call_p_method(
+            &cfg,
+            Method::POST,
+            &query_for(&up, None),
+            &[("content-type", "application/json")],
+            "{}",
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::CREATED, "上游状态码原样");
+        assert_eq!(
+            resp.headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("application/json"),
+            "白名单响应头 content-type 透传"
+        );
+        let bytes = to_bytes(resp.into_body(), 4096).await.expect("resp body");
+        assert_eq!(&bytes[..], b"post-result", "响应体原样");
+    }
+
+    // 用例 21：CORS 预检必须放行 POST 与 Content-Type（改前只写了 GET）
+    #[tokio::test]
+    async fn options_preflight_allows_post() {
+        let resp = handle_options().await;
+        assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+        let allow = resp
+            .headers()
+            .get("access-control-allow-methods")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        assert!(allow.contains("POST"), "预检必须放行 POST：{allow}");
+        assert!(allow.contains("GET"), "GET 不能被挤掉：{allow}");
+        let req_headers = resp
+            .headers()
+            .get("access-control-allow-headers")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        assert!(
+            req_headers.contains("content-type"),
+            "预检必须放行 Content-Type：{req_headers}"
+        );
+    }
+
+    // 用例 22：token 错 / 缺的 POST 仍 403（闸门之前绝不打上游）
+    #[tokio::test]
+    async fn post_token_wrong_or_missing_still_403() {
+        let (up, seen) =
+            spawn_post_upstream(StatusCode::OK, "never", "application/json").await;
+        let cfg = ProxyConfig::new(TOKEN.into(), true);
+        let wrong = query_for(&up, None).replace(&format!("t={TOKEN}"), "t=WRONGTOKEN");
+        assert_eq!(
+            call_p_method(&cfg, Method::POST, &wrong, &[], "{}").await.status(),
+            StatusCode::FORBIDDEN,
+            "错 token 的 POST 必须 403"
+        );
+        let empty_t = format!(
+            "u={}&t=",
+            utf8_percent_encode(&up, URL_ENCODE_SET)
+        );
+        assert_eq!(
+            call_p_method(&cfg, Method::POST, &empty_t, &[], "{}").await.status(),
+            StatusCode::FORBIDDEN,
+            "空 token 的 POST 必须 403"
+        );
+        assert!(
+            seen.lock().unwrap().is_empty(),
+            "token 闸门之前绝不该打上游"
+        );
+    }
+
+    // 用例 23：check_url 拒私网 / 回环对 POST 同样生效（出口策略不因方法松动）
+    #[tokio::test]
+    async fn post_rejects_private_upstream_like_get() {
+        let cfg = ProxyConfig::new(TOKEN.into(), false); // allow_loopback=false（Tauri 壳口径）
+        let targets = [
+            "http://127.0.0.1:5316/x",
+            "http://192.168.1.10/x",
+            "http://10.1.2.3/x",
+            "http://172.16.0.9/x",
+            "http://[::1]/x",
+        ];
+        for target in targets {
+            let resp = call_p_method(
+                &cfg,
+                Method::POST,
+                &query_for(target, None),
+                &[],
+                "{}",
+            )
+            .await;
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "POST 也必须被 check_url 拒掉：{target}"
+            );
+        }
+        // 对照：GET 同一地址同一口径
+        assert_eq!(
+            call_p(&cfg, &query_for("http://192.168.1.10/x", None), &[])
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    // 用例 24：GET / POST 之外的方法（DELETE / PUT / PATCH / HEAD）一律 405
+    #[tokio::test]
+    async fn other_methods_still_405() {
+        let cfg = ProxyConfig::new(TOKEN.into(), true);
+        let query = query_for("https://cdn.example.com/a.mp4", None);
+        for method in [Method::DELETE, Method::PUT, Method::PATCH, Method::HEAD] {
+            let resp = call_p_method(&cfg, method.clone(), &query, &[], "").await;
+            assert_eq!(
+                resp.status(),
+                StatusCode::METHOD_NOT_ALLOWED,
+                "{method} 不该被放行"
+            );
+        }
     }
 }
