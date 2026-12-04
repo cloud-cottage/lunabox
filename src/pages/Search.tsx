@@ -4,14 +4,16 @@ import { useRouter } from "../router";
 import {
   BROWSE_PEERS,
   fetchSearch,
-  getDataSource,
   getPlayback,
   isAbortError,
+  isRuntimeData,
   listLivePeers,
   type BrowseItem,
 } from "../data";
 import { loadGridCols, type GridCols } from "../state/settings";
 import { isSourceVisible, listedSources } from "../state/sources";
+import { FIXTURES } from "../flags";
+import EmptySources from "../components/EmptySources";
 import { subscribeMode } from "../state/mode";
 import { recordHistory } from "../state/library";
 import {
@@ -54,7 +56,7 @@ import {
  * 没进 runtime 的源会被建成 0 卡的空分栏。
  */
 function fallbackPeers(): string[] {
-  return getDataSource() === "runtime"
+  return isRuntimeData()
     ? [...BROWSE_PEERS.map((p) => p.peerId), ...listedSources().map((s) => s.peerId)]
     : BROWSE_PEERS.map((p) => p.peerId);
 }
@@ -113,7 +115,7 @@ export default function Search() {
   const [picker, setPicker] = useState<BrowseItem[] | null>(null);
   const [playing, setPlaying] = useState<BrowseItem | null>(null);
   /** runtime 档：进播放器时按真实 urn 解析播放地址（fixture 档沿用 streamUrl，行为不变） */
-  const runtimeMode = getDataSource() === "runtime";
+  const runtimeMode = isRuntimeData();
   const [pb, setPb] = useState<{
     urn: string;
     url: string;
@@ -149,6 +151,12 @@ export default function Search() {
       sections.filter((s) => s.status !== "ok" || s.items.length > 0);
   const pending = shown.some((s) => s.status === "loading");
   const total = shown.reduce((n, s) => n + s.items.length, 0);
+  /**
+   * 生产档（FIXTURES=false）一个可搜源都没有 ⇒ 整页空状态（标题 + 说明 + 去导入），
+   * 历史与结果区一律不渲染（没有源时搜出来的必然是空的，不如直说）。
+   * QA 档内置演示源恒在，此条件恒为 false，行为与开关引入前逐字一致。
+   */
+  const noSources = !FIXTURES && VALID_PEERS.length === 0;
 
   const seqRef = useRef<Record<string, number>>({});
   const acsRef = useRef<Record<string, AbortController>>({});
@@ -598,7 +606,13 @@ export default function Search() {
         </button>
       </div>
 
-      {term === "" ? (
+      {noSources ? (
+        <EmptySources
+          testId="search-empty"
+          title="还没有导入任何源"
+          sub="搜索结果全部来自你导入的源。导入源清单后即可在这里搜到条目。"
+        />
+      ) : term === "" ? (
         <section className="hist" data-testid="search-history">
           <header className="hist-head">
             <h2 className="res-title">搜索历史</h2>

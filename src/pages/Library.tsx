@@ -13,6 +13,8 @@ import {
   sourceName,
   type SourceEntry,
 } from "../state/sources";
+import { FIXTURES } from "../flags";
+import EmptySources from "../components/EmptySources";
 import {
   clearLibHistory,
   readFavorites,
@@ -436,6 +438,11 @@ export default function Library() {
   };
 
   const srcCount = listedSources().length;
+  /**
+   * 生产档（FIXTURES=false）一个源都没有：三栏一律换成整页空状态
+   * （标题 + 说明 + 「去源管理导入」）。QA 档内置演示源恒在，此条件恒为 false。
+   */
+  const noSources = !FIXTURES && srcCount === 0;
 
   // ---- 进播放器（复用 <Player>，多一个返回按钮） ----
   if (playing !== null) {
@@ -506,10 +513,17 @@ export default function Library() {
         role="tabpanel"
         data-testid={`lib-pane-${tab}`}
       >
-        {tab === "fav" ? (
+        {noSources ? (
+          <EmptySources
+            testId="library-empty"
+            title="还没有导入任何源"
+            sub="片库的收藏、历史与本机源都来自你导入的源。导入源清单后即可收藏与续播。"
+          />
+        ) : null}
+        {!noSources && tab === "fav" ? (
           <FavTab urns={favs} onPlay={play} onRemove={removeFav} />
         ) : null}
-        {tab === "hist" ? (
+        {!noSources && tab === "hist" ? (
           <HistTab
             records={hist}
             onPlay={play}
@@ -517,7 +531,7 @@ export default function Library() {
             onClearAll={clearHist}
           />
         ) : null}
-        {tab === "src" ? <SrcTab /> : null}
+        {!noSources && tab === "src" ? <SrcTab /> : null}
       </section>
 
       {node}

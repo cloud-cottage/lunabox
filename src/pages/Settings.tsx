@@ -18,6 +18,12 @@ import {
   listBreakerRows,
   type BreakerRow,
 } from "../data";
+import { FIXTURES } from "../flags";
+
+/** 「首页自动播放」行的说明：QA 档有演示态（逐字不变）；生产档没有演示态，措辞跟着换 */
+const AUTOPLAY_HINT = FIXTURES
+  ? "有真实媒体时进入即播；演示态不自动播"
+  : "有真实媒体时进入即播；没有可用媒体时不自动播";
 
 /**
  * 设置页（docs §「设置」五组）：外观与播放 / 源与风险 / 网络 / 存储 / 关于。
@@ -290,7 +296,7 @@ export default function Settings() {
             testid="set-startup"
           />
         </Row>
-        <Row label="首页自动播放" hint="有真实媒体时进入即播；演示态不自动播" testid="set-autoplay">
+        <Row label="首页自动播放" hint={AUTOPLAY_HINT} testid="set-autoplay">
           <Switch
             on={s.autoplay}
             label="首页自动播放"
@@ -340,26 +346,30 @@ export default function Settings() {
       {/* 2. 源与风险（Kevin 裁决：成人内容开关已删除 —— gray 源只在隐藏模式可见，设置页不提供入口） */}
       <section className="set-group" data-testid="set-sources">
         <h2 className="set-h">源与风险</h2>
-        <Row
-          label="数据源"
-          hint="内置演示 = 自带夹具；已导入源 = 你在源管理里导入的源（导入后会自动切到这一档）"
-          testid="set-datasource"
-        >
-          <Chips
-            value={s.dataSource}
-            options={[
-              { value: "fixture", label: "内置演示" },
-              { value: "runtime", label: "已导入源" },
-            ]}
-            onChange={(v) => {
-              if (v === s.dataSource) return;
-              update({ dataSource: v });
-              // 分档在模块加载时定：落盘后刷新页面，新档立即生效（M2b）
-              window.location.reload();
-            }}
+        {/* 数据源档位只在 QA 档（FIXTURES=true）有意义：生产档没有「内置演示」这一档，
+            行连同「内置演示」字样一起不进产物。 */}
+        {FIXTURES ? (
+          <Row
+            label="数据源"
+            hint="内置演示 = 自带夹具；已导入源 = 你在源管理里导入的源（导入后会自动切到这一档）"
             testid="set-datasource"
-          />
-        </Row>
+          >
+            <Chips
+              value={s.dataSource}
+              options={[
+                { value: "fixture", label: "内置演示" },
+                { value: "runtime", label: "已导入源" },
+              ]}
+              onChange={(v) => {
+                if (v === s.dataSource) return;
+                update({ dataSource: v });
+                // 分档在模块加载时定：落盘后刷新页面，新档立即生效（M2b）
+                window.location.reload();
+              }}
+              testid="set-datasource"
+            />
+          </Row>
+        ) : null}
       </section>
 
       {/* 3. 网络 */}

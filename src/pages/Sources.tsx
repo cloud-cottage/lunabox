@@ -11,6 +11,7 @@ import {
   IMPORT_ERR_TEXT,
   buildManifest,
   ensureSeeded,
+  loadSources,
   parseManifest,
   removeSource,
   setSourceEnabled,
@@ -19,6 +20,7 @@ import {
   type ImportErr,
   type SourceEntry,
 } from "../state/sources";
+import { FIXTURES } from "../flags";
 import { useToast } from "../components/Toast";
 import {
   IconChevronDown,
@@ -52,6 +54,15 @@ const ERR_LABEL: Record<ImportErr | "fetch-failed" | "bad-file", string> = {
 type ErrCode = keyof typeof ERR_LABEL;
 
 type ErrState = { channel: "manifest" | "script" | "file"; code: ErrCode; text: string };
+
+/**
+ * 列表读取：QA 档（FIXTURES=true）先 `ensureSeeded()` —— 内置演示源首次进本页时并入注册表，
+ * 与开关引入前逐字一致；生产档**不 seed**，只读用户自己的源（`ensureSeeded()` 在生产档
+ * 另有「清掉历史遗留 demo:true 条目」的职责，返回值是空种子集，不能当列表用）。
+ */
+function readList(): SourceEntry[] {
+  return (FIXTURES ? ensureSeeded() : loadSources()).filter((s) => !s.deleted);
+}
 
 export type PreviewState = {
   origin: string;
@@ -509,7 +520,7 @@ function ImportPanel({
       await runDeepLink(raw);
       setManifestUrl("");
       // 深链管线自己会落盘（installPlan），这里把列表刷成最新，避免"装上了但页面看不见"
-      onImported(ensureSeeded());
+      onImported(readList());
       return;
     } else {
       const check = validateHttpsUrl(raw);
@@ -808,9 +819,7 @@ function ImportPanel({
 
 export default function Sources() {
   const { notify, node } = useToast();
-  const [list, setList] = useState<SourceEntry[]>(() =>
-    ensureSeeded().filter((s) => !s.deleted),
-  );
+  const [list, setList] = useState<SourceEntry[]>(() => readList());
   const [expanded, setExpanded] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
 
@@ -875,7 +884,7 @@ export default function Sources() {
         </button>
       </header>
 
-      {getDataSource() !== "runtime" && list.some((s) => !s.demo) ? (
+      {FIXTURES && getDataSource() !== "runtime" && list.some((s) => !s.demo) ? (
         <div className="src-datamode" data-testid="src-datamode-banner">
           当前数据档是「内置演示」，你导入的源不会出现在首页/分类/搜索。
           <button
@@ -885,7 +894,7 @@ export default function Sources() {
             onClick={() => {
               setDataSource("runtime");
               notify("已切到「已导入源」数据档");
-              setList(ensureSeeded().filter((s) => !s.deleted));
+              setList(readList());
             }}
           >
             切换到已导入源

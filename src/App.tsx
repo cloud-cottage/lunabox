@@ -9,7 +9,8 @@ import LibraryPage from "./pages/Library";
 import SourcesPage, { PreviewModal } from "./pages/Sources";
 import SettingsPage from "./pages/Settings";
 import { applyStoredTheme, loadSettings } from "./state/settings";
-import { loadSources } from "./state/sources";
+import { ensureSeeded, loadSources } from "./state/sources";
+import { FIXTURES } from "./flags";
 import { getRuntime } from "./data";
 import { useToast } from "./components/Toast";
 import { setDeepLinkHandler } from "./deeplink-bus";
@@ -235,6 +236,12 @@ function DeepLinkBridge() {
 }
 
 export default function App() {
+  // 生产档（FIXTURES=false）启动即清理历史遗留的演示源条目（只动 demo:true，
+  // 用户真实导入的源一字不动）；QA 档不在这儿 seed —— seed 仍只发生在首次进源管理，
+  // 与开关引入前逐字一致。清理必须早于下面的 runtime 预热，否则恢复会读到脏注册表。
+  useEffect(() => {
+    if (!FIXTURES) ensureSeeded();
+  }, []);
   // 启动即预热 runtime：导入的源（含"文档缺失时自愈"）在首屏查询前注册好，
   // 否则第一次渲染会闪一下"没有内容"。
   useEffect(() => {

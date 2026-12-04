@@ -5,7 +5,13 @@
  * 「拒绝分级反馈」分支（这些分支在取到 URL 之后立刻返回，本来就不会发请求），
  * 这里再用一个必炸的 `fetch` 桩把「拒绝不得发起任何网络请求」钉死。
  */
+import { webcrypto } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+// 哈希校验用 Web Crypto；vitest 的 node 环境不保证暴露全局 crypto，显式补上
+if (!(globalThis as { crypto?: unknown }).crypto) {
+  (globalThis as { crypto?: unknown }).crypto = webcrypto;
+}
 import {
   FAIL_TEXT,
   MAX_IMPORT_URL,

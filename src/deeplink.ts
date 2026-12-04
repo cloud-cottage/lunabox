@@ -33,6 +33,7 @@ import {
   BROWSE_PEERS,
   getDataSource,
   getRuntime,
+  registerBrowsePeer,
   registerHppPeer,
   saveL0Source,
   setDataSource,
@@ -636,6 +637,9 @@ async function installL0(row: ImportRow): Promise<void> {
     throw err;
   }
   runtime.enablePeer(peer.id);
+  // 分类页的源分栏读的是「可浏览源集合」，启动恢复时才登记 —— 导入成功的这一刻也要登记，
+  // 否则「源管理里有、分类分栏里没有」。仅 runtime 档生效（fixture 档集合是内置夹具，不动）。
+  registerBrowsePeer(peer.id, peer.name);
   // 落盘：没有这一步，刷新后 L0 源就"消失"（L1 有 flow.hppSources，L0 之前没有对等物）
   saveL0Source(peer.id, payload.doc, payload.doc.url);
 }

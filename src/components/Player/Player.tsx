@@ -12,6 +12,13 @@ import VideoSurface from "./VideoSurface";
 import { useProgress } from "./useProgress";
 import { useShortcuts } from "./useShortcuts";
 import type { PppSubtitle } from "../../data";
+import { FIXTURES } from "../../flags";
+
+/** `MediaSource` 不可用时的提示：QA 档沿用原话（含「演示占位」）；
+ * 生产档没有演示占位这回事，措辞跟着换 —— 否则演示字样会留在产物里。 */
+const NO_MEDIA_SOURCE_MSG = FIXTURES
+  ? "当前环境不支持 hls.js（MediaSource 不可用），已切回演示占位"
+  : "当前环境不支持 hls.js（MediaSource 不可用），无法播放";
 
 type HlsErr = {
   fatal?: boolean;
@@ -305,9 +312,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       return;
     }
     if (!Hls.isSupported()) {
-      cbRef.current.onMediaError?.(
-        "当前环境不支持 hls.js（MediaSource 不可用），已切回演示占位",
-      );
+      cbRef.current.onMediaError?.(NO_MEDIA_SOURCE_MSG);
       return;
     }
     const hls = new Hls();

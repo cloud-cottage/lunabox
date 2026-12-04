@@ -1,5 +1,10 @@
 import type { RefObject } from "react";
 import type { PppSubtitle } from "../../data";
+import { FIXTURES } from "../../flags";
+
+/** 占位层角标文字：QA 档是「演示模式」（逐字不变）；生产档没有演示态 → 空串，
+ * 角标整块不渲染，演示字样也不进产物。 */
+const DEMO_BADGE = FIXTURES ? "演示模式" : "";
 
 type Props = {
   videoRef: RefObject<HTMLVideoElement>;
@@ -54,7 +59,9 @@ export default function VideoSurface({
           data-testid={demo ? "stage-demo" : "stage-start"}
           data-mode={demo ? "demo" : undefined}
         >
-          {demo && <span className="demo-badge">演示模式</span>}
+          {demo && DEMO_BADGE ? (
+            <span className="demo-badge">{DEMO_BADGE}</span>
+          ) : null}
           {demo && <p className="demo-hint">{demoHint}</p>}
           {!playing && (
             <button

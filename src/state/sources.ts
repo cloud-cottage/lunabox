@@ -8,6 +8,7 @@
  *  - 纯 localStorage，无网络。
  */
 import { BROWSE_PEERS, FIXTURE_ORIGIN_BROWSE, FIXTURE_ORIGIN_STAGE } from "../data";
+import { FIXTURES } from "../flags";
 import { getMode } from "./mode";
 
 export type SourceTier = "L0" | "L1";
@@ -44,41 +45,49 @@ export const SEEDED_KEY = "flow.sourcesSeeded";
 
 const CAPS_L0 = ["browse", "search", "detail", "playback"];
 
-/** 内置 fixture 源（占位数据，非真实内容）：三个浏览源 + 首页舞台静态源
- * （demo-gray 是 gray 源，只在隐藏模式可见） */
-export const BUILTIN_SOURCES: SourceEntry[] = [
-  ...BROWSE_PEERS.map((p, i) => ({
-    peerId: p.peerId,
-    name: p.name,
-    demo: true,
-    version: i === 0 ? "1.4.0" : "1.2.1",
-    origin: FIXTURE_ORIGIN_BROWSE,
-    tier: "L0" as SourceTier,
-    risk: (p.peerId === "demo-gray" ? "gray" : "safe") as SourceRisk,
-    description: `示例${p.name}：分类 / 搜索 fixture 数据（占位，非真实内容）`,
-    capabilities: CAPS_L0,
-    verify: "ok" as SourceVerify,
-    enabled: true,
-    importedAt: 0,
-  })),
-  {
-    peerId: "demo-peer-local",
-    name: "演示源（本机静态）",
-    demo: true,
-    version: "1.0.0",
-    origin: FIXTURE_ORIGIN_STAGE,
-    tier: "L0",
-    risk: "safe",
-    description: "示例本机静态源：首页舞台与详情 fixture（占位，非真实内容）",
-    capabilities: ["stage", "detail", "playback"],
-    verify: "ok",
-    enabled: true,
-    importedAt: 0,
-  },
-];
+/**
+ * 内置 fixture 源（占位数据，非真实内容）：三个浏览源 + 首页舞台静态源
+ * （demo-gray 是 gray 源，只在隐藏模式可见）。
+ *
+ * **只在 `FIXTURES=true`（QA 档）存在** —— 生产档是空数组，
+ * 于是 `ensureSeeded()` 一条也 seed 不进去，演示文案也不会进产物。
+ */
+export const BUILTIN_SOURCES: SourceEntry[] = FIXTURES
+  ? [
+      ...BROWSE_PEERS.map((p, i) => ({
+        peerId: p.peerId,
+        name: p.name,
+        demo: true,
+        version: i === 0 ? "1.4.0" : "1.2.1",
+        origin: FIXTURE_ORIGIN_BROWSE,
+        tier: "L0" as SourceTier,
+        risk: (p.peerId === "demo-gray" ? "gray" : "safe") as SourceRisk,
+        description: `示例${p.name}：分类 / 搜索 fixture 数据（占位，非真实内容）`,
+        capabilities: CAPS_L0,
+        verify: "ok" as SourceVerify,
+        enabled: true,
+        importedAt: 0,
+      })),
+      {
+        peerId: "demo-peer-local",
+        name: "演示源（本机静态）",
+        demo: true,
+        version: "1.0.0",
+        origin: FIXTURE_ORIGIN_STAGE,
+        tier: "L0",
+        risk: "safe",
+        description: "示例本机静态源：首页舞台与详情 fixture（占位，非真实内容）",
+        capabilities: ["stage", "detail", "playback"],
+        verify: "ok",
+        enabled: true,
+        importedAt: 0,
+      },
+    ]
+  : [];
 
-/** 内置舞台源（列表末条；runtime 档内置源只有 2 条，写死索引会越界） */
-export const DEMO_SOURCE: SourceEntry =
+/** 内置舞台源（列表末条；runtime 档内置源只有 2 条，写死索引会越界）。
+ * 生产档 `BUILTIN_SOURCES` 为空 ⇒ `undefined`（只有 FIXTURES 下的「导入源」按钮会读它）。 */
+export const DEMO_SOURCE: SourceEntry | undefined =
   BUILTIN_SOURCES[BUILTIN_SOURCES.length - 1];
 
 function isStr(v: unknown): v is string {
@@ -139,8 +148,20 @@ export function saveSources(list: SourceEntry[]): void {
 /**
  * 首次进入源管理时把内置 fixture 源并入注册表（`flow.sourcesSeeded` 只写一次）：
  * 已存在的条目保留用户改动，缺失的补上；已删除的墓碑不会被复活。
+ *
+ * **生产档（`FIXTURES=false`）一条都不 seed**，返回空种子集；同时把历史版本留下的
+ * `demo: true` 条目清掉 —— 只清演示（`demo: true` 且 `importedAt <= 0`，
+ * 即当年 `BUILTIN_SOURCES` 写进去的那批），**用户真实导入的源一个字都不动**
+ * （真导入的条目 `importedAt` 是导入时刻的时间戳）。
+ * 要读用户自己的源请用 `loadSources()` / `listedSources()`，别用本函数的返回值。
  */
 export function ensureSeeded(): SourceEntry[] {
+  if (!FIXTURES) {
+    const current = loadSources();
+    const kept = current.filter((s) => !(s.demo === true && !(s.importedAt > 0)));
+    if (kept.length !== current.length) saveSources(kept);
+    return [];
+  }
   let seeded = false;
   try {
     seeded = localStorage.getItem(SEEDED_KEY) === "1";

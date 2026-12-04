@@ -11,6 +11,7 @@
  */
 import * as browseFixture from "../fixtures/browse";
 import * as pppViewFixture from "../fixtures/ppp-view";
+import { FIXTURES } from "../flags";
 import { loadSettings, saveSettings } from "../state/settings";
 import * as runtimeProvider from "./runtimeProvider";
 
@@ -29,8 +30,30 @@ export function setDataSource(next: DataSource): void {
   saveSettings({ dataSource: next });
 }
 
-/** 本模块加载时的档位：fixture 走旧实现，runtime 走 runtimeProvider */
-const RUNTIME = getDataSource() === "runtime";
+/**
+ * 本模块加载时的档位：fixture 走旧实现，runtime 走 runtimeProvider。
+ *
+ * **生产（`FIXTURES=false`）恒为 runtime** —— fixture 档就是「内置演示」这一档，
+ * 演示数据没了，档位开关自然没有意义（设置页的数据源行也只在 FIXTURES 下出现）。
+ */
+const RUNTIME = FIXTURES ? getDataSource() === "runtime" : true;
+
+/** 页面侧的档位读数（与本模块一致；别在页面里再读一遍 `getDataSource()`） */
+export function isRuntimeData(): boolean {
+  return RUNTIME;
+}
+
+/**
+ * 把一个**已注册进 runtime** 的源登记进可浏览源集合（分类页的源分栏读它）。
+ * 仅 runtime 档生效：fixture 档的集合是内置夹具，一个字都不动。
+ * 启动恢复（`restoreL0Sources` / `attachHppPeer`）自己会登记，这里补的是
+ * **导入成功的那一刻**（`installL0`）—— 否则「导进去了、分类分栏里却没有它」。
+ */
+export function registerBrowsePeer(peerId: string, name: string): void {
+  if (!RUNTIME) return;
+  const list = runtimeProvider.BROWSE_PEERS;
+  if (!list.some((p) => p.peerId === peerId)) list.push({ peerId, name });
+}
 
 /** 懒初始化 runtime 单例（首次调用才建，Promise 缓存；fixture 档永不调用） */
 export function getRuntime() {
@@ -98,9 +121,10 @@ export function listLivePeers(): Promise<string[]> {
     : Promise.resolve(browseFixture.BROWSE_PEERS.map((p) => p.peerId));
 }
 
-/** 判定是否 AbortError（切源 / 换查询的过期响应丢弃用） */
+/** 判定是否 AbortError（切源 / 换查询的过期响应丢弃用）。
+ * 实现内联于此（不再经 fixtures/browse），这样生产档才能把 fixture 模块整棵摇掉。 */
 export function isAbortError(err: unknown): boolean {
-  return browseFixture.isAbortError(err);
+  return err instanceof Error && err.name === "AbortError";
 }
 
 /** 分类块横滑预览：按「最新」排序取前 12 条 */
@@ -168,9 +192,11 @@ export const fixturePlayback: PppPlayback = RUNTIME
 export const fixtureStageItems: StageItem[] = RUNTIME
   ? runtimeProvider.docStageItems
   : pppViewFixture.fixtureStageItems;
-/** `?subs=1` 字幕测试钩子（两档同一份自造 VTT，非内容数据） */
-export const fixtureWithSubs: PppDetail & { subtitles: PppSubtitle[] } =
-  pppViewFixture.fixtureWithSubs;
+/** `?subs=1` 字幕测试钩子（两档同一份自造 VTT，非内容数据）。
+ * 生产档没有夹具字幕 → 空数组（钩子仍在，只是不挂轨）。 */
+export const fixtureWithSubs: PppDetail & { subtitles: PppSubtitle[] } = FIXTURES
+  ? pppViewFixture.fixtureWithSubs
+  : { ...fixtureDetail, subtitles: [] };
 
 /* ---------------- runtime 形状的公开方法（fixture 档给等价实现，签名与 runtime 档一致） ---------------- */
 

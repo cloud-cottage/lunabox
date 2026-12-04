@@ -62,6 +62,7 @@ import {
   type HppPeer,
 } from "@ppp/hpp-bridge";
 import l0Demo from "../../e2e-src/l0-demo.json";
+import { FIXTURES } from "../flags";
 import type {
   BrowseCategory,
   BrowseItem,
@@ -117,9 +118,17 @@ type L0Doc = {
   next?: string | null;
 };
 
-const DOC = l0Demo as unknown as L0Doc;
+/**
+ * 自造 L0 夹具文档：**只在 `FIXTURES=true`（QA 档）存在**。
+ * 生产档是一份空文档（无分类、无条目）—— 既不注册演示 peer，
+ * 同步只读面（`docSections` / `docStageItems` / …）也自然全空，
+ * 顺带把夹具里的本地占位地址整段摇出产物。
+ */
+const EMPTY_DOC: L0Doc = { peer: { id: "", name: "" }, items: [] };
 
-/** 固定 peerId（验收口径：`demo-l0`） */
+const DOC: L0Doc = FIXTURES ? (l0Demo as unknown as L0Doc) : EMPTY_DOC;
+
+/** 固定 peerId（验收口径：`demo-l0`）；生产档为空串（没有内置 peer） */
 export const RUNTIME_PEER_ID: string = DOC.peer.id;
 export const RUNTIME_PEER_NAME: string = DOC.peer.name;
 
@@ -132,7 +141,8 @@ function docUrl(): string {
   } catch {
     /* 非浏览器环境（vitest/node）→ 回落到字面量 */
   }
-  return "http://127.0.0.1:5316/e2e-src/l0-demo.json";
+  // 非浏览器环境且非 QA 档：没有夹具文档可言，给空串（生产产物里不留夹具地址）
+  return FIXTURES ? "http://127.0.0.1:5316/e2e-src/l0-demo.json" : "";
 }
 
 /** 每分类条目数与横滑预览条数（与 fixture 门面同一口径） */
@@ -314,6 +324,17 @@ function runtimeOptions() {
 }
 
 export function createRuntime(): Promise<PppRuntime> {
+  // 生产档（FIXTURES=false）：不注册自造文档、不注册演示 peer —— runtime 里只装
+  // 用户自己导入的 L0 / L1 源（restore 两个函数照常跑）。
+  if (!FIXTURES) {
+    const runtime = new PppRuntime(runtimeOptions());
+    ensureAdultOn(runtime);
+    return (async () => {
+      await restoreHppSources(runtime);
+      await restoreL0Sources(runtime);
+      return runtime;
+    })();
+  }
   const url = docUrl();
   const parsed: StaticDocLike & { url: string } = parseStaticDoc(DOC, url);
   return createStaticPeer(parsed, {
@@ -1139,11 +1160,15 @@ export async function clearRuntimeCaches(): Promise<void> {
 
 /* ---------------- UI 门面形状（与 fixture 门面同名同签名） ---------------- */
 
-export const BROWSE_PEERS: BrowsePeer[] = [{ peerId: RUNTIME_PEER_ID, name: RUNTIME_PEER_NAME }];
+export const BROWSE_PEERS: BrowsePeer[] = FIXTURES
+  ? [{ peerId: RUNTIME_PEER_ID, name: RUNTIME_PEER_NAME }]
+  : [];
 
-export const BROWSE_CATEGORIES: BrowseCategory[] = (DOC.categories ?? []).map((c) =>
-  toBrowseCategory({ id: c.id, label: c.label ?? c.name ?? c.id }),
-);
+export const BROWSE_CATEGORIES: BrowseCategory[] = FIXTURES
+  ? (DOC.categories ?? []).map((c) =>
+      toBrowseCategory({ id: c.id, label: c.label ?? c.name ?? c.id }),
+    )
+  : [];
 
 /** 分类页：分类列表走 `runtime.categories()` */
 export async function fetchCategories(): Promise<BrowseCategory[]> {

@@ -18,6 +18,8 @@ import {
 } from "../data";
 import { loadGridCols, type GridCols } from "../state/settings";
 import { isSourceVisible } from "../state/sources";
+import { FIXTURES } from "../flags";
+import EmptySources from "../components/EmptySources";
 import { subscribeMode } from "../state/mode";
 import PosterCard, { posterData } from "../components/PosterCard";
 import {
@@ -374,7 +376,8 @@ export default function Category() {
   // 模式即时生效：切到隐藏态 → gray 源分栏出现；退出隐藏 → 立即消失（直连 subscribeMode）
   const [, setTick] = useState(0);
   useEffect(() => subscribeMode(() => setTick((n) => n + 1)), []);
-  const [picked, setPicked] = useState(BROWSE_PEERS[0].peerId);
+  // 生产档首帧 BROWSE_PEERS 可能还是空的（导入的源要等 runtime 恢复才登记）
+  const [picked, setPicked] = useState(BROWSE_PEERS[0]?.peerId ?? "");
   const peerId = peers.some((p) => p.peerId === picked)
     ? picked
     : (peers[0]?.peerId ?? "");
@@ -433,7 +436,17 @@ export default function Category() {
         ))}
       </div>
 
-      {peers.length === 0 ? (
+      {/* 生产档（FIXTURES=false）一个演示源都没有：无源 = 整页空状态（标题 + 说明 + 去导入）。
+          QA 档保留原来的单行提示，行为与开关引入前逐字一致。 */}
+      {peers.length === 0 && !FIXTURES ? (
+        <EmptySources
+          testId="category-empty"
+          title="还没有导入任何源"
+          sub="分类内容全部来自你导入的源。导入源清单后，这里会按源列出分类与条目。"
+        />
+      ) : null}
+
+      {peers.length === 0 && FIXTURES ? (
         <p className="res-state" data-testid="peer-empty">
           没有可用源：请到源管理启用或导入源
         </p>

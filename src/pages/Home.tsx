@@ -15,8 +15,8 @@ import {
   fixtureStageItems,
   fixtureStreams,
   fixtureWithSubs,
-  getDataSource,
   getDetail,
+  isRuntimeData,
   getPlayback,
   type PppDetail,
   type PppSection,
@@ -32,6 +32,7 @@ import {
   visibleSources,
   type SourceEntry,
 } from "../state/sources";
+import { FIXTURES } from "../flags";
 import { subscribeMode } from "../state/mode";
 import { recordHistory } from "../state/library";
 import { IconChevronDown, IconChevronUp, IconInfo } from "../icons";
@@ -69,8 +70,8 @@ function messageOf(err: unknown): string {
  */
 export default function Home() {
   const { navigate, query } = useRouter();
-  /** 数据源档位在挂载时定（设置页切档后刷新生效）；fixture 档完全走原路径 */
-  const [runtimeMode] = useState(() => getDataSource() === "runtime");
+  /** 档位在挂载时定（QA 档随设置页切档、刷新生效）；生产档恒为 runtime 档 */
+  const [runtimeMode] = useState(() => isRuntimeData());
   /**
    * 首页源集合：
    *  - fixture 档 = 已导入、启用且当前可见的源（停用 / 删除 / 非隐藏态的 gray 源 → 立即消失）；
@@ -78,7 +79,7 @@ export default function Home() {
    */
   const readSources = useCallback(
     (): SourceEntry[] =>
-      runtimeMode
+      FIXTURES && runtimeMode
         ? dedupeSources([
             ...BUILTIN_SOURCES.filter(
               (s) =>
@@ -330,18 +331,26 @@ export default function Home() {
     step(e.deltaY > 0 ? 1 : -1);
   };
 
-  const importDemoSource = () => {
-    // upsert：同 peerId 覆盖（若此前被删除 / 停用则复活并启用），不产生重复条目
-    // runtime 档补的是「已注册进 runtime 的 L0 源」；fixture 档仍是内置舞台源
-    const entry = runtimeMode
-      ? (BUILTIN_SOURCES.find((s) =>
-          BROWSE_PEERS.some((p) => p.peerId === s.peerId),
-        ) ?? DEMO_SOURCE)
-      : DEMO_SOURCE;
-    upsertSource({ ...entry, enabled: true, deleted: undefined });
-    setSources(readSources());
-    setIndex(0);
-  };
+  /**
+   * 「导入源」= 把内置演示舞台源写进注册表（QA 档专用，门 g2/g3/g4/G7 都点它）。
+   * 生产档没有内置源可导，这个按钮也不渲染 —— 整段只在 FIXTURES 下存在，
+   * 否则演示源的名称 / 说明会跟着进产物。
+   */
+  const importDemoSource = FIXTURES
+    ? () => {
+        // upsert：同 peerId 覆盖（若此前被删除 / 停用则复活并启用），不产生重复条目
+        // runtime 档补的是「已注册进 runtime 的 L0 源」；fixture 档仍是内置舞台源
+        const entry = runtimeMode
+          ? (BUILTIN_SOURCES.find((s) =>
+              BROWSE_PEERS.some((p) => p.peerId === s.peerId),
+            ) ?? DEMO_SOURCE)
+          : DEMO_SOURCE;
+        if (!entry) return;
+        upsertSource({ ...entry, enabled: true, deleted: undefined });
+        setSources(readSources());
+        setIndex(0);
+      }
+    : () => undefined;
 
   // ---- 无可用源：大号空态（无 toast） ----
   if (sources.length === 0) {
@@ -352,21 +361,24 @@ export default function Home() {
           流播不内置任何内容源。导入源清单或本地文件后，这里会变成沉浸式播放舞台。
         </p>
         <div className="empty-actions">
+          {/* QA 档：内置演示源一键导入（门 g2/g3/g4/G7 的入口）；生产档没有演示源可导 */}
+          {FIXTURES ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="import-source"
+              onClick={importDemoSource}
+            >
+              导入源
+            </button>
+          ) : null}
           <button
             type="button"
-            className="btn btn-primary"
-            data-testid="import-source"
-            onClick={importDemoSource}
-          >
-            导入源
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
+            className={FIXTURES ? "btn btn-ghost" : "btn btn-primary"}
             data-testid="go-sources"
             onClick={() => navigate("/sources")}
           >
-            去源管理
+            {FIXTURES ? "去源管理" : "去源管理导入"}
           </button>
         </div>
       </div>

@@ -115,7 +115,21 @@ if [ -n "$(chrome_procs)" ]; then
   exit 1
 fi
 
+# ---------- python 解释器（门依赖 websocket-client；Homebrew python 常没有） ----------
+PY_SEL=""
+for cand in python3 /usr/bin/python3 /opt/homebrew/bin/python3; do
+  if "$cand" -c 'import websocket' >/dev/null 2>&1; then PY_SEL="$cand"; break; fi
+done
+if [ -z "$PY_SEL" ]; then
+  echo "FATAL: 找不到带 websocket 模块的 python3（pip3 install websocket-client）"
+  exit 1
+fi
+echo "python  $PY_SEL"
+
 # ---------- 起 vite ----------
+# 演示数据编译期开关（src/flags.ts）：九道门钉的全是内置演示源 / fixture 数据，
+# 必须让 vite 拿到 VITE_FIXTURE=1 才会把演示分支编进去（缺省 = 生产零演示，门会全挂）。
+export VITE_FIXTURE=1
 VITE_PID="$(spawn_bg "$LOG_DIR/vite.log" pnpm exec vite --port "$PORT" --strictPort)"
 STARTED=1
 echo "vite  pid=$VITE_PID  → $BASE  （日志 $LOG_DIR/vite.log）"
@@ -152,7 +166,7 @@ fi
 pass=0; fail=0; skip=0
 declare -a ROWS=()
 for g in "${GATES[@]}"; do
-  out="$(python3 "$ROOT/qa/gates/${g}.py" --base "$BASE" --cdp "$CDP" 2>&1)"
+  out="$(${PY_SEL} "$ROOT/qa/gates/${g}.py" --base "$BASE" --cdp "$CDP" 2>&1)"
   rc=$?
   line="$(printf '%s\n' "$out" | tail -n 1)"
   case "$rc" in
