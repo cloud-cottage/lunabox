@@ -426,7 +426,17 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         // 通路：直连 vs 本地代理（带端口）。播不了时第一个要问的就是「到底走没走代理」。
         const m = /^http:\/\/127\.0\.0\.1:(\d+)\/p\?/.exec(String(stream ?? ""));
         const route = m ? `代理:${m[1]}` : "直连";
-        const parts = [d.type ?? "?", d.details ?? "", http, body, `通路=${route}`].filter(Boolean);
+        // 502/504 是**代理成功连出去但上游没应答**：这不是播放器/代理的问题，
+        // 绝大多数情况是该地址只对特定运营商网络开放（IPTV 专网）或已失效。
+        const hint =
+          d.response?.code === 502
+            ? "上游不可达（连接被拒/超时；该地址可能仅限特定运营商网络，或已失效）"
+            : d.response?.code === 504
+              ? "上游超时"
+              : "";
+        const parts = [d.type ?? "?", d.details ?? "", http, hint, body, `通路=${route}`].filter(
+          Boolean,
+        );
         cbRef.current.onMediaError?.(`HLS 播放失败：${parts.join(" · ")}`);
       }
     });
