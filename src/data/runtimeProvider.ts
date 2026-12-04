@@ -327,6 +327,8 @@ export function createRuntime(): Promise<PppRuntime> {
     ensureAdultOn(runtime);
     // M2c：把落盘的 L1 脚本源按源注册表的启停状态恢复进来（与 L0 共存）
     await restoreHppSources(runtime);
+    // 导入的 L0 静态源同样要在启动时恢复，否则刷新后「导入完就不见了」
+    await restoreL0Sources(runtime);
     return runtime;
   });
 }
@@ -578,6 +580,97 @@ export async function setPeerEnabled(peerId: string, enabled: boolean): Promise<
 }
 
 /** 启动时恢复落盘的 L1 源（失败只告警，绝不拖垮 L0） */
+/* ---------------- 导入的 L0 静态源：落盘 + 启动恢复 ---------------- */
+
+export const L0_SOURCES_KEY = "flow.l0Sources";
+
+type SavedL0Source = { doc: unknown; url?: string };
+
+function readSavedL0Sources(): Record<string, SavedL0Source> {
+  if (!hasLocalStorage()) return {};
+  try {
+    const raw = localStorage.getItem(L0_SOURCES_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, SavedL0Source> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const rec = value as Partial<SavedL0Source> | null;
+      if (rec && rec.doc && typeof rec.doc === "object") {
+        out[key] = { doc: rec.doc, url: typeof rec.url === "string" ? rec.url : undefined };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeSavedL0Sources(next: Record<string, SavedL0Source>): void {
+  if (!hasLocalStorage()) return;
+  try {
+    if (Object.keys(next).length > 0) {
+      localStorage.setItem(L0_SOURCES_KEY, JSON.stringify(next));
+    } else {
+      localStorage.removeItem(L0_SOURCES_KEY);
+    }
+  } catch {
+    /* 存储不可用：本会话内仍生效，下次启动回落未注册 */
+  }
+}
+
+/** 导入成功后落盘：不落盘的话刷新一次就"导入完就不见了"（L0 与 L1 的差别） */
+export function saveL0Source(peerId: string, doc: unknown, url?: string): void {
+  const saved = readSavedL0Sources();
+  saved[peerId] = { doc, url };
+  writeSavedL0Sources(saved);
+}
+
+/** 删除源时同步清掉落盘文档 */
+export function forgetL0Source(peerId: string): void {
+  const saved = readSavedL0Sources();
+  if (!(peerId in saved)) return;
+  delete saved[peerId];
+  writeSavedL0Sources(saved);
+}
+
+async function restoreL0Sources(runtime: PppRuntime): Promise<void> {
+  const saved = readSavedL0Sources();
+  const peerIds = Object.keys(saved);
+  if (peerIds.length === 0) return;
+  for (const peerId of peerIds) {
+    const record = saved[peerId];
+    if (registryState(peerId).deleted) {
+      delete saved[peerId];
+      continue;
+    }
+    try {
+      const parsed = parseStaticDoc(record.doc as never, record.url ?? docUrl());
+      const peer = await createStaticPeer(parsed, {
+        url: record.url ?? docUrl(),
+        policy: { allowHttp: true, allowPrivateHosts: true },
+        insecure: false,
+        pageSize: Math.max(parsed.items.length, 20),
+      });
+      runtime.registerPeer(peer);
+      const state = registryState(peer.id);
+      if (state.deleted) runtime.disablePeer(peer.id);
+      else if (state.enabled) runtime.enablePeer(peer.id);
+      else runtime.disablePeer(peer.id);
+      if (!BROWSE_PEERS.some((entry) => entry.peerId === peer.id)) {
+        BROWSE_PEERS.push({ peerId: peer.id, name: peer.name });
+      }
+    } catch (error) {
+      try {
+        console.warn(`[l0] 恢复源 ${peerId} 失败`, error);
+      } catch {
+        /* 无 console */
+      }
+    }
+  }
+  writeSavedL0Sources(saved);
+}
+
 async function restoreHppSources(runtime: PppRuntime): Promise<void> {
   const saved = readSavedHppSources();
   const peerIds = Object.keys(saved);

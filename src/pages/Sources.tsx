@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { parseDeepLink } from "../deeplink";
+import { ensureRuntimeVisible, parseDeepLink } from "../deeplink";
+import { forgetL0Source, getDataSource, setDataSource } from "../data";
 import { hasDeepLinkHandler, runDeepLink } from "../deeplink-bus";
 import {
   registerHppPeer,
@@ -566,7 +567,12 @@ function ImportPanel({
     }
     setPreview(null);
     onImported(next);
-    notify(`已导入 ${chosen.length} 个源（新增 ${added} · 更新 ${updated}）`);
+    const switched = ensureRuntimeVisible();
+    notify(
+      `已导入 ${chosen.length} 个源（新增 ${added} · 更新 ${updated}）${
+        switched ? " · 已切到「已导入源」数据档，去分类/搜索即可看到" : ""
+      }`,
+    );
   };
 
   /**
@@ -824,6 +830,8 @@ export default function Sources() {
   const doDelete = (s: SourceEntry) => {
     setList(removeSource(s.peerId).filter((x) => !x.deleted));
     void setPeerEnabled(s.peerId, false);
+    // L0 文档也要清：只删元数据会在下次启动被 restoreL0Sources 重新注册回来
+    forgetL0Source(s.peerId);
     setConfirming(null);
     setExpanded(null);
     notify(`已删除「${s.name}」：收藏与历史保留，条目标为来源不可用`);
@@ -866,6 +874,24 @@ export default function Sources() {
           导出清单
         </button>
       </header>
+
+      {getDataSource() !== "runtime" && list.some((s) => !s.demo) ? (
+        <div className="src-datamode" data-testid="src-datamode-banner">
+          当前数据档是「内置演示」，你导入的源不会出现在首页/分类/搜索。
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            data-testid="src-datamode-switch"
+            onClick={() => {
+              setDataSource("runtime");
+              notify("已切到「已导入源」数据档");
+              setList(ensureSeeded().filter((s) => !s.deleted));
+            }}
+          >
+            切换到已导入源
+          </button>
+        </div>
+      ) : null}
 
       <section className="src-list-sec">
         <h2 className="src-h">已导入源</h2>

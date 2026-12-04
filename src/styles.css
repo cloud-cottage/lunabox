@@ -3206,3 +3206,18 @@ button.card:hover {
   border-radius: var(--r-sm);
   white-space: nowrap;
 }
+
+/* 数据档提示条：导入的源只在「已导入源」档可见，fixture 档要说清楚 */
+.src-datamode {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+}

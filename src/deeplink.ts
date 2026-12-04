@@ -26,7 +26,15 @@ import {
   type ParsedManifest,
   type StaticDocLike,
 } from "@ppp/runtime";
-import { BROWSE_PEERS, getRuntime, registerHppPeer, setPeerEnabled } from "./data";
+import {
+  BROWSE_PEERS,
+  getDataSource,
+  getRuntime,
+  registerHppPeer,
+  saveL0Source,
+  setDataSource,
+  setPeerEnabled,
+} from "./data";
 import { loadSources, upsertSource, type SourceEntry } from "./state/sources";
 
 /* ---------------- 拒绝码 → 文案（§三） ---------------- */
@@ -518,6 +526,8 @@ async function installL0(row: ImportRow): Promise<void> {
     throw err;
   }
   runtime.enablePeer(peer.id);
+  // 落盘：没有这一步，刷新后 L0 源就"消失"（L1 有 flow.hppSources，L0 之前没有对等物）
+  saveL0Source(peer.id, payload.doc, payload.doc.url);
 }
 
 /** L1：下载插件 JS（≤2 MiB / UTF-8）→ `registerHppPeer`（内部落 `flow.hppSources`）→ 落源注册表 */
@@ -579,10 +589,23 @@ export async function installPlan(plan: ImportPlan): Promise<InstallSummary> {
     `导入汇总：ok=${summary.ok} failed=${summary.failed} dup=${summary.duplicate}` +
       (summary.reasons.length > 0 ? ` · ${summary.reasons.join("；")}` : ""),
   );
+  // 所有导入路径的唯一收口：装成功后必须切到 runtime 档，否则"装上了但全站看不见"
+  if (summary.ok > 0) ensureRuntimeVisible();
   return summary;
 }
 
 /** 汇总文案（成功 / 失败 / 重复分开显示，§二⑤） */
+/**
+ * 导入成功后必须让源"看得见"：默认档位是 fixture（内置演示），
+ * 导入的源只在 runtime 档注册——不切档就等于"导入完找不到"。
+ * 只在当前是 fixture 时切，避免覆盖用户自己选的档位。
+ */
+export function ensureRuntimeVisible(): boolean {
+  if (getDataSource() === "runtime") return false;
+  setDataSource("runtime");
+  return true;
+}
+
 export function summaryText(summary: InstallSummary): string {
   const parts = [`成功 ${summary.ok}`, `失败 ${summary.failed}`];
   if (summary.duplicate > 0) parts.push(`重复 ${summary.duplicate}`);

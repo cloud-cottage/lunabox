@@ -43,6 +43,8 @@ export type HppSourceInfo = runtimeProvider.HppSourceInfo;
 
 /** 把一份 HPP 1.0 插件源码注册成 L1 peer（与 L0 共存；源码落盘，下次启动恢复） */
 export const registerHppPeer = runtimeProvider.registerHppPeer;
+export const saveL0Source = runtimeProvider.saveL0Source;
+export const forgetL0Source = runtimeProvider.forgetL0Source;
 
 /** 源管理的启用 / 停用开关接到 runtime（fixture 档 no-op） */
 export const setPeerEnabled = runtimeProvider.setPeerEnabled;

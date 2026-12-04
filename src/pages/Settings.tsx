@@ -342,14 +342,14 @@ export default function Settings() {
         <h2 className="set-h">源与风险</h2>
         <Row
           label="数据源"
-          hint="fixture = 内置夹具；runtime = @ppp/runtime + 自造 L0 夹具 e2e-src/l0-demo.json（M2b 已接入，切换后刷新生效）"
+          hint="内置演示 = 自带夹具；已导入源 = 你在源管理里导入的源（导入后会自动切到这一档）"
           testid="set-datasource"
         >
           <Chips
             value={s.dataSource}
             options={[
-              { value: "fixture", label: "fixture" },
-              { value: "runtime", label: "runtime" },
+              { value: "fixture", label: "内置演示" },
+              { value: "runtime", label: "已导入源" },
             ]}
             onChange={(v) => {
               if (v === s.dataSource) return;
