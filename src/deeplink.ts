@@ -2,9 +2,12 @@
  * `ppp://` 深链（docs/深链协议ppp.md **v2**）：一键导入源（主）+ 定点播放（次）。
  *
  * 分层（每层都可单独验收）：
- *  - `parseDeepLink` —— 纯函数，只做校验，**不碰网络与存储**（单测覆盖 §三 七条 + 播放形态边界）；
+ *  - `parseDeepLink` —— 纯函数，只做校验，**不碰网络与存储**（单测覆盖 §三 七条 + 播放形态边界
+ *                      + §3.8 `add` 形式的 `sha256` 格式门）；
  *  - `fetchAndPlan`  —— ② 逐个抓取 + 类型识别（`@ppp/runtime` 的 `isStaticDoc` / `parseManifest`），
  *                       逐条独立：一条坏不影响其余；
+ *                       **§3.8 规则 4（J-6）**：`add` 形式带 `sha256` 时，对抓到的**原始字节**
+ *                       先算 SHA-256 再进预览/安装，不匹配 ⇒ 该条 `hash-mismatch`（不解析、不落盘）；
  *  - `installPlan`   —— ④ 逐个注册（L0 ⇒ 静态 peer + `flow.sources`；L1 ⇒ `registerHppPeer` +
  *                       `flow.hppSources`）+ ⑤ 汇总；`peer.id` 已存在 ⇒ `duplicate`，不覆盖；
  *  - `handleDeepLink`—— 统一入口：`getCurrent()`（冷启动，只取一次）与 `onOpenUrl`（热唤起）
@@ -47,7 +50,11 @@ export type DeepLinkFail =
   | "insecure"
   | "too-large"
   | "bad-payload"
-  | "fetch-failed";
+  | "fetch-failed"
+  /** §3.8 规则 4：`sha256` 不是 64 位十六进制 ⇒ 整条深链拒绝（零网络） */
+  | "sha256-invalid"
+  /** §3.8 规则 4：声明哈希与抓到的内容不一致 ⇒ 该条拒绝导入 */
+  | "hash-mismatch";
 
 export const FAIL_TEXT: Record<DeepLinkFail, string> = {
   malformed: "链接格式不正确",
@@ -58,6 +65,8 @@ export const FAIL_TEXT: Record<DeepLinkFail, string> = {
   "too-large": "源文件过大",
   "bad-payload": "不是可识别的 PPP 源",
   "fetch-failed": "下载失败",
+  "sha256-invalid": "sha256 格式不正确",
+  "hash-mismatch": "哈希校验不匹配，已拒绝导入",
 };
 
 /** `peer.id` 已存在 ⇒ 标记文案（不覆盖，由用户决定是否替换） */
@@ -84,7 +93,13 @@ export type HasPeer = (peerId: string) => boolean;
 export const defaultHasPeer: HasPeer = (peerId) =>
   BROWSE_PEERS.some((p) => p.peerId === peerId);
 
-export type ParsedImport = { ok: true; kind: "import"; urls: string[] };
+export type ParsedImport = {
+  ok: true;
+  kind: "import";
+  urls: string[];
+  /** §3.8 `add` 形式声明的内容哈希（已归一为小写 64 hex；缺省 = 不声明） */
+  sha256?: string;
+};
 export type ParsedPlay = {
   ok: true;
   kind: "play";
@@ -180,11 +195,11 @@ function parseImportUri(
   return { ok: true, kind: "import", urls: [target] };
 }
 
-/** 导入形态校验（§三.1 → .2 → .3；.4 scheme 已在分支前判过） */
+/** 导入形态校验（§三.1 → .2 → .3；.4 scheme 已在分支前判过 + §3.8 规则 4 `sha256`） */
 function parseImport(input: string, url: URL): ParsedDeepLink {
   // ① 整串长度 + src 个数
   if (input.length > MAX_IMPORT_URL) return { ok: false, reason: "malformed" };
-  const raws = rawSrcValues(url.search);
+  const raws = rawValues(url.search, "src");
   if (raws.length === 0) return { ok: false, reason: "malformed" };
   if (raws.length > MAX_SOURCES) return { ok: false, reason: "too-many" };
 
@@ -210,23 +225,54 @@ function parseImport(input: string, url: URL): ParsedDeepLink {
     }
     urls.push(decoded);
   }
-  return { ok: true, kind: "import", urls };
+  // ④ §3.8 规则 4：`sha256` 可选，但**给了就必须是 64 位 hex** —— 格式不符 ⇒ 整条拒绝，
+  //    且拒绝发生在解析阶段（下面 `handleDeepLink` 直接返回 ⇒ 零网络请求）。
+  const sha256 = parseSha256Param(rawValues(url.search, "sha256"));
+  if (sha256 === null) return { ok: false, reason: "sha256-invalid" };
+  return sha256 === undefined
+    ? { ok: true, kind: "import", urls }
+    : { ok: true, kind: "import", urls, sha256 };
 }
 
 /**
- * 从原始 query 里取 `src` 的**未解码**值（按 `&` 切、按第一个 `=` 切）。
+ * §3.8 `sha-param = "sha256" "=" 64HEX`：大小写不敏感（归一为小写），**只解码一次**。
+ *  - 没带该参数 ⇒ `undefined`（不校验）；
+ *  - 格式不符（长度 ≠ 64 / 非 hex / 解码失败 / 多个互相矛盾的值）⇒ `null` ⇒ 整条拒绝；
+ *  - 合法 ⇒ 小写 64 hex。
+ * 只作用于 `add` / `import` 形式；`ppp://i/…?sha256=` 属**源地址 query**，不进这里。
+ */
+function parseSha256Param(raws: string[]): string | undefined | null {
+  if (raws.length === 0) return undefined;
+  let first: string | null = null;
+  for (const raw of raws) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      return null;
+    }
+    if (!/^[0-9a-fA-F]{64}$/.test(decoded)) return null;
+    const lower = decoded.toLowerCase();
+    if (first === null) first = lower;
+    else if (first !== lower) return null; // 同名参数给了两个不同哈希 ⇒ 不可判定，拒绝
+  }
+  return first;
+}
+
+/**
+ * 从原始 query 里取某个参数的**未解码**值（按 `&` 切、按第一个 `=` 切）。
  * 刻意不用 `URLSearchParams`：它会先解一次码，`decodeURIComponent` 就变成第二次解码
  * （违反 §三.2「只解一次」）；未知参数（`label` / `v` …）原样忽略。
  */
-function rawSrcValues(search: string): string[] {
+function rawValues(search: string, key: string): string[] {
   const query = search.startsWith("?") ? search.slice(1) : search;
   if (!query) return [];
   const out: string[] = [];
   for (const pair of query.split("&")) {
     if (!pair) continue;
     const eq = pair.indexOf("=");
-    const key = eq < 0 ? pair : pair.slice(0, eq);
-    if (key !== "src") continue;
+    const name = eq < 0 ? pair : pair.slice(0, eq);
+    if (name !== key) continue;
     out.push(eq < 0 ? "" : pair.slice(eq + 1));
   }
   return out;
@@ -327,11 +373,57 @@ function hostOf(raw: string): string {
   }
 }
 
+/** 抓取期的 `sha256` 门（§3.8 规则 4）：声明值（小写 64 hex）+ 日志出口 */
+type HashGate = { sha256: string; log: (line: string) => void };
+
+/** 摘要展示：前 12 位十六进制（日志里「声明 vs 实测」的可比对片段） */
+function head12(hex: string): string {
+  return hex.slice(0, 12);
+}
+
+/** 原始字节 → 小写十六进制摘要 */
+function toHex(bytes: ArrayBuffer): string {
+  return Array.from(new Uint8Array(bytes))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/**
+ * §3.8 规则 4：对**原始字节**（UTF-8 编码后的响应体）算 SHA-256 并与声明值小写比对。
+ * 不匹配 ⇒ 抛 `hash-mismatch`（该条不解析、不进预览、不安装）；算不出哈希同样拒绝（失败关闭）。
+ */
+async function verifySha256(bytes: ArrayBuffer, gate: HashGate): Promise<void> {
+  const declared = gate.sha256;
+  let actual: string;
+  try {
+    actual = toHex(await crypto.subtle.digest("SHA-256", bytes));
+  } catch (err) {
+    // 拿不到 Web Crypto ⇒ 无法证明内容可信 ⇒ 拒绝，绝不放行未校验内容
+    gate.log(
+      `哈希校验：无法计算 SHA-256（${messageOf(err)}）→ 拒绝导入（hash-mismatch）`,
+    );
+    throw linkError("hash-mismatch", "无法计算 SHA-256");
+  }
+  if (actual !== declared) {
+    gate.log(
+      `哈希校验：声明 ${head12(declared)}… vs 实测 ${head12(actual)}… → 不匹配，已拒绝（hash-mismatch）`,
+    );
+    throw linkError(
+      "hash-mismatch",
+      `声明 ${head12(declared)} ≠ 实测 ${head12(actual)}`,
+    );
+  }
+  gate.log(
+    `哈希校验通过：声明 ${head12(declared)}… vs 实测 ${head12(actual)}… → 一致`,
+  );
+}
+
 /**
  * 下载一个文件并做 §三.6 / §三.7 的门：HTTP 状态 → 2 MiB → 重定向后出口复检 →
- * 合法 UTF-8。失败抛带 `code` 的错（调用方映射成拒绝码）。
+ * **`sha256` 内容哈希（带声明值时，先于解析）** → 合法 UTF-8。
+ * 失败抛带 `code` 的错（调用方映射成拒绝码）。
  */
-async function downloadFile(url: string): Promise<string> {
+async function downloadFile(url: string, gate?: HashGate): Promise<string> {
   let res: Response;
   try {
     res = await fetch(url, { redirect: "follow" });
@@ -355,6 +447,8 @@ async function downloadFile(url: string): Promise<string> {
   if (buf.byteLength > MAX_FILE_BYTES) {
     throw linkError("too-large", `${(buf.byteLength / MAX_FILE_BYTES).toFixed(1)} MiB`);
   }
+  // §3.8 规则 4（J-6）：带声明哈希 ⇒ 先对原始字节校验，**校验不过连 JSON 都不解析**
+  if (gate) await verifySha256(buf, gate);
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(buf);
   } catch {
@@ -401,9 +495,9 @@ function l1Entry(
 }
 
 /** 一条 src → 0..N 行（manifest 可含多个插件）；任何失败都只影响这一条 */
-async function inspectOne(url: string): Promise<ImportRow[]> {
+async function inspectOne(url: string, gate?: HashGate): Promise<ImportRow[]> {
   try {
-    const text = await downloadFile(url);
+    const text = await downloadFile(url, gate);
     let json: unknown;
     try {
       json = JSON.parse(text);
@@ -457,14 +551,30 @@ async function inspectOne(url: string): Promise<ImportRow[]> {
   }
 }
 
+export type FetchPlanOpts = {
+  /**
+   * §3.8 `add` 形式声明的内容哈希（小写 64 hex）。**多 src 时逐条套用同一个声明值**：
+   * 规范只允许一个 `sha256`，因此每条抓到的文档都必须与它一致，否则该条 `hash-mismatch`；
+   * 一条不符只废一条，不中断其余条（D-8 同口径）。
+   */
+  sha256?: string;
+  /** 日志出口（缺省 `defaultLog`）：哈希校验行写这里 */
+  log?: (line: string) => void;
+};
+
 /** ② 逐个抓取并识别类型：逐条独立，单条失败不中断其余（D-8） */
 export async function fetchAndPlan(
   urls: string[],
   origin: string,
+  opts: FetchPlanOpts = {},
 ): Promise<ImportPlan> {
+  const log = opts.log ?? defaultLog;
+  const gate: HashGate | undefined = opts.sha256
+    ? { sha256: opts.sha256, log }
+    : undefined;
   const rows: ImportRow[] = [];
   for (const url of urls) {
-    rows.push(...(await inspectOne(url)));
+    rows.push(...(await inspectOne(url, gate)));
   }
   return { origin, rows };
 }
@@ -655,7 +765,7 @@ export function defaultLog(line: string): void {
  * 统一入口（§四.4）：`getCurrent()`（冷启动，只取一次）与 `onOpenUrl`（热唤起）
  * 都收敛到这里。校验失败分级反馈：
  *   `scheme`   → 只控制台一行，不弹提示、不请求；
- *   `malformed` / `unknown-peer` / `too-many` / `insecure` → 各弹一次 toast，**零网络请求**；
+ *   `malformed` / `unknown-peer` / `too-many` / `insecure` / `sha256-invalid` → 各弹一次 toast，**零网络请求**；
  *   合法播放   → 切到既有路由 `/?urn=…`（载入由既有页面 + `src/data` 门面完成）；
  *   合法导入   → ② 抓取识别 → ③ 预览（必须用户确认才 ④ 注册）。
  */
@@ -687,7 +797,10 @@ export async function handleDeepLink(
   }
 
   log(`${input} → import（${parsed.urls.length} 个 src）`);
-  const plan = await fetchAndPlan(parsed.urls, input);
+  const plan = await fetchAndPlan(parsed.urls, input, {
+    sha256: parsed.sha256,
+    log,
+  });
   const good = plan.rows.filter((r) => r.ok).length;
   const bad = plan.rows.length - good;
   log(`抓取完成：可预览 ${good} · 失败 ${bad}`);

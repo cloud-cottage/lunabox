@@ -12,7 +12,9 @@ import {
   MAX_PLAY_URL,
   MAX_SEGMENT,
   MAX_SOURCES,
+  fetchAndPlan,
   handleDeepLink,
+  installPlan,
   parseDeepLink,
 } from "./deeplink";
 
@@ -465,6 +467,259 @@ describe("ppp v0.4 导入形态", () => {
       ok: true,
       kind: "import",
       urls: ["https://example.com/m.json"],
+    });
+  });
+});
+
+/**
+ * ppp v0.5 §3.8 规则 4（联调 J-6）：`ppp://add?src=…&sha256=<64HEX>` 的**内容哈希**门。
+ *  - 解析期：格式不符 ⇒ `sha256-invalid`，整条拒绝且**零网络**；
+ *  - 抓取期：对**原始字节**算 SHA-256，先比对再进预览/安装，不匹配 ⇒ `hash-mismatch`（不落盘）；
+ *  - 逐条独立：一条不符只废一条；
+ *  - `i` / scheme-swap 形式 query 里的 `sha256` 属**源地址**，不当协议参数。
+ */
+describe("§3.8 add 形式 sha256 内容哈希（J-6）", () => {
+  const SRC_A = "https%3A%2F%2Fexample.com%2Fa.json";
+  const URL_A = "https://example.com/a.json";
+  const URL_B = "https://example.com/b.json";
+  const ZERO64 = "0".repeat(64);
+  const LOWER64 = "ab".repeat(32);
+
+  /** 最小合法 L0 静态档（`isStaticDoc` 只要求 items[] + peer.id，且不带 plugins） */
+  const doc = (id: string) =>
+    JSON.stringify({
+      ppp: "0.2",
+      peer: { id, name: `哈希夹具 ${id}`, riskLevel: "safe" },
+      items: [],
+    });
+
+  /** 正文 → 小写 hex SHA-256（与被测实现同一口径：Web Crypto + 原始 UTF-8 字节） */
+  async function digest(text: string): Promise<string> {
+    const buf = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(text),
+    );
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  /** 按 URL 返回固定正文的 fetch 桩：**零真实网络** */
+  function stubFetch(byUrl: Record<string, string>) {
+    const spy = vi.fn(async (input: unknown) => {
+      const body = byUrl[String(input)];
+      return body === undefined
+        ? new Response("missing", { status: 404 })
+        : new Response(body, { status: 200 });
+    });
+    vi.stubGlobal("fetch", spy);
+    return spy;
+  }
+
+  const lines = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.map((c) => String(c[0]));
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("解析：合法 64 位 hex 通过并归一为小写；不带 sha256 则不声明", () => {
+    expect(
+      parseDeepLink(`ppp://add?src=${SRC_A}&sha256=${LOWER64.toUpperCase()}`),
+    ).toEqual({
+      ok: true,
+      kind: "import",
+      urls: [URL_A],
+      sha256: LOWER64,
+    });
+    // 不带 sha256 ⇒ 没有该字段（不校验）
+    expect(parseDeepLink(`ppp://add?src=${SRC_A}`)).toEqual({
+      ok: true,
+      kind: "import",
+      urls: [URL_A],
+    });
+    // `import` 是 add 的同义保留字，同一口径
+    expect(
+      parseDeepLink(`ppp://import?src=${SRC_A}&sha256=${LOWER64}`),
+    ).toEqual({ ok: true, kind: "import", urls: [URL_A], sha256: LOWER64 });
+  });
+
+  it("解析：非法格式（长度 / 非 hex / 空值 / 矛盾值）⇒ 整条 sha256-invalid", () => {
+    const bad = [
+      "0".repeat(63), // 少一位
+      "0".repeat(65), // 多一位
+      "0".repeat(32), // 只有一半
+      "z".repeat(64), // 非 hex
+      "0".repeat(63) + "g", // 末位非 hex
+      "0".repeat(63) + "G", // 大写也不行（只能是 hex 字符）
+      "", // `sha256=` 空值
+      " ".repeat(64), // 长度对但不是 hex
+      "0".repeat(32) + "%2", // 非法 pct（解码抛错）
+      `${LOWER64.slice(0, 63)}`, // 恰好 63
+    ];
+    for (const v of bad) {
+      expect(parseDeepLink(`ppp://add?src=${SRC_A}&sha256=${v}`)).toEqual({
+        ok: false,
+        reason: "sha256-invalid",
+      });
+    }
+    // 只给参数名不给值
+    expect(parseDeepLink(`ppp://add?src=${SRC_A}&sha256`)).toEqual({
+      ok: false,
+      reason: "sha256-invalid",
+    });
+    // 同名参数给两个互相矛盾的哈希 ⇒ 不可判定，拒绝
+    expect(
+      parseDeepLink(
+        `ppp://add?src=${SRC_A}&sha256=${"0".repeat(64)}&sha256=${"1".repeat(64)}`,
+      ),
+    ).toEqual({ ok: false, reason: "sha256-invalid" });
+    // 重复但相同 ⇒ 合法
+    expect(
+      parseDeepLink(
+        `ppp://add?src=${SRC_A}&sha256=${LOWER64}&sha256=${LOWER64.toUpperCase()}`,
+      ),
+    ).toEqual({ ok: true, kind: "import", urls: [URL_A], sha256: LOWER64 });
+  });
+
+  it("sha256-invalid ⇒ 零网络、弹一次提示、日志带原因", async () => {
+    const fetchSpy = vi.fn(() => {
+      throw new Error("拒绝路径不得发起网络请求");
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    const notify = vi.fn();
+    const log = vi.fn();
+    const res = await handleDeepLink(
+      `ppp://add?src=${SRC_A}&sha256=${"0".repeat(63)}`,
+      { notify, log },
+    );
+    expect(res).toEqual({ ok: false, reason: "sha256-invalid" });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(FAIL_TEXT["sha256-invalid"]);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(lines(log)[0]).toContain("sha256-invalid");
+  });
+
+  it("抓取后先算哈希：匹配 ⇒ 通过（可预览），日志写「哈希校验通过」", async () => {
+    const body = doc("hash-ok");
+    const fetchSpy = stubFetch({ [URL_A]: body });
+    const log = vi.fn();
+    const plan = await fetchAndPlan([URL_A], "ppp://add?src=…", {
+      sha256: await digest(body),
+      log,
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(plan.rows).toHaveLength(1);
+    const row = plan.rows[0];
+    expect(row.ok).toBe(true);
+    expect(row.tier).toBe("L0");
+    expect(row.entry?.peerId).toBe("hash-ok");
+    expect(row.payload?.kind).toBe("L0");
+    const text = lines(log).join("\n");
+    expect(text).toContain("哈希校验通过");
+    expect(text).toContain("一致");
+  });
+
+  it("不匹配 ⇒ hash-mismatch：不解析、不落盘、不进预览安装队列", async () => {
+    const body = doc("hash-bad");
+    const fetchSpy = stubFetch({ [URL_A]: body });
+    const log = vi.fn();
+    const plan = await fetchAndPlan([URL_A], `ppp://add?src=${SRC_A}`, {
+      sha256: ZERO64,
+      log,
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const row = plan.rows[0];
+    expect(row).toMatchObject({ url: URL_A, ok: false, reason: "hash-mismatch" });
+    // 不进预览/安装：没有预览行、没有 payload
+    expect(row.entry).toBeUndefined();
+    expect(row.payload).toBeUndefined();
+    const text = lines(log).join("\n");
+    expect(text).toContain("哈希校验：声明 000000000000…");
+    expect(text).toContain("→ 不匹配，已拒绝");
+    expect(text).toContain("hash-mismatch");
+    expect(text).not.toContain("哈希校验通过");
+
+    // 不落盘：installPlan 对该行只计 failed，零存储写入、零「已导入」
+    const writes: string[] = [];
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: (key: string) => {
+        writes.push(key);
+      },
+      removeItem: () => undefined,
+    });
+    const summary = await installPlan(plan);
+    expect(summary).toMatchObject({ ok: 0, failed: 1 });
+    expect(summary.reasons.join("")).toContain("哈希校验不匹配");
+    expect(writes).toEqual([]);
+  });
+
+  it("错误哈希走完整链路：不弹预览、日志有哈希校验行且无「已导入」", async () => {
+    stubFetch({ [URL_A]: doc("hash-link") });
+    const notify = vi.fn();
+    const log = vi.fn();
+    const openPreview = vi.fn();
+    const res = await handleDeepLink(
+      `ppp://add?src=${SRC_A}&sha256=${ZERO64}`,
+      { notify, log, openPreview },
+    );
+    expect(res.ok).toBe(true);
+    expect(openPreview).not.toHaveBeenCalled();
+    const text = lines(log).join("\n");
+    expect(text).toContain("→ import（1 个 src）");
+    expect(text).toContain("抓取完成：可预览 0 · 失败 1");
+    expect(text).toContain("哈希校验：声明 000000000000…");
+    expect(text).toContain("hash-mismatch");
+    expect(text).toContain("全部失败，不弹预览");
+    expect(text).not.toContain("已导入");
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("多 src 逐条独立：一条不符只废那一条，其余照常可预览", async () => {
+    const bodyA = doc("hash-a");
+    const bodyB = doc("hash-b");
+    stubFetch({ [URL_A]: bodyA, [URL_B]: bodyB });
+    const log = vi.fn();
+    // 规范只允许一个 sha256 ⇒ 同一声明值逐条套用：只有与它一致的那条通过
+    const plan = await fetchAndPlan([URL_A, URL_B], "ppp://add?src=…", {
+      sha256: await digest(bodyB),
+      log,
+    });
+    expect(plan.rows).toHaveLength(2);
+    expect(plan.rows[0]).toMatchObject({
+      url: URL_A,
+      ok: false,
+      reason: "hash-mismatch",
+    });
+    expect(plan.rows[1]).toMatchObject({ url: URL_B, ok: true, tier: "L0" });
+    expect(plan.rows[1].entry?.peerId).toBe("hash-b");
+    expect(lines(log).join("\n")).toContain("哈希校验：声明");
+  });
+
+  it("i / scheme-swap 形式：query 里的 sha256 属源地址，不当协议参数", () => {
+    // 非法哈希值也不拒绝——它是源地址 query 的一部分，协议层原样透传
+    expect(
+      parseDeepLink(`ppp://i/example.com/a.json?sha256=not-a-hash`),
+    ).toEqual({
+      ok: true,
+      kind: "import",
+      urls: ["https://example.com/a.json?sha256=not-a-hash"],
+    });
+    // 即使长得像合法 64 hex，也不当协议参数（不做格式门、不进校验）
+    expect(
+      parseDeepLink(`ppp://i/example.com/a.json?sha256=${ZERO64}`),
+    ).toEqual({
+      ok: true,
+      kind: "import",
+      urls: [`https://example.com/a.json?sha256=${ZERO64}`],
+    });
+    expect(parseDeepLink(`ppp://example.com/a.json?sha256=zz`)).toEqual({
+      ok: true,
+      kind: "import",
+      urls: ["https://example.com/a.json?sha256=zz"],
     });
   });
 });
