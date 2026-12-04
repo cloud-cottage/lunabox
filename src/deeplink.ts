@@ -148,7 +148,7 @@ export function parseDeepLink(
   // `ppp://` 承担两种职责（Kevin 2026-12-04 口径）：
   //   ① **导入源**：`ppp://i/<host>/<path>`（`i` 标记）或 `ppp://<host>/<path>`（host 含点时
   //      逐字节把 `ppp:` 换成 `https:`）——目标是一个 manifest / L0 静态档地址；
-  //   ② **分享条目**：`ppp://<peerId>/<itemId>[#<line>-<ep>]`——单标签 host 即 peerId。
+  //   ② **分享条目**：`ppp://<peerId>/<itemId>[#<episodeId>]`——单标签 host 即 peerId。
   // 旧形态 `ppp://add?src=` / `ppp://import?url=` 仍兼容（已发出的链接不能立刻失效）。
   if (host === "i") return parseImportUri(input, url, "marker");
   if (RESERVED_HOSTS.includes(host)) return parseImport(input, url);

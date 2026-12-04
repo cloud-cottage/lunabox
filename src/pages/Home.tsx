@@ -148,10 +148,17 @@ export default function Home() {
   const episode =
     line?.episodes[Math.min(epIndex, line.episodes.length - 1)] ??
     line?.episodes[0];
-  /** 当前集 urn：`ppp://peer/item#<line>-<ep>`（进度键 flow.progress:<urn>） */
+  /**
+   * 当前集 urn：`ppp://peer/item#<episodeId>`（进度键 `flow.progress:<urn>`）。
+   *
+   * **fragment 就是 episode.id 本身**，不带线路前缀：`@ppp/runtime` 的
+   * `buildResolvePlan` 把 `#` 后整段当 `episodeId`，再在 `playlists[].episodes[]` 里按 id
+   * 精确匹配（大小写敏感）。早前拼成 `#main-1` / `#main-e1` 都不是 id ⇒
+   * `EPISODE_NOT_FOUND` ⇒ streams 为空 ⇒ 前端把空地址发给代理 ⇒ 403。
+   */
   const urn = item
     ? line && episode
-      ? `${item.urn}#${line.id}-${episode.index}`
+      ? `${item.urn}#${episode.id || episode.index}`
       : item.urn
     : "";
   const sourceName =
