@@ -155,6 +155,26 @@ export function saveSources(list: SourceEntry[]): void {
  * （真导入的条目 `importedAt` 是导入时刻的时间戳）。
  * 要读用户自己的源请用 `loadSources()` / `listedSources()`，别用本函数的返回值。
  */
+/**
+ * 生产档一次性清掉历史版本 seed 的演示源。
+ *
+ * 必须**在模块加载时**做，而不是等某个页面的 effect：
+ * 否则用户已经停在 /sources 时，首次渲染仍是脏列表，看起来像"删不掉"。
+ * 判据：`demo === true` 且 `importedAt <= 0`（当年 BUILTIN_SOURCES 写死 0）；
+ * 真实导入的条目 `importedAt` 是时间戳，一律保留。
+ */
+function purgeLegacyDemoSources(): void {
+  if (FIXTURES) return;
+  try {
+    const current = loadSources();
+    const kept = current.filter((s) => !(s.demo === true && !(s.importedAt > 0)));
+    if (kept.length !== current.length) saveSources(kept);
+  } catch {
+    /* 存储不可用：交给 ensureSeeded 的同一判据兜底 */
+  }
+}
+purgeLegacyDemoSources();
+
 export function ensureSeeded(): SourceEntry[] {
   if (!FIXTURES) {
     const current = loadSources();
