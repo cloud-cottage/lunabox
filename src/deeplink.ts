@@ -3,11 +3,15 @@
  *
  * 分层（每层都可单独验收）：
  *  - `parseDeepLink` —— 纯函数，只做校验，**不碰网络与存储**（单测覆盖 §三 七条 + 播放形态边界
- *                      + §3.8 `add` 形式的 `sha256` 格式门）；
+ *                      + §3.8 `a` 形式的 `sha256` 格式门）；
  *  - `fetchAndPlan`  —— ② 逐个抓取 + 类型识别（`@ppp/runtime` 的 `isStaticDoc` / `parseManifest`），
  *                       逐条独立：一条坏不影响其余；
- *                       **§3.8 规则 4（J-6）**：`add` 形式带 `sha256` 时，对抓到的**原始字节**
- *                       先算 SHA-256 再进预览/安装，不匹配 ⇒ 该条 `hash-mismatch`（不解析、不落盘）；
+ *                       **§3.8 规则 4（J-6）**：`a` 形式带 `sha256` 时，**先做「响应可用性」
+ *                       前置校验**（HTTP 2xx / JSON 类 content-type / 0 < 体 ≤ 1 MiB），任一不满足
+ *                       ⇒ `upstream-error`（抓取失败）**不进哈希比对** —— 否则代理错误页会被算成
+ *                       「内容被篡」；三门都过才对**原始字节**算 SHA-256，不匹配 ⇒ 该条
+ *                       `hash-mismatch`：**默认阻断（不落盘）**，但预览里给显式覆盖入口；
+ *                       `src` 指向可变分支引用（`@main` / `/main/` …）时预览与日志都标注提示；
  *  - `installPlan`   —— ④ 逐个注册（L0 ⇒ 静态 peer + `flow.sources`；L1 ⇒ `registerHppPeer` +
  *                       `flow.hppSources`）+ ⑤ 汇总；`peer.id` 已存在 ⇒ `duplicate`，不覆盖；
  *  - `handleDeepLink`—— 统一入口：`getCurrent()`（冷启动，只取一次）与 `onOpenUrl`（热唤起）
@@ -54,7 +58,10 @@ export type DeepLinkFail =
   | "fetch-failed"
   /** §3.8 规则 4：`sha256` 不是 64 位十六进制 ⇒ 整条深链拒绝（零网络） */
   | "sha256-invalid"
-  /** §3.8 规则 4：声明哈希与抓到的内容不一致 ⇒ 该条拒绝导入 */
+  /** §3.8 规则 4：**抓取失败**（HTTP 非 2xx / 非 JSON content-type / 空体或 >1 MiB）——
+   *  与 `hash-mismatch` 严格分开：响应本身不可用，**不进哈希比对**，绝不报成「内容被篡」 */
+  | "upstream-error"
+  /** §3.8 规则 4：声明哈希与抓到的内容不一致 ⇒ 该条默认阻断导入（预览中可显式覆盖） */
   | "hash-mismatch";
 
 export const FAIL_TEXT: Record<DeepLinkFail, string> = {
@@ -67,7 +74,8 @@ export const FAIL_TEXT: Record<DeepLinkFail, string> = {
   "bad-payload": "不是可识别的 PPP 源",
   "fetch-failed": "下载失败",
   "sha256-invalid": "sha256 格式不正确",
-  "hash-mismatch": "哈希校验不匹配，已拒绝导入",
+  "upstream-error": "上游响应不可用（网络或代理故障），未做哈希校验",
+  "hash-mismatch": "哈希校验不匹配（默认阻断，可在预览中显式覆盖）",
 };
 
 /** `peer.id` 已存在 ⇒ 标记文案（不覆盖，由用户决定是否替换） */
@@ -81,6 +89,12 @@ export const MAX_IMPORT_URL = 4096;
 export const MAX_SOURCES = 5;
 /** 单文件 ≤ 2 MiB */
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
+/**
+ * §3.8 规则 4 的**前置校验**上限：带声明哈希时，响应体必须 `0 < n ≤ 1 MiB`，
+ * 超过即判 `upstream-error`（不进哈希比对）——比 2 MiB 的通用上限更严，
+ * 因为这一门管的是「这份响应值不值得拿去算哈希」。
+ */
+export const MAX_HASH_BODY_BYTES = 1024 * 1024;
 /** 播放形态：整串 ≤ 2048 */
 export const MAX_PLAY_URL = 2048;
 /** 播放形态：peerId / itemId 各 ≤ 256 */
@@ -98,7 +112,7 @@ export type ParsedImport = {
   ok: true;
   kind: "import";
   urls: string[];
-  /** §3.8 `add` 形式声明的内容哈希（已归一为小写 64 hex；缺省 = 不声明） */
+  /** §3.8 `a` 形式声明的内容哈希（已归一为小写 64 hex；缺省 = 不声明） */
   sha256?: string;
 };
 export type ParsedPlay = {
@@ -113,8 +127,12 @@ export type ParsedReject = { ok: false; reason: DeepLinkFail };
 
 export type ParsedDeepLink = ParsedImport | ParsedPlay | ParsedReject;
 
-/** 保留字：host 为 `add` / `import` 时是「导入命令」，不得当 peerId（§一） */
-const RESERVED_HOSTS = ["add", "import"];
+/**
+ * **v0.7.1 废除（2026-12-05，无历史数据故不做兼容）**：`add` / `import` 不再接受。
+ * 生产未上线、没有已发出的死链顾虑 ⇒ 不留兼容层，遇到直接 `malformed`。
+ * query 形式导入改由单字母 host `a` 承担（与 `i` 同属保留路由空间）。
+ */
+const REJECTED_HOSTS = ["add", "import"];
 
 /**
  * `ppp://` 深链解析。**顺序固定，任一失败即拒绝**：
@@ -145,40 +163,41 @@ export function parseDeepLink(
     return { ok: false, reason: "scheme" };
   }
   const host = url.hostname.toLowerCase();
-  // `ppp://` 承担两种职责（Kevin 2026-12-04 口径）：
-  //   ① **导入源**：`ppp://i/<host>/<path>`（`i` 标记）或 `ppp://<host>/<path>`（host 含点时
-  //      逐字节把 `ppp:` 换成 `https:`）——目标是一个 manifest / L0 静态档地址；
-  //   ② **分享条目**：`ppp://<peerId>/<itemId>[#<episodeId>]`——单标签 host 即 peerId。
-  // 旧形态 `ppp://add?src=` / `ppp://import?url=` 仍兼容（已发出的链接不能立刻失效）。
-  if (host === "i") return parseImportUri(input, url, "marker");
-  if (RESERVED_HOSTS.includes(host)) return parseImport(input, url);
-  if (host.includes(".")) return parseImportUri(input, url, "scheme-swap");
-  // 单标签 host（且不是 `i`）⇒ 条目分享：peerId + itemId
+  // `ppp://` 承担两种职责（Kevin 2026-12-04 口径；Zang 2026-12-05 两次裁决收紧导入侧）：
+  //   ① **导入源**：`ppp://i/<host>/<path>`（路径形式，无哈希）或
+  //      `ppp://a?src=…[&sha256=…][&label=…]`（query 形式，可带内容哈希，1–5 条）；
+  //   ② **分享条目**：`ppp://<peerId>/<itemId>[#<episodeId>]` —— **含带点号的 host**
+  //      （`bilibili.vod` / `hghub.huangguo` 都是现役 peerId）。
+  // 裁决一（PPP 规范 v0.5 起已否决）：**删除「host 含 `.` 即视为导入」的 scheme-swap 分支**，
+  // 否则 `ppp://bilibili.vod/BV1xx` 会被当成 `https://bilibili.vod/BV1xx` 去抓，
+  // 条目分享与定点播放全部失效。
+  // 裁决二（v0.7.1 废除，2026-12-05，无历史数据故不做兼容）：`add` / `import` 不再接受。
+  if (host === "i") return parseImportUri(input, url);
+  if (host === "a") return parseImport(input, url);
+  if (REJECTED_HOSTS.includes(host)) return { ok: false, reason: "malformed" };
+  // 单字母 host 一律属保留路由空间（防抢注与路由歧义）：非 `i`/`a` ⇒ malformed
+  if (/^[a-z]$/.test(host)) return { ok: false, reason: "malformed" };
+  // 其余（单标签或带点号的 host）一律按条目寻址：peerId + itemId
   return parsePlay(input, url, hasPeer);
 }
 
-/** 目标唯一化：把 `ppp://` 还原成等价的 https 地址 */
-function targetOf(url: URL, mode: "marker" | "scheme-swap"): string {
-  const path = url.pathname; // 已含前导 /
-  const hostPart = mode === "marker" ? path.replace(/^\/+/, "") : url.hostname + path;
+/** 目标唯一化：把 `ppp://i/<host>/<path>` 还原成等价的 https 地址 */
+function targetOf(url: URL): string {
+  const hostPart = url.pathname.replace(/^\/+/, ""); // 已去掉前导 /
   return `https://${hostPart}${url.search}`;
 }
 
 /**
- * `ppp://i/...` 与 `ppp://<host>/...` 的导入解析。
- * 校验口径与旧 `src` 完全一致：https、无 userinfo、非字面 IP、非回环/内网、长度上限。
+ * `ppp://i/...` 的导入解析。
+ * 校验口径与 `a` 形式完全一致：https、无 userinfo、非字面 IP、非回环/内网、长度上限。
  */
-function parseImportUri(
-  input: string,
-  url: URL,
-  mode: "marker" | "scheme-swap",
-): ParsedDeepLink {
+function parseImportUri(input: string, url: URL): ParsedDeepLink {
   if (input.length > MAX_IMPORT_URL) return { ok: false, reason: "malformed" };
   if (url.hash) {
     // fragment 不得携带（防把 `#` 后的东西当参数使）——编码进地址本身即可
     return { ok: false, reason: "malformed" };
   }
-  const target = targetOf(url, mode);
+  const target = targetOf(url);
   const bare = target.replace(/^https:\/\//, "");
   if (bare.trim() === "" || bare.endsWith("/")) {
     return { ok: false, reason: "malformed" };
@@ -240,7 +259,8 @@ function parseImport(input: string, url: URL): ParsedDeepLink {
  *  - 没带该参数 ⇒ `undefined`（不校验）；
  *  - 格式不符（长度 ≠ 64 / 非 hex / 解码失败 / 多个互相矛盾的值）⇒ `null` ⇒ 整条拒绝；
  *  - 合法 ⇒ 小写 64 hex。
- * 只作用于 `add` / `import` 形式；`ppp://i/…?sha256=` 属**源地址 query**，不进这里。
+ * 只作用于 `a` 形式（v0.7.1 起；`add` / `import` 已废除，不再解析）；
+ * `ppp://i/…?sha256=` 属**源地址 query**，不进这里。
  */
 function parseSha256Param(raws: string[]): string | undefined | null {
   if (raws.length === 0) return undefined;
@@ -340,7 +360,26 @@ export type ImportRow = {
   /** 预览用条目数：L0 = items.length；L1 = 清单内插件数 */
   itemCount?: number;
   payload?: ImportPayload;
+  /**
+   * 哈希不一致的两组值（小写 64 hex）。有它 ⇒ 该条**默认阻断**（`ok:false`），
+   * 但预览里给出显式覆盖入口；用户点了「仍要导入」才由 `installPlan` 认
+   * （`override:true`）并把这两组值写进源元数据。
+   */
+  hashMismatch?: { declared: string; actual: string };
+  /** 用户在预览中**显式**覆盖了哈希不一致（仅 `hashMismatch` 同在时才生效） */
+  override?: boolean;
 };
+
+/** 能不能进预览：正常行 + 「哈希不符但可显式覆盖」的行（后者默认不勾选） */
+export function isPreviewable(row: ImportRow): boolean {
+  if (row.ok) return true;
+  return (
+    row.reason === "hash-mismatch" &&
+    !!row.hashMismatch &&
+    !!row.entry &&
+    !!row.payload
+  );
+}
 
 export type ImportPlan = {
   /** 深链原文（预览副标题） */
@@ -382,6 +421,83 @@ function head12(hex: string): string {
   return hex.slice(0, 12);
 }
 
+/** 导出给预览面板：两组哈希各取前 12 位（「内容与发布时不一致」那一行用） */
+export function hashHead12(m: {
+  declared: string;
+  actual: string;
+}): { declared: string; actual: string } {
+  return { declared: head12(m.declared), actual: head12(m.actual) };
+}
+
+/* ---------------- 可变引用提示（分支名引用 ≠ 篡改证据） ---------------- */
+
+/** 可变引用提示原文：预览与日志共用，一字不改 */
+export const MUTABLE_REF_TEXT = "发布引用可变，哈希可能已过期（不构成篡改证据）";
+
+/** 预览里「哈希不一致」行的固定标题（默认阻断，只有显式覆盖才装） */
+export const HASH_MISMATCH_TITLE = "内容与发布时不一致";
+
+/** 形似「分支名」的路径段：jsDelivr 的 `repo@main` / `pkg@master` / `pkg@latest` */
+const MUTABLE_AT_SEG = /(^|@)(main|master|latest)$/i;
+/** 裸分支段（`/main/`、`/master/`）只在 raw / git 托管域名上算可变引用，避免误伤普通 API 路径 */
+const RAWISH_HOST =
+  /(^|\.)(raw\.)?githubusercontent\.com$|(^|\.)github\.com$|(^|\.)gitlab\.com$|(^|\.)bitbucket\.org$|(^|\.)gitee\.com$|^raw\./i;
+
+/**
+ * `src` 是否指向**可变分支引用**：jsDelivr `@main` / `@master` / `@latest`、
+ * raw 的 `/main/` / `/master/`。命中 ⇒ 返回提示原文；否则 `null`。
+ */
+export function mutableRefNotice(url: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const segs = u.pathname.split("/").filter(Boolean);
+  if (segs.some((s) => MUTABLE_AT_SEG.test(s))) return MUTABLE_REF_TEXT;
+  if (
+    RAWISH_HOST.test(u.hostname) &&
+    segs.some((s) => /^(main|master)$/i.test(s))
+  ) {
+    return MUTABLE_REF_TEXT;
+  }
+  return null;
+}
+
+/* ---------------- 抓取前置校验（「响应可用性」三门） ---------------- */
+
+/**
+ * `content-type` 是否 JSON 类：`application/json` · `application/manifest+json` ·
+ * 任意 `…/+json`（如 `application/ld+json`）· `text/json`；**空 content-type 一律拒**。
+ */
+export function isJsonContentType(raw: string | null | undefined): boolean {
+  const ct = (raw ?? "").split(";")[0].trim().toLowerCase();
+  if (!ct) return false;
+  if (ct === "application/json" || ct === "text/json") return true;
+  return ct.endsWith("+json"); // 覆盖 application/manifest+json 与一切 */+json
+}
+
+/** 抓取失败 → `upstream-error`：只报「响应不可用」，**不进哈希比对**（日志固定一行） */
+function upstreamUnavailable(gate: HashGate, detail: string): LinkError {
+  gate.log(`响应不可用（${detail}）→ upstream-error，不参与哈希校验`);
+  return linkError("upstream-error", detail);
+}
+
+/** 哈希不一致（默认阻断、预览可显式覆盖）：两组值都是小写 64 hex */
+export type HashMismatch = { declared: string; actual: string };
+
+/** 抓取结果：正文 +（可选）哈希不一致的两组值 */
+type DownloadResult = { text: string; mismatch?: HashMismatch };
+
+function decodeUtf8(buf: ArrayBuffer): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch {
+    throw linkError("bad-payload", "不是合法 UTF-8");
+  }
+}
+
 /** 原始字节 → 小写十六进制摘要 */
 function toHex(bytes: ArrayBuffer): string {
   return Array.from(new Uint8Array(bytes))
@@ -391,15 +507,19 @@ function toHex(bytes: ArrayBuffer): string {
 
 /**
  * §3.8 规则 4：对**原始字节**（UTF-8 编码后的响应体）算 SHA-256 并与声明值小写比对。
- * 不匹配 ⇒ 抛 `hash-mismatch`（该条不解析、不进预览、不安装）；算不出哈希同样拒绝（失败关闭）。
+ *  - 一致 ⇒ `null`；
+ *  - 不一致 ⇒ 返回两组哈希而**不抛**（默认阻断由上层做，预览给显式覆盖入口）；
+ *  - 算不出哈希（拿不到 Web Crypto）⇒ 仍抛 `hash-mismatch`（失败关闭：没有可展示的实测值）。
  */
-async function verifySha256(bytes: ArrayBuffer, gate: HashGate): Promise<void> {
+async function verifySha256(
+  bytes: ArrayBuffer,
+  gate: HashGate,
+): Promise<HashMismatch | null> {
   const declared = gate.sha256;
   let actual: string;
   try {
     actual = toHex(await crypto.subtle.digest("SHA-256", bytes));
   } catch (err) {
-    // 拿不到 Web Crypto ⇒ 无法证明内容可信 ⇒ 拒绝，绝不放行未校验内容
     gate.log(
       `哈希校验：无法计算 SHA-256（${messageOf(err)}）→ 拒绝导入（hash-mismatch）`,
     );
@@ -407,35 +527,100 @@ async function verifySha256(bytes: ArrayBuffer, gate: HashGate): Promise<void> {
   }
   if (actual !== declared) {
     gate.log(
-      `哈希校验：声明 ${head12(declared)}… vs 实测 ${head12(actual)}… → 不匹配，已拒绝（hash-mismatch）`,
+      `哈希校验：声明 ${head12(declared)}… vs 实测 ${head12(actual)}… → 不匹配，默认阻断（hash-mismatch），可在预览中显式覆盖`,
     );
-    throw linkError(
-      "hash-mismatch",
-      `声明 ${head12(declared)} ≠ 实测 ${head12(actual)}`,
-    );
+    return { declared, actual };
   }
   gate.log(
     `哈希校验通过：声明 ${head12(declared)}… vs 实测 ${head12(actual)}… → 一致`,
   );
+  return null;
 }
 
 /**
- * 下载一个文件并做 §三.6 / §三.7 的门：HTTP 状态 → 2 MiB → 重定向后出口复检 →
- * **`sha256` 内容哈希（带声明值时，先于解析）** → 合法 UTF-8。
+ * 下载一个文件，返回正文（+ 可选的哈希不一致信息）。
+ *
+ * **带声明哈希时先过「响应可用性」三门**，任一不满足 ⇒ `upstream-error`
+ * （抓取失败，**不进哈希比对**）：
+ *   ① HTTP 2xx（含 3xx 未跟随）；② `content-type` 是 JSON 类（空值也拒）；
+ *   ③ `0 < 响应体 ≤ 1 MiB`。
+ * 三门都过才算 SHA-256。
+ *
+ * **无声明哈希时走既有管线**（HTTP 状态 → 2 MiB → 重定向后出口复检 → UTF-8），
+ * 行为与改动前逐字一致。
+ *
  * 失败抛带 `code` 的错（调用方映射成拒绝码）。
  */
-async function downloadFile(url: string, gate?: HashGate): Promise<string> {
+async function downloadFile(
+  url: string,
+  gate?: HashGate,
+): Promise<DownloadResult> {
   let res: Response;
   try {
     res = await fetch(url, { redirect: "follow" });
   } catch (err) {
+    if (gate) throw upstreamUnavailable(gate, `网络错误：${messageOf(err)}`);
     throw linkError("fetch-failed", messageOf(err));
   }
-  if (!res.ok) throw linkError("fetch-failed", `HTTP ${res.status}`);
-  const declared = Number(res.headers.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > MAX_FILE_BYTES) {
-    throw linkError("too-large", `${(declared / MAX_FILE_BYTES).toFixed(1)} MiB`);
+  const status = res.status;
+  const ctRaw = (res.headers.get("content-type") ?? "").trim();
+  const ctName = ctRaw ? ctRaw.split(";")[0].trim().toLowerCase() : "";
+  const clRaw = res.headers.get("content-length");
+  const declaredLen = clRaw === null ? Number.NaN : Number(clRaw);
+
+  if (!gate) {
+    // —— 无声明哈希：既有安装管线，一字不改 ——
+    if (!res.ok) throw linkError("fetch-failed", `HTTP ${status}`);
+    if (Number.isFinite(declaredLen) && declaredLen > MAX_FILE_BYTES) {
+      throw linkError(
+        "too-large",
+        `${(declaredLen / MAX_FILE_BYTES).toFixed(1)} MiB`,
+      );
+    }
+    // 重定向后的最终地址按同一口径复检（https-only / 无 userinfo / 非 IP·内网）
+    if (res.url) {
+      try {
+        assertFetchableUrl(res.url, { allowIpLiterals: false });
+      } catch {
+        throw linkError("insecure", `被重定向到 ${res.url}`);
+      }
+    }
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength > MAX_FILE_BYTES) {
+      throw linkError(
+        "too-large",
+        `${(buf.byteLength / MAX_FILE_BYTES).toFixed(1)} MiB`,
+      );
+    }
+    return { text: decodeUtf8(buf) };
   }
+
+  // —— 带声明哈希：先拿到体的字节数（只为量大小，不参与任何判定）——
+  let buf: ArrayBuffer | null = null;
+  let bytes: number;
+  let sizeLabel: string;
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_HASH_BODY_BYTES) {
+    bytes = declaredLen; // 已声明超限 ⇒ 不必真读，直接按 1 MiB 门判失败
+    sizeLabel = `${declaredLen}B`;
+  } else {
+    try {
+      buf = await res.arrayBuffer();
+    } catch (err) {
+      throw upstreamUnavailable(gate, `读取响应体失败：${messageOf(err)}`);
+    }
+    bytes = buf.byteLength;
+    sizeLabel = `${bytes}B`;
+  }
+
+  const detail = `HTTP ${status} / ${ctName || "(空)"} / ${sizeLabel}`;
+  const problems: string[] = [];
+  if (status < 200 || status >= 300) problems.push(`HTTP ${status}`);
+  if (!isJsonContentType(ctRaw)) problems.push(ctName || "(空)");
+  if (bytes <= 0 || bytes > MAX_HASH_BODY_BYTES) problems.push(sizeLabel);
+  if (problems.length > 0 || !buf) {
+    throw upstreamUnavailable(gate, detail);
+  }
+
   // 重定向后的最终地址按同一口径复检（https-only / 无 userinfo / 非 IP·内网）
   if (res.url) {
     try {
@@ -444,17 +629,9 @@ async function downloadFile(url: string, gate?: HashGate): Promise<string> {
       throw linkError("insecure", `被重定向到 ${res.url}`);
     }
   }
-  const buf = await res.arrayBuffer();
-  if (buf.byteLength > MAX_FILE_BYTES) {
-    throw linkError("too-large", `${(buf.byteLength / MAX_FILE_BYTES).toFixed(1)} MiB`);
-  }
-  // §3.8 规则 4（J-6）：带声明哈希 ⇒ 先对原始字节校验，**校验不过连 JSON 都不解析**
-  if (gate) await verifySha256(buf, gate);
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
-  } catch {
-    throw linkError("bad-payload", "不是合法 UTF-8");
-  }
+  // §3.8 规则 4（J-6）：三门都过 ⇒ 才对原始字节算哈希
+  const mismatch = await verifySha256(buf, gate);
+  return mismatch ? { text: decodeUtf8(buf), mismatch } : { text: decodeUtf8(buf) };
 }
 
 /** L0 静态档 → 预览行 */
@@ -498,13 +675,21 @@ function l1Entry(
 /** 一条 src → 0..N 行（manifest 可含多个插件）；任何失败都只影响这一条 */
 async function inspectOne(url: string, gate?: HashGate): Promise<ImportRow[]> {
   try {
-    const text = await downloadFile(url, gate);
+    const { text, mismatch } = await downloadFile(url, gate);
     let json: unknown;
     try {
       json = JSON.parse(text);
     } catch (err) {
       throw linkError("bad-payload", `JSON 解析失败：${messageOf(err)}`);
     }
+    /**
+     * 哈希不一致的行**照样解析并产出预览行** —— 预览里才有「仍要导入」的显式覆盖入口；
+     * 但 `ok:false` + `reason:"hash-mismatch"` ⇒ **默认阻断**，用户不点覆盖就装不上、不落盘。
+     */
+    const stamp = (row: ImportRow): ImportRow =>
+      mismatch && row.ok
+        ? { ...row, ok: false, reason: "hash-mismatch", hashMismatch: mismatch }
+        : row;
     // 类型识别（§二②，用 @ppp/runtime 现成能力）：静态档 ⇒ L0；manifest ⇒ L1
     if (isStaticDoc(json)) {
       let doc: StaticDocLike & { url: string };
@@ -514,14 +699,14 @@ async function inspectOne(url: string, gate?: HashGate): Promise<ImportRow[]> {
         throw linkError("bad-payload", messageOf(err));
       }
       return [
-        {
+        stamp({
           url,
           ok: true,
           tier: "L0",
           entry: l0Entry(doc, url),
           itemCount: doc.items.length,
           payload: { kind: "L0", doc },
-        },
+        }),
       ];
     }
     let manifest: ParsedManifest;
@@ -536,14 +721,16 @@ async function inspectOne(url: string, gate?: HashGate): Promise<ImportRow[]> {
         rows.push({ url, ok: false, reason: "bad-payload" });
         continue;
       }
-      rows.push({
-        url,
-        ok: true,
-        tier: "L1",
-        entry: l1Entry(plugin, url, manifest),
-        itemCount: manifest.plugins.length,
-        payload: { kind: "L1", plugin },
-      });
+      rows.push(
+        stamp({
+          url,
+          ok: true,
+          tier: "L1",
+          entry: l1Entry(plugin, url, manifest),
+          itemCount: manifest.plugins.length,
+          payload: { kind: "L1", plugin },
+        }),
+      );
     }
     if (rows.length === 0) throw linkError("bad-payload", "清单里没有可用的插件条目");
     return rows;
@@ -554,7 +741,7 @@ async function inspectOne(url: string, gate?: HashGate): Promise<ImportRow[]> {
 
 export type FetchPlanOpts = {
   /**
-   * §3.8 `add` 形式声明的内容哈希（小写 64 hex）。**多 src 时逐条套用同一个声明值**：
+   * §3.8 `a` 形式声明的内容哈希（小写 64 hex）。**多 src 时逐条套用同一个声明值**：
    * 规范只允许一个 `sha256`，因此每条抓到的文档都必须与它一致，否则该条 `hash-mismatch`；
    * 一条不符只废一条，不中断其余条（D-8 同口径）。
    */
@@ -575,19 +762,28 @@ export async function fetchAndPlan(
     : undefined;
   const rows: ImportRow[] = [];
   for (const url of urls) {
+    // 任务 3：可变分支引用在**日志**里也标注（预览那侧由 previewNote 出同一句）
+    const notice = mutableRefNotice(url);
+    if (notice) log(`${url} → ${notice}`);
     rows.push(...(await inspectOne(url, gate)));
   }
   return { origin, rows };
 }
 
-/** 预览行的补充说明：条目数 + 「来源域名 → 下载并安装」警示（§二③ 必须显示） */
+/**
+ * 预览行的补充说明：条目数 + 「来源域名 → 下载并安装」警示（§二③ 必须显示）
+ * + 可变引用提示（命中 `@main` / `/main/` … 时追加，与日志同一句原文）。
+ * 哈希不一致的行（`ok:false` 但有 payload）也要出说明 —— 它们现在会出现在预览里。
+ */
 export function previewNote(row: ImportRow): string {
-  if (!row.ok || !row.payload) return "";
+  if (!row.payload || !row.entry) return "";
   const n = row.itemCount ?? 0;
-  if (row.payload.kind === "L0") {
-    return `${n} 条内容 · 将从此域名下载并安装源数据（${hostOf(row.url)}）`;
-  }
-  return `${n} 个插件 · 将从此域名下载并安装脚本（${hostOf(row.payload.plugin.url)}）`;
+  const base =
+    row.payload.kind === "L0"
+      ? `${n} 条内容 · 将从此域名下载并安装源数据（${hostOf(row.url)}）`
+      : `${n} 个插件 · 将从此域名下载并安装脚本（${hostOf(row.payload.plugin.url)}）`;
+  const notice = mutableRefNotice(row.url);
+  return notice ? `${base} · ${notice}` : base;
 }
 
 /* ---------------- ④ 注册 + ⑤ 汇总 ---------------- */
@@ -648,7 +844,7 @@ async function installL0(row: ImportRow): Promise<void> {
 async function installL1(row: ImportRow): Promise<void> {
   const payload = row.payload as ImportPayload & { kind: "L1" };
   const plugin = payload.plugin;
-  const source = await downloadFile(plugin.url);
+  const source = (await downloadFile(plugin.url)).text;
   const info = await registerHppPeer(plugin.id, source, { url: plugin.url });
   upsertSource({
     ...(row.entry as SourceEntry),
@@ -669,37 +865,77 @@ export type InstallSummary = {
   reasons: string[];
 };
 
+export type InstallOpts = {
+  /** 日志出口（缺省 `defaultLog`）：导入行与 override 行都写这里（单测注入用） */
+  log?: (line: string) => void;
+};
+
+/** 显式覆盖时随源元数据一起落盘（localStorage `flow.sources`）的四个字段 */
+function withOverrideMeta(entry: SourceEntry, m: HashMismatch): SourceEntry {
+  return {
+    ...entry,
+    hashOverride: true,
+    hashDeclared: m.declared,
+    hashActual: m.actual,
+    hashOverrideAt: Date.now(),
+  };
+}
+
 /**
  * ④ 逐个注册 + ⑤ 汇总：**逐条独立**（1 坏 + 1 好 ⇒ 成功 1 / 失败 1），
  * `peer.id` 已存在 ⇒ `duplicate` 不覆盖（D-9），任何一条失败都不留半装状态。
+ *
+ * **哈希不一致默认阻断**：`hash-mismatch` 行只有在调用方带上 `override:true`
+ * （用户在预览里点了「仍要导入（不建议）」）时才会装，并把 `hashOverride` /
+ * 两组哈希 / 时间写进源元数据；否则照旧计 `failed`，零落盘。
  */
-export async function installPlan(plan: ImportPlan): Promise<InstallSummary> {
+export async function installPlan(
+  plan: ImportPlan,
+  opts: InstallOpts = {},
+): Promise<InstallSummary> {
+  const log = opts.log ?? defaultLog;
   const known = knownPeerIds();
   const summary: InstallSummary = { ok: 0, failed: 0, duplicate: 0, reasons: [] };
   for (const row of plan.rows) {
-    if (!row.ok) {
+    const override =
+      row.override === true &&
+      !!row.hashMismatch &&
+      !!row.entry &&
+      !!row.payload;
+    if (!row.ok && !override) {
       summary.failed += 1;
       summary.reasons.push(`${hostOf(row.url)}：${FAIL_TEXT[row.reason ?? "malformed"]}`);
       continue;
     }
-    const entry = row.entry as SourceEntry;
+    const base = row.entry as SourceEntry;
+    const entry = override
+      ? withOverrideMeta(base, row.hashMismatch as HashMismatch)
+      : base;
     if (known.has(entry.peerId)) {
       summary.duplicate += 1;
       summary.reasons.push(`${entry.name}：${DUPLICATE_TEXT}`);
       continue;
     }
+    const target: ImportRow = override ? { ...row, entry } : row;
     try {
-      if (row.payload?.kind === "L0") await installL0(row);
-      else await installL1(row);
+      if (target.payload?.kind === "L0") await installL0(target);
+      else await installL1(target);
       known.add(entry.peerId);
       summary.ok += 1;
-      defaultLog(`已导入 ${entry.name}（${entry.peerId}）`);
+      if (override) {
+        const m = row.hashMismatch as HashMismatch;
+        log(
+          `哈希不一致但用户显式覆盖：声明 ${head12(m.declared)}… vs 实测 ${head12(m.actual)}…，已导入（override）`,
+        );
+      } else {
+        log(`已导入 ${entry.name}（${entry.peerId}）`);
+      }
     } catch (err) {
       summary.failed += 1;
       summary.reasons.push(`${entry.name}：${messageOf(err)}`);
     }
   }
-  defaultLog(
+  log(
     `导入汇总：ok=${summary.ok} failed=${summary.failed} dup=${summary.duplicate}` +
       (summary.reasons.length > 0 ? ` · ${summary.reasons.join("；")}` : ""),
   );
@@ -806,18 +1042,29 @@ export async function handleDeepLink(
     log,
   });
   const good = plan.rows.filter((r) => r.ok).length;
-  const bad = plan.rows.length - good;
-  log(`抓取完成：可预览 ${good} · 失败 ${bad}`);
+  /** 哈希不一致但**可进预览显式覆盖**的行：默认阻断，不算「抓取失败」 */
+  const blocked = plan.rows.filter((r) => !r.ok && isPreviewable(r)).length;
+  const bad = plan.rows.length - good - blocked;
+  log(
+    `抓取完成：可预览 ${good} · 失败 ${bad}` +
+      (blocked > 0 ? ` · 哈希不一致待覆盖 ${blocked}` : ""),
+  );
 
   if (bad > 0) {
     notify(
       `${bad} 条下载/识别失败，已跳过（${plan.rows
-        .filter((r) => !r.ok)
+        .filter((r) => !r.ok && !isPreviewable(r))
         .map((r) => FAIL_TEXT[r.reason ?? "malformed"])
         .join("、")}）`,
     );
   }
-  if (good === 0) {
+  if (blocked > 0) {
+    notify(
+      `${blocked} 条内容哈希不一致，默认不导入（可在预览中点「仍要导入（不建议）」显式覆盖）`,
+    );
+  }
+  // 能进预览的行 = 正常行 + 可覆盖的哈希不一致行；一条都没有才不弹
+  if (plan.rows.filter(isPreviewable).length === 0) {
     log(`${input} → 全部失败，不弹预览`);
     return { ok: true, kind: "import", urls: parsed.urls, plan };
   }

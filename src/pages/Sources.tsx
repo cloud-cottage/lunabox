@@ -64,15 +64,34 @@ function readList(): SourceEntry[] {
   return (FIXTURES ? ensureSeeded() : loadSources()).filter((s) => !s.deleted);
 }
 
+/** 预览里一条「哈希与发布时不一致」的行：默认阻断，只有显式覆盖才进安装队列 */
+export type PreviewWarning = {
+  /** 固定标题：`内容与发布时不一致` */
+  title: string;
+  /** 声明哈希前 12 位 */
+  declared: string;
+  /** 实测哈希前 12 位 */
+  actual: string;
+  /** 用户是否已点「仍要导入（不建议）」（缺省 false = 阻断） */
+  overridden: boolean;
+};
+
 export type PreviewState = {
   origin: string;
   entries: SourceEntry[];
   checked: boolean[];
   /**
-   * 每行的补充说明（深链 `ppp://add?src=…` 导入用）：条目数 + 来源域名 + 「下载并安装」警示。
-   * 通道 ① / ③ 不传（`e.description` 已够），字段可选故不改既有行为。
+   * 每行的补充说明（深链 `ppp://add?src=…` 导入用）：条目数 + 来源域名 + 「下载并安装」警示
+   * + 可变引用提示。通道 ① / ③ 不传（`e.description` 已够），字段可选故不改既有行为。
    */
   notes?: (string | null)[];
+  /**
+   * 逐行警告（深链哈希不一致用）：有值的行**不能靠勾选导入**（勾选框禁用），
+   * 必须点行内「仍要导入（不建议）」显式覆盖；缺省 = 既有通道，行为一字不变。
+   */
+  warnings?: (PreviewWarning | null)[];
+  /** 显式覆盖开关（下标与 `entries` 对齐） */
+  onOverride?: (index: number) => void;
 };
 
 function tierText(s: SourceEntry): string {
@@ -102,7 +121,10 @@ export function PreviewModal({
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  const selected = preview.checked.filter(Boolean).length;
+  const overriddenCount = (preview.warnings ?? []).filter(
+    (w) => w?.overridden,
+  ).length;
+  const selected = preview.checked.filter(Boolean).length + overriddenCount;
   return (
     <div
       className="pick-mask"
@@ -147,6 +169,7 @@ export function PreviewModal({
                     className="src-check"
                     data-testid={`preview-check-${i}`}
                     checked={preview.checked[i] ?? false}
+                    disabled={!!preview.warnings?.[i]}
                     onChange={() => onCheck(i)}
                   />
                   <span className="src-preview-main">
@@ -172,6 +195,43 @@ export function PreviewModal({
                     </span>
                   </span>
                 </label>
+                {preview.warnings?.[i] ? (
+                  <div
+                    className="src-preview-warn"
+                    data-testid={`preview-warn-${i}`}
+                  >
+                    <span
+                      className="src-preview-warn-t"
+                      data-testid={`preview-warn-title-${i}`}
+                    >
+                      {preview.warnings[i]!.title}
+                    </span>
+                    <span
+                      className="src-preview-warn-h"
+                      data-testid={`preview-warn-hash-${i}`}
+                    >
+                      声明 {preview.warnings[i]!.declared}… vs 实测{" "}
+                      {preview.warnings[i]!.actual}…
+                    </span>
+                    {preview.warnings[i]!.overridden ? (
+                      <span
+                        className="src-preview-warn-state"
+                        data-testid={`preview-overridden-${i}`}
+                      >
+                        已显式覆盖，将随本次导入（不建议）
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        data-testid={`preview-override-${i}`}
+                        onClick={() => preview.onOverride?.(i)}
+                      >
+                        仍要导入（不建议）
+                      </button>
+                    )}
+                  </div>
+                ) : null}
               </li>
             );
           })}

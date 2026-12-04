@@ -38,6 +38,18 @@ export type SourceEntry = {
   /** 删除墓碑：条目保留以标「来源不可用」，列表隐藏 */
   deleted?: boolean;
   importedAt: number;
+  /**
+   * 哈希不一致但用户在预览里**显式覆盖**后导入的标记（深链 `add?…&sha256=` 路径）：
+   * `hashOverride:true` + 两组哈希 + 覆盖时间，随本条一起存 localStorage `flow.sources`。
+   * 缺省即「没有覆盖过」——字段名自定，但四者必须同进同出。
+   */
+  hashOverride?: boolean;
+  /** 发布方声明的 sha256（小写 64 hex） */
+  hashDeclared?: string;
+  /** 实际抓到内容的 sha256（小写 64 hex） */
+  hashActual?: string;
+  /** 用户点「仍要导入（不建议）」的时间戳 */
+  hashOverrideAt?: number;
 };
 
 export const SOURCES_KEY = "flow.sources";

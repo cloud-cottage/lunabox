@@ -15,11 +15,15 @@ import { getRuntime } from "./data";
 import { useToast } from "./components/Toast";
 import { setDeepLinkHandler } from "./deeplink-bus";
 import {
+  HASH_MISMATCH_TITLE,
   handleDeepLink,
+  hashHead12,
   installPlan,
+  isPreviewable,
   previewNote,
   summaryText,
   type ImportPlan,
+  type ImportRow,
 } from "./deeplink";
 
 const KNOWN_ROUTES = [
@@ -86,19 +90,23 @@ const DEDUPE_MS = 3000;
 function DeepLinkBridge() {
   const { navigate } = useRouter();
   const { notify, node } = useToast();
-  /** 预览草稿：`okIdx` = 计划中可预览行的下标（与 entries / checked 对齐） */
+  /**
+   * 预览草稿：`idx` = 计划中可预览行的下标（正常行 + 可显式覆盖的哈希不一致行），
+   * `checked` / `overridden` 与 `idx` 一一对应；`overridden` **默认全 false = 默认阻断**。
+   */
   const [draft, setDraft] = useState<{
     plan: ImportPlan;
-    okIdx: number[];
+    idx: number[];
     checked: boolean[];
+    overridden: boolean[];
   } | null>(null);
 
   const openPreview = useCallback(
     (plan: ImportPlan) => {
       const okRows = plan.rows.filter((r) => r.ok);
+      // `failRows` 含哈希不一致行：只要有一条不符就不再一键装，必须进预览让用户逐条决定
       const failRows = plan.rows.filter((r) => !r.ok);
-      // 一键式（Kevin 要求）：单个源且抓取干净（无失败）→ 直接装，不再让用户点第二下。
-      // 多条 src 或存在失败行时仍走预览确认（批量误导入的代价太高）。
+      // 一键式（Kevin 要求）：单个源且抓取干净（无失败、无哈希不符）→ 直接装，不再让用户点第二下。
       if (okRows.length === 1 && failRows.length === 0) {
         return (async () => {
           const summary = await installPlan({ origin: plan.origin, rows: okRows });
@@ -106,10 +114,15 @@ function DeepLinkBridge() {
           if (summary.ok > 0) navigate("/sources");
         })();
       }
-      const okIdx = plan.rows
-        .map((row, i) => (row.ok ? i : -1))
+      const idx = plan.rows
+        .map((row, i) => (isPreviewable(row) ? i : -1))
         .filter((i) => i >= 0);
-      setDraft({ plan, okIdx, checked: okIdx.map(() => true) });
+      setDraft({
+        plan,
+        idx,
+        checked: idx.map((i) => plan.rows[i].ok),
+        overridden: idx.map(() => false),
+      });
     },
     [notify, navigate],
   );
@@ -177,22 +190,36 @@ function DeepLinkBridge() {
     };
   }, [notify, navigate, openPreview]);
 
-  /** 确认导入：选中行 + 抓取期已失败的行一起进汇总（D-8：成功 / 失败分开显示） */
+  /**
+   * 确认导入：勾选的正常行 + **显式覆盖**的哈希不一致行进安装队列；
+   * 未覆盖的阻断行与抓取期失败行仍进汇总（按失败计），**不装、不落盘**（D-8 同口径）。
+   */
   const confirmImport = async () => {
     if (!draft) return;
-    const chosen = draft.okIdx
-      .filter((_, i) => draft.checked[i])
-      .map((i) => draft.plan.rows[i]);
-    const failed = draft.plan.rows.filter((r) => !r.ok);
-    if (chosen.length === 0 && failed.length === 0) {
+    const chosen = new Set<number>();
+    const overridden = new Set<number>();
+    draft.idx.forEach((rowIdx, k) => {
+      if (draft.checked[k]) chosen.add(rowIdx);
+      if (draft.overridden[k]) {
+        chosen.add(rowIdx);
+        overridden.add(rowIdx);
+      }
+    });
+    const rows: ImportRow[] = [];
+    draft.plan.rows.forEach((row, i) => {
+      if (chosen.has(i)) {
+        rows.push(overridden.has(i) ? { ...row, override: true } : row);
+      } else if (!row.ok) {
+        rows.push(row); // 未覆盖的阻断行 / 失败行：进汇总按失败计，绝不静默装
+      }
+      // 未勾选的正常行：既不装也不计（与既有口径一致）
+    });
+    if (rows.length === 0) {
       setDraft(null);
       notify("未选择任何条目，未导入");
       return;
     }
-    const plan: ImportPlan = {
-      origin: draft.plan.origin,
-      rows: [...chosen, ...failed],
-    };
+    const plan: ImportPlan = { origin: draft.plan.origin, rows };
     setDraft(null);
     const summary = await installPlan(plan);
     notify(summaryText(summary));
@@ -212,9 +239,31 @@ function DeepLinkBridge() {
         <PreviewModal
           preview={{
             origin: draft.plan.origin,
-            entries: draft.okIdx.map((i) => draft.plan.rows[i].entry!),
+            entries: draft.idx.map((i) => draft.plan.rows[i].entry!),
             checked: draft.checked,
-            notes: draft.okIdx.map((i) => previewNote(draft.plan.rows[i])),
+            notes: draft.idx.map((i) => previewNote(draft.plan.rows[i])),
+            warnings: draft.idx.map((rowIdx, k) => {
+              const m = draft.plan.rows[rowIdx].hashMismatch;
+              if (!m) return null;
+              const heads = hashHead12(m);
+              return {
+                title: HASH_MISMATCH_TITLE,
+                declared: heads.declared,
+                actual: heads.actual,
+                overridden: draft.overridden[k],
+              };
+            }),
+            onOverride: (k) =>
+              setDraft((d) =>
+                d
+                  ? {
+                      ...d,
+                      overridden: d.overridden.map((v, j) =>
+                        j === k ? !v : v,
+                      ),
+                    }
+                  : d,
+              ),
           }}
           list={loadSources()}
           onCheck={(index) =>

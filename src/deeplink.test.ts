@@ -14,6 +14,7 @@ if (!(globalThis as { crypto?: unknown }).crypto) {
 }
 import {
   FAIL_TEXT,
+  MAX_HASH_BODY_BYTES,
   MAX_IMPORT_URL,
   MAX_PLAY_URL,
   MAX_SEGMENT,
@@ -21,7 +22,9 @@ import {
   fetchAndPlan,
   handleDeepLink,
   installPlan,
+  isPreviewable,
   parseDeepLink,
+  type ImportPlan,
 } from "./deeplink";
 
 /** 演示源 A 在 fixture 档的 BROWSE_PEERS 里（缺省 hasPeer 用它） */
@@ -206,23 +209,23 @@ describe("导入形态（§三 七条）", () => {
     "https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2Fco-drink%2Fppp_bilibili%40main%2Fmanifest.json";
 
   it("① 没有 src ⇒ malformed；>5 个 ⇒ too-many；恰好 5 个 ⇒ 通过", () => {
-    expect(parseDeepLink("ppp://add")).toEqual({
+    expect(parseDeepLink("ppp://a")).toEqual({
       ok: false,
       reason: "malformed",
     });
-    expect(parseDeepLink("ppp://add?foo=1&v=2")).toEqual({
+    expect(parseDeepLink("ppp://a?foo=1&v=2")).toEqual({
       ok: false,
       reason: "malformed",
     });
     const six = Array.from({ length: MAX_SOURCES + 1 }, () => `src=${L0}`).join("&");
-    expect(parseDeepLink(`ppp://add?${six}`)).toEqual({
+    expect(parseDeepLink(`ppp://a?${six}`)).toEqual({
       ok: false,
       reason: "too-many",
     });
     const five = Array.from({ length: MAX_SOURCES }, (_, i) =>
       i === 1 ? `src=${L1}` : `src=${L0}`,
     ).join("&");
-    const fiveRes = parseDeepLink(`ppp://add?${five}`);
+    const fiveRes = parseDeepLink(`ppp://a?${five}`);
     expect(fiveRes.ok).toBe(true);
     if (fiveRes.ok && fiveRes.kind === "import") {
       expect(fiveRes.urls).toHaveLength(MAX_SOURCES);
@@ -231,7 +234,7 @@ describe("导入形态（§三 七条）", () => {
   });
 
   it("① 整串 4096 通过 / 4097 拒绝", () => {
-    const base = `ppp://add?src=${L0}`;
+    const base = `ppp://a?src=${L0}`;
     expect(parseDeepLink(pad(base, MAX_IMPORT_URL)).ok).toBe(true);
     expect(parseDeepLink(pad(base, MAX_IMPORT_URL + 1))).toEqual({
       ok: false,
@@ -272,7 +275,7 @@ describe("导入形态（§三 七条）", () => {
       "ws%3A%2F%2Fexample.com%2Fa",
     ];
     for (const src of cases) {
-      expect(parseDeepLink(`ppp://add?src=${src}`)).toEqual({
+      expect(parseDeepLink(`ppp://a?src=${src}`)).toEqual({
         ok: false,
         reason: "insecure",
       });
@@ -292,7 +295,7 @@ describe("导入形态（§三 七条）", () => {
       "https%3A%2F%2Frouter%2Fa.json", // 单标签主机
     ];
     for (const src of cases) {
-      expect(parseDeepLink(`ppp://add?src=${src}`)).toEqual({
+      expect(parseDeepLink(`ppp://a?src=${src}`)).toEqual({
         ok: false,
         reason: "insecure",
       });
@@ -300,7 +303,7 @@ describe("导入形态（§三 七条）", () => {
   });
 
   it("真实样例（D-4 的两条 src）解析通过且只解一次", () => {
-    const res = parseDeepLink(`ppp://add?src=${L0}&src=${L1}`);
+    const res = parseDeepLink(`ppp://a?src=${L0}&src=${L1}`);
     expect(res.ok).toBe(true);
     if (res.ok && res.kind === "import") {
       expect(res.urls).toEqual([
@@ -310,12 +313,27 @@ describe("导入形态（§三 七条）", () => {
     }
   });
 
-  it("import 是 add 的同义保留字；未知参数（label / v）忽略", () => {
-    const res = parseDeepLink(`ppp://import?label=x&v=1&src=${L0}`);
-    expect(res.ok).toBe(true);
-    if (res.ok && res.kind === "import") expect(res.urls).toHaveLength(1);
+  it("废止（v0.7.1）：ppp://add 不再是导入命令 ⇒ malformed；未知参数与 path/fragment 照旧忽略", () => {
+    // 裁决二（2026-12-05，无历史数据故不做兼容）：`add` 直接拒，不留兼容层
+    expect(parseDeepLink(`ppp://add?src=${L0}`)).toEqual({
+      ok: false,
+      reason: "malformed",
+    });
+    expect(parseDeepLink("ppp://add")).toEqual({
+      ok: false,
+      reason: "malformed",
+    });
+    // 覆盖点保留（换 `a` 形式）：未知参数（label / v）忽略
+    const res = parseDeepLink(`ppp://a?label=x&v=1&src=${L0}`);
+    expect(res).toEqual({
+      ok: true,
+      kind: "import",
+      urls: [
+        "https://cdn.jsdelivr.net/gh/co-drink/ppp_fanmingming@main/dist/tv.json",
+      ],
+    });
     // query 之外的段（path / fragment）不参与 src 提取
-    expect(parseDeepLink(`ppp://add/x?src=${L0}#frag`).ok).toBe(true);
+    expect(parseDeepLink(`ppp://a/x?src=${L0}#frag`).ok).toBe(true);
   });
 });
 
@@ -377,7 +395,7 @@ describe("handleDeepLink 分级反馈（D-6 / D-7）", () => {
   it("导入形态没有预览宿主 ⇒ 不抓取（绝不静默安装的前提）", async () => {
     const { notify, log, navigate } = harness();
     const res = await handleDeepLink(
-      "ppp://add?src=https%3A%2F%2Fcdn.jsdelivr.net%2Fa.json",
+      "ppp://a?src=https%3A%2F%2Fcdn.jsdelivr.net%2Fa.json",
       { notify, log, navigate },
     );
     expect(res.ok).toBe(true);
@@ -404,10 +422,11 @@ describe("handleDeepLink 分级反馈（D-6 / D-7）", () => {
 });
 
 /**
- * ppp v0.4：`ppp://` 收敛为「与同址 https 等价、仅导入源」。
- *   - `ppp://i/<host>/<path>`：`i` 标记（Kevin 给的形态）
- *   - `ppp://<host>/<path>`（host 含点）：逐字节换 scheme
- * 旧 `ppp://add?src=` / `ppp://import?url=` 仍兼容。
+ * `ppp://` 的两种职责（Zang 2026-12-05 裁决后）：
+ *   - `ppp://i/<host>/<path>`：导入（`i` 标记，Kevin 给的形态，无哈希）；
+ *   - `ppp://a?src=…[&sha256=…]`：导入主形态（可带内容哈希）；
+ *   - **其余（含带点号的 host）一律是条目分享** —— 「host 含 `.` 即导入」的
+ *     scheme-swap 分支已删除（`bilibili.vod` / `hghub.huangguo` 都是现役 peerId）。
  */
 describe("ppp v0.4 导入形态", () => {
   it("i 标记：ppp://i/<host>/<path> 还原成 https", () => {
@@ -424,17 +443,28 @@ describe("ppp v0.4 导入形态", () => {
     });
   });
 
-  it("scheme 互换：ppp://<host>/<path> 等价于 https", () => {
-    expect(
-      parseDeepLink(
-        "ppp://cdn.jsdelivr.net/gh/co-drink/ppp_fanmingming@main/dist/tv.json",
-      ),
-    ).toEqual({
+  it("带点号的 host 是 peerId，不是导入（scheme-swap 分支已删除）", () => {
+    // ① 条目分享：itemId 大小写保真
+    expect(parseDeepLink("ppp://bilibili.vod/BV1Mr1ezGEva", always)).toEqual({
       ok: true,
-      kind: "import",
-      urls: [
-        "https://cdn.jsdelivr.net/gh/co-drink/ppp_fanmingming@main/dist/tv.json",
-      ],
+      kind: "play",
+      urn: "ppp://bilibili.vod/BV1Mr1ezGEva",
+      peerId: "bilibili.vod",
+      itemId: "BV1Mr1ezGEva",
+    });
+    // ② 条目分享带 episodeId
+    expect(parseDeepLink("ppp://hghub.huangguo/42#1", always)).toEqual({
+      ok: true,
+      kind: "play",
+      urn: "ppp://hghub.huangguo/42#1",
+      peerId: "hghub.huangguo",
+      itemId: "42",
+      episodeId: "1",
+    });
+    // ③ 带点 host 但 peer 不存在 ⇒ unknown-peer（而不是当成 https 去抓）
+    expect(parseDeepLink("ppp://nope.vod/x", never)).toEqual({
+      ok: false,
+      reason: "unknown-peer",
     });
   });
 
@@ -465,26 +495,29 @@ describe("ppp v0.4 导入形态", () => {
     });
   });
 
-  it("旧形态 add?src= 仍可用", () => {
-    const r = parseDeepLink(
-      "ppp://add?src=https%3A%2F%2Fexample.com%2Fm.json",
-    );
-    expect(r).toEqual({
-      ok: true,
-      kind: "import",
-      urls: ["https://example.com/m.json"],
-    });
+  it("废止（v0.7.1）：ppp://import?url=… 不再是导入命令 ⇒ malformed", () => {
+    // 裁决二（2026-12-05，无历史数据故不做兼容）：`import` 与 `add` 一并废止
+    expect(
+      parseDeepLink("ppp://import?url=https%3A%2F%2Fexample.com%2Fm.json"),
+    ).toEqual({ ok: false, reason: "malformed" });
+    // 旧 src 形态同样废止
+    expect(
+      parseDeepLink("ppp://import?src=https%3A%2F%2Fexample.com%2Fm.json"),
+    ).toEqual({ ok: false, reason: "malformed" });
   });
 });
 
 /**
- * ppp v0.5 §3.8 规则 4（联调 J-6）：`ppp://add?src=…&sha256=<64HEX>` 的**内容哈希**门。
+ * ppp v0.5 §3.8 规则 4（联调 J-6）：`ppp://a?src=…&sha256=<64HEX>` 的**内容哈希**门。
  *  - 解析期：格式不符 ⇒ `sha256-invalid`，整条拒绝且**零网络**；
- *  - 抓取期：对**原始字节**算 SHA-256，先比对再进预览/安装，不匹配 ⇒ `hash-mismatch`（不落盘）；
+ *  - 抓取期：先过「响应可用性」三门（非 2xx / 非 JSON ct / 0B 或 >1MiB ⇒ `upstream-error`，
+ *    **不进哈希比对**），三门都过才对**原始字节**算 SHA-256；
+ *  - 不匹配 ⇒ `hash-mismatch`：**不再抛错**，返回带 `{declared, actual}` 的可预览结果
+ *    （`ok:false`，默认阻断，预览里可显式覆盖）；
  *  - 逐条独立：一条不符只废一条；
- *  - `i` / scheme-swap 形式 query 里的 `sha256` 属**源地址**，不当协议参数。
+ *  - `i` 形式 query 里的 `sha256` 属**源地址**，不当协议参数。
  */
-describe("§3.8 add 形式 sha256 内容哈希（J-6）", () => {
+describe("§3.8 a 形式 sha256 内容哈希（J-6）", () => {
   const SRC_A = "https%3A%2F%2Fexample.com%2Fa.json";
   const URL_A = "https://example.com/a.json";
   const URL_B = "https://example.com/b.json";
@@ -510,13 +543,18 @@ describe("§3.8 add 形式 sha256 内容哈希（J-6）", () => {
       .join("");
   }
 
-  /** 按 URL 返回固定正文的 fetch 桩：**零真实网络** */
+  /** 按 URL 返回固定正文的 fetch 桩：**零真实网络**；正文一律带 JSON content-type
+   *  （`new Response(字符串)` 默认 `text/plain`，会被 §3.8 的「响应可用性」三门按
+   *   非 JSON 判成 `upstream-error`，不是本组用例要钉的哈希行为） */
   function stubFetch(byUrl: Record<string, string>) {
     const spy = vi.fn(async (input: unknown) => {
       const body = byUrl[String(input)];
       return body === undefined
         ? new Response("missing", { status: 404 })
-        : new Response(body, { status: 200 });
+        : new Response(body, {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
     });
     vi.stubGlobal("fetch", spy);
     return spy;
@@ -532,7 +570,7 @@ describe("§3.8 add 形式 sha256 内容哈希（J-6）", () => {
 
   it("解析：合法 64 位 hex 通过并归一为小写；不带 sha256 则不声明", () => {
     expect(
-      parseDeepLink(`ppp://add?src=${SRC_A}&sha256=${LOWER64.toUpperCase()}`),
+      parseDeepLink(`ppp://a?src=${SRC_A}&sha256=${LOWER64.toUpperCase()}`),
     ).toEqual({
       ok: true,
       kind: "import",
@@ -540,15 +578,15 @@ describe("§3.8 add 形式 sha256 内容哈希（J-6）", () => {
       sha256: LOWER64,
     });
     // 不带 sha256 ⇒ 没有该字段（不校验）
-    expect(parseDeepLink(`ppp://add?src=${SRC_A}`)).toEqual({
+    expect(parseDeepLink(`ppp://a?src=${SRC_A}`)).toEqual({
       ok: true,
       kind: "import",
       urls: [URL_A],
     });
-    // `import` 是 add 的同义保留字，同一口径
+    // `import` 已废止（v0.7.1）：同一条带 sha256 的链接走 `import` ⇒ 整条拒
     expect(
       parseDeepLink(`ppp://import?src=${SRC_A}&sha256=${LOWER64}`),
-    ).toEqual({ ok: true, kind: "import", urls: [URL_A], sha256: LOWER64 });
+    ).toEqual({ ok: false, reason: "malformed" });
   });
 
   it("解析：非法格式（长度 / 非 hex / 空值 / 矛盾值）⇒ 整条 sha256-invalid", () => {
@@ -565,26 +603,26 @@ describe("§3.8 add 形式 sha256 内容哈希（J-6）", () => {
       `${LOWER64.slice(0, 63)}`, // 恰好 63
     ];
     for (const v of bad) {
-      expect(parseDeepLink(`ppp://add?src=${SRC_A}&sha256=${v}`)).toEqual({
+      expect(parseDeepLink(`ppp://a?src=${SRC_A}&sha256=${v}`)).toEqual({
         ok: false,
         reason: "sha256-invalid",
       });
     }
     // 只给参数名不给值
-    expect(parseDeepLink(`ppp://add?src=${SRC_A}&sha256`)).toEqual({
+    expect(parseDeepLink(`ppp://a?src=${SRC_A}&sha256`)).toEqual({
       ok: false,
       reason: "sha256-invalid",
     });
     // 同名参数给两个互相矛盾的哈希 ⇒ 不可判定，拒绝
     expect(
       parseDeepLink(
-        `ppp://add?src=${SRC_A}&sha256=${"0".repeat(64)}&sha256=${"1".repeat(64)}`,
+        `ppp://a?src=${SRC_A}&sha256=${"0".repeat(64)}&sha256=${"1".repeat(64)}`,
       ),
     ).toEqual({ ok: false, reason: "sha256-invalid" });
     // 重复但相同 ⇒ 合法
     expect(
       parseDeepLink(
-        `ppp://add?src=${SRC_A}&sha256=${LOWER64}&sha256=${LOWER64.toUpperCase()}`,
+        `ppp://a?src=${SRC_A}&sha256=${LOWER64}&sha256=${LOWER64.toUpperCase()}`,
       ),
     ).toEqual({ ok: true, kind: "import", urls: [URL_A], sha256: LOWER64 });
   });
@@ -597,7 +635,7 @@ describe("§3.8 add 形式 sha256 内容哈希（J-6）", () => {
     const notify = vi.fn();
     const log = vi.fn();
     const res = await handleDeepLink(
-      `ppp://add?src=${SRC_A}&sha256=${"0".repeat(63)}`,
+      `ppp://a?src=${SRC_A}&sha256=${"0".repeat(63)}`,
       { notify, log },
     );
     expect(res).toEqual({ ok: false, reason: "sha256-invalid" });
@@ -612,7 +650,7 @@ describe("§3.8 add 形式 sha256 内容哈希（J-6）", () => {
     const body = doc("hash-ok");
     const fetchSpy = stubFetch({ [URL_A]: body });
     const log = vi.fn();
-    const plan = await fetchAndPlan([URL_A], "ppp://add?src=…", {
+    const plan = await fetchAndPlan([URL_A], "ppp://a?src=…", {
       sha256: await digest(body),
       log,
     });
@@ -628,27 +666,32 @@ describe("§3.8 add 形式 sha256 内容哈希（J-6）", () => {
     expect(text).toContain("一致");
   });
 
-  it("不匹配 ⇒ hash-mismatch：不解析、不落盘、不进预览安装队列", async () => {
+  it("不匹配 ⇒ hash-mismatch：不抛错、返回 {declared, actual} 可预览、默认不安装", async () => {
     const body = doc("hash-bad");
     const fetchSpy = stubFetch({ [URL_A]: body });
     const log = vi.fn();
-    const plan = await fetchAndPlan([URL_A], `ppp://add?src=${SRC_A}`, {
+    const plan = await fetchAndPlan([URL_A], `ppp://a?src=${SRC_A}`, {
       sha256: ZERO64,
       log,
     });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const row = plan.rows[0];
     expect(row).toMatchObject({ url: URL_A, ok: false, reason: "hash-mismatch" });
-    // 不进预览/安装：没有预览行、没有 payload
-    expect(row.entry).toBeUndefined();
-    expect(row.payload).toBeUndefined();
+    // 新契约：不匹配**不再抛错**，返回带两组哈希的可预览结果（`ok=false` 默认阻断）
+    expect(row.hashMismatch).toEqual({
+      declared: ZERO64,
+      actual: await digest(body),
+    });
+    expect(row.entry?.peerId).toBe("hash-bad");
+    expect(row.payload?.kind).toBe("L0");
+    expect(isPreviewable(row)).toBe(true);
     const text = lines(log).join("\n");
     expect(text).toContain("哈希校验：声明 000000000000…");
-    expect(text).toContain("→ 不匹配，已拒绝");
+    expect(text).toContain("→ 不匹配，默认阻断（hash-mismatch）");
     expect(text).toContain("hash-mismatch");
     expect(text).not.toContain("哈希校验通过");
 
-    // 不落盘：installPlan 对该行只计 failed，零存储写入、零「已导入」
+    // 默认阻断：installPlan 对该行只计 failed，零存储写入、零「已导入」
     const writes: string[] = [];
     vi.stubGlobal("localStorage", {
       getItem: () => null,
@@ -657,31 +700,39 @@ describe("§3.8 add 形式 sha256 内容哈希（J-6）", () => {
       },
       removeItem: () => undefined,
     });
-    const summary = await installPlan(plan);
+    const summary = await installPlan(plan, { log });
     expect(summary).toMatchObject({ ok: 0, failed: 1 });
     expect(summary.reasons.join("")).toContain("哈希校验不匹配");
     expect(writes).toEqual([]);
   });
 
-  it("错误哈希走完整链路：不弹预览、日志有哈希校验行且无「已导入」", async () => {
+  it("错误哈希走完整链路：进预览待显式覆盖、日志有哈希校验行且无「已导入」", async () => {
     stubFetch({ [URL_A]: doc("hash-link") });
     const notify = vi.fn();
     const log = vi.fn();
-    const openPreview = vi.fn();
+    const openPreview = vi.fn<(plan: ImportPlan) => void>();
     const res = await handleDeepLink(
-      `ppp://add?src=${SRC_A}&sha256=${ZERO64}`,
+      `ppp://a?src=${SRC_A}&sha256=${ZERO64}`,
       { notify, log, openPreview },
     );
     expect(res.ok).toBe(true);
-    expect(openPreview).not.toHaveBeenCalled();
+    // 新契约：哈希不符的行**可预览**（默认阻断、默认不勾选，点了「仍要导入」才覆盖）
+    expect(openPreview).toHaveBeenCalledTimes(1);
+    const shown = openPreview.mock.calls[0][0];
+    expect(shown.rows).toHaveLength(1);
+    expect(shown.rows[0]).toMatchObject({
+      ok: false,
+      reason: "hash-mismatch",
+    });
+    expect(shown.rows[0].hashMismatch?.declared).toBe(ZERO64);
     const text = lines(log).join("\n");
     expect(text).toContain("→ import（1 个 src）");
-    expect(text).toContain("抓取完成：可预览 0 · 失败 1");
+    expect(text).toContain("抓取完成：可预览 0 · 失败 0 · 哈希不一致待覆盖 1");
     expect(text).toContain("哈希校验：声明 000000000000…");
     expect(text).toContain("hash-mismatch");
-    expect(text).toContain("全部失败，不弹预览");
     expect(text).not.toContain("已导入");
     expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0]).toContain("内容哈希不一致");
   });
 
   it("多 src 逐条独立：一条不符只废那一条，其余照常可预览", async () => {
@@ -690,7 +741,7 @@ describe("§3.8 add 形式 sha256 内容哈希（J-6）", () => {
     stubFetch({ [URL_A]: bodyA, [URL_B]: bodyB });
     const log = vi.fn();
     // 规范只允许一个 sha256 ⇒ 同一声明值逐条套用：只有与它一致的那条通过
-    const plan = await fetchAndPlan([URL_A, URL_B], "ppp://add?src=…", {
+    const plan = await fetchAndPlan([URL_A, URL_B], "ppp://a?src=…", {
       sha256: await digest(bodyB),
       log,
     });
@@ -705,7 +756,7 @@ describe("§3.8 add 形式 sha256 内容哈希（J-6）", () => {
     expect(lines(log).join("\n")).toContain("哈希校验：声明");
   });
 
-  it("i / scheme-swap 形式：query 里的 sha256 属源地址，不当协议参数", () => {
+  it("i 形式：query 里的 sha256 属源地址，不当协议参数", () => {
     // 非法哈希值也不拒绝——它是源地址 query 的一部分，协议层原样透传
     expect(
       parseDeepLink(`ppp://i/example.com/a.json?sha256=not-a-hash`),
@@ -722,10 +773,271 @@ describe("§3.8 add 形式 sha256 内容哈希（J-6）", () => {
       kind: "import",
       urls: [`https://example.com/a.json?sha256=${ZERO64}`],
     });
-    expect(parseDeepLink(`ppp://example.com/a.json?sha256=zz`)).toEqual({
-      ok: true,
-      kind: "import",
-      urls: ["https://example.com/a.json?sha256=zz"],
+    // scheme-swap 已废：带点号 host 不再是导入形态（见上一组「带点号的 host 是 peerId」）
+  });
+});
+
+/**
+ * v0.7.1 关键契约（本单新增 8 条）：单字母保留 host / 带点号 peerId 的条目分享 /
+ * 抓取「响应可用性」三门（`upstream-error` **不进哈希比对**，`crypto.subtle.digest` 零调用）/
+ * 哈希不匹配默认阻断 + `override` 显式覆盖。
+ */
+describe("v0.7.1 关键契约（新增 8 条）", () => {
+  const URL_A = "https://example.com/a.json";
+  const ZERO64 = "0".repeat(64);
+
+  /** 最小合法 L0 静态档（`isStaticDoc` 只要求 items[] + peer.id） */
+  const doc = (id: string) =>
+    JSON.stringify({
+      ppp: "0.2",
+      peer: { id, name: `覆盖夹具 ${id}`, riskLevel: "safe" },
+      items: [],
     });
+
+  /** 正文 → 小写 hex SHA-256（Web Crypto + 原始 UTF-8 字节，与被测实现同口径） */
+  async function digest(text: string): Promise<string> {
+    const buf = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(text),
+    );
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  /** 把 `crypto.subtle.digest` 换成**可计数的透传桩**（真哈希照算，只数调用次数） */
+  function spyDigest() {
+    const real = globalThis.crypto;
+    const bound = real.subtle.digest.bind(real.subtle);
+    const fn = vi.fn((...args: unknown[]) =>
+      (bound as (...a: unknown[]) => Promise<ArrayBuffer>)(...args),
+    );
+    vi.stubGlobal("crypto", {
+      subtle: { digest: fn },
+      getRandomValues: real.getRandomValues.bind(real),
+    } as unknown as Crypto);
+    return fn;
+  }
+
+  /** 日志桩 → 全文（断言用） */
+  const logText = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.map((c) => String(c[0])).join("\n");
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("① ppp://bilibili.vod/BV1Mr1ezGEva ⇒ play（peerId 带点、itemId 大小写保真）", () => {
+    expect(parseDeepLink("ppp://bilibili.vod/BV1Mr1ezGEva", always)).toEqual({
+      ok: true,
+      kind: "play",
+      urn: "ppp://bilibili.vod/BV1Mr1ezGEva",
+      peerId: "bilibili.vod",
+      itemId: "BV1Mr1ezGEva",
+    });
+  });
+
+  it("② ppp://hghub.huangguo/42#1 ⇒ play 且 episodeId=1", () => {
+    expect(parseDeepLink("ppp://hghub.huangguo/42#1", always)).toEqual({
+      ok: true,
+      kind: "play",
+      urn: "ppp://hghub.huangguo/42#1",
+      peerId: "hghub.huangguo",
+      itemId: "42",
+      episodeId: "1",
+    });
+  });
+
+  it("③ 单字母非保留 host（ppp://x/abc）⇒ malformed（保留路由空间，不进条目寻址）", () => {
+    expect(parseDeepLink("ppp://x/abc")).toEqual({
+      ok: false,
+      reason: "malformed",
+    });
+    // 注入 hasPeer 也不放行 —— 单字母 host 一律不解析成 play
+    expect(parseDeepLink("ppp://x/abc", always)).toEqual({
+      ok: false,
+      reason: "malformed",
+    });
+  });
+
+  it("④ 非 2xx ⇒ upstream-error，且 crypto.subtle.digest 调用次数 = 0", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response("<html>bad gateway</html>", {
+            status: 502,
+            headers: { "content-type": "text/html" },
+          }),
+      ),
+    );
+    const digestSpy = spyDigest();
+    const log = vi.fn();
+    const plan = await fetchAndPlan([URL_A], "ppp://a?src=…", {
+      sha256: ZERO64,
+      log,
+    });
+    expect(plan.rows).toHaveLength(1);
+    expect(plan.rows[0]).toMatchObject({
+      url: URL_A,
+      ok: false,
+      reason: "upstream-error",
+    });
+    // 抓取失败不进哈希比对：一次 digest 都没算
+    expect(digestSpy).toHaveBeenCalledTimes(0);
+    expect(logText(log)).toContain("upstream-error");
+    expect(logText(log)).toContain("不参与哈希校验");
+    expect(logText(log)).not.toContain("哈希校验：声明");
+  });
+
+  it("⑤ content-type: text/html ⇒ upstream-error，且零 digest", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(doc("html-doc"), {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          }),
+      ),
+    );
+    const digestSpy = spyDigest();
+    const log = vi.fn();
+    const plan = await fetchAndPlan([URL_A], "ppp://a?src=…", {
+      sha256: ZERO64,
+      log,
+    });
+    expect(plan.rows[0]).toMatchObject({
+      ok: false,
+      reason: "upstream-error",
+    });
+    expect(digestSpy).toHaveBeenCalledTimes(0);
+    expect(logText(log)).toContain("text/html");
+    expect(logText(log)).toContain("不参与哈希校验");
+  });
+
+  it("⑥ 空 content-type 或 0 字节 ⇒ upstream-error，且零 digest", async () => {
+    const digestSpy = spyDigest();
+    // ① 空 content-type：正文走字节数组 ⇒ Response 不会自动补 text/plain
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(new TextEncoder().encode('{"ppp":"0.2"}'), {
+            status: 200,
+          }),
+      ),
+    );
+    const logA = vi.fn();
+    const planA = await fetchAndPlan([URL_A], "ppp://a?src=…", {
+      sha256: ZERO64,
+      log: logA,
+    });
+    expect(planA.rows[0]).toMatchObject({
+      ok: false,
+      reason: "upstream-error",
+    });
+    expect(logText(logA)).toContain("HTTP 200 / (空)");
+
+    // ② 0 字节：content-type 正常，体是空的
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(new Uint8Array(0), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    );
+    const logB = vi.fn();
+    const planB = await fetchAndPlan([URL_A], "ppp://a?src=…", {
+      sha256: ZERO64,
+      log: logB,
+    });
+    expect(planB.rows[0]).toMatchObject({
+      ok: false,
+      reason: "upstream-error",
+    });
+    expect(logText(logB)).toContain("/ 0B");
+    // 两扇门都在算哈希之前：全程零 digest
+    expect(digestSpy).toHaveBeenCalledTimes(0);
+  });
+
+  it("⑦ 响应体 > 1 MiB ⇒ upstream-error（构造大字符串，不真下载），且零 digest", async () => {
+    const big = "x".repeat(MAX_HASH_BODY_BYTES + 1); // 1048577 B
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(big, {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    );
+    const digestSpy = spyDigest();
+    const log = vi.fn();
+    const plan = await fetchAndPlan([URL_A], "ppp://a?src=…", {
+      sha256: ZERO64,
+      log,
+    });
+    expect(plan.rows[0]).toMatchObject({
+      ok: false,
+      reason: "upstream-error",
+    });
+    expect(logText(log)).toContain("1048577B");
+    expect(digestSpy).toHaveBeenCalledTimes(0);
+    expect(logText(log)).not.toContain("哈希校验：声明");
+  });
+
+  it("⑧ 哈希不匹配 ⇒ 默认不安装；override:true ⇒ 安装且日志含 override", async () => {
+    const body = doc("override-peer");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(body, {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    );
+    const log = vi.fn();
+    const plan = await fetchAndPlan([URL_A], "ppp://a?src=…", {
+      sha256: ZERO64,
+      log,
+    });
+    const row = plan.rows[0];
+    expect(row).toMatchObject({ ok: false, reason: "hash-mismatch" });
+    expect(row.hashMismatch).toEqual({
+      declared: ZERO64,
+      actual: await digest(body),
+    });
+
+    // ① 默认阻断：installPlan 没有成功项、零落盘
+    const writes: string[] = [];
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: (key: string) => {
+        writes.push(key);
+      },
+      removeItem: () => undefined,
+    });
+    const blockedLog = vi.fn();
+    const blocked = await installPlan(plan, { log: blockedLog });
+    expect(blocked).toMatchObject({ ok: 0, failed: 1 });
+    expect(writes).toEqual([]);
+
+    // ② 显式覆盖：装得上、日志带 override、覆盖字段随源元数据落盘
+    row.override = true;
+    const overrideLog = vi.fn();
+    const done = await installPlan(plan, { log: overrideLog });
+    expect(done).toMatchObject({ ok: 1, failed: 0 });
+    const text = logText(overrideLog);
+    expect(text).toContain("哈希不一致但用户显式覆盖");
+    expect(text).toContain("override");
+    expect(writes).toContain("flow.sources");
   });
 });
