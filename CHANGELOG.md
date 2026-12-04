@@ -45,4 +45,4 @@
 - 上游请求头走白名单（Range / Accept），UA 与 Referer 由原生层专用通道注入，第三方脚本不可篡改。
 - 成人（`gray`）源默认关闭、启用需显式二次确认；`forbidden` 源永不调度，用户手动启用也拒绝。
 
-[0.2.0]: https://github.com/cloud-cottage/liubo/compare/ff54875...9a9d1fe
+[0.2.0]: https://github.com/cloud-cottage/lunabox/compare/ff54875...9a9d1fe

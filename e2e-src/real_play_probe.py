@@ -10,7 +10,7 @@ import time
 import urllib.parse
 import urllib.request
 
-REPO = "/Users/kevin/bistro/liubo"
+REPO = "/Users/kevin/bistro/lunabox"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 CDP_PORT = 9390
 PROFILE = "/tmp/rl-chrome-profile"

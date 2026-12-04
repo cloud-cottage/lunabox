@@ -408,7 +408,16 @@ export default function Home() {
             "未连接宿主本地代理（浏览器预览），此处为占位画面；桌面壳内将经 127.0.0.1 本地代理播放。"
           }
           subtitles={subtitles}
-          onMediaError={setPlayError}
+          onMediaError={(msg) =>
+            // 把「实际拿去播的地址」一并显示（token 打码）：能直接看出走没走本地代理
+            setPlayError(
+              `${msg} · 流=${
+                stream
+                  ? stream.replace(/t=[^&]+/, "t=***").slice(0, 120)
+                  : "(空)"
+              }`,
+            )
+          }
           onLockChange={(next) => {
             lockedRef.current = next;
           }}
