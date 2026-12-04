@@ -1,4 +1,6 @@
 import { useRef, useState } from "react";
+import { parseDeepLink } from "../deeplink";
+import { hasDeepLinkHandler, runDeepLink } from "../deeplink-bus";
 import {
   registerHppPeer,
   setPeerEnabled,
@@ -460,36 +462,77 @@ function ImportPanel({
   const isJson = (text: string) =>
     text.startsWith("{") || text.startsWith("[");
 
-  /** 通道 ①：清单 URL / 粘贴 JSON → 校验 → 预览弹层（默认全选） */
+  /** 通道 ①：清单 URL / ppp:// 导入地址 / 粘贴 JSON → 校验 → 预览弹层（默认全选） */
   const importManifest = async () => {
     const raw = manifestUrl.trim();
     setErr(null);
     if (!raw) {
-      fail("manifest", "invalid-url", "请先粘贴清单 URL 或导出的 JSON 文本");
+      fail("manifest", "invalid-url", "请先粘贴清单 URL、ppp:// 导入地址，或导出的 JSON 文本");
       return;
     }
-    let text: string;
+
+    // ppp:// 导入地址（ppp://i/<host>/<path>、ppp://<host>/<path>、旧 ppp://add?src=…）
+    // 手工填写与网页一键导入走**同一套**解析，不允许两条路径行为不一致。
+    let target: string;
+    let origin = raw;
+    let pastedJson = false;
     if (isJson(raw)) {
-      text = raw;
+      target = "";
+      pastedJson = true;
+    } else if (/^ppp:\/\//i.test(raw)) {
+      // 手工填 ppp:// 与网页一键导入走**同一条**管线（App.handleDeepLink）：
+      // 解析 → 抓取 → 单源干净则直接装、否则弹预览确认。这里只做前置校验与错误回显。
+      const d = parseDeepLink(raw);
+      if (!d.ok) {
+        fail(
+          "manifest",
+          "invalid-url",
+          d.reason === "insecure"
+            ? `ppp 地址指向不安全的目标（仅允许 https 公网地址）：${raw}`
+            : `ppp 地址格式不正确：${raw}`,
+        );
+        return;
+      }
+      if (d.kind !== "import") {
+        fail(
+          "manifest",
+          "invalid-url",
+          "这是条目分享链接（ppp://<源>/<条目>），不是源导入链接",
+        );
+        return;
+      }
+      if (!hasDeepLinkHandler()) {
+        fail("manifest", "invalid-url", "深链管线尚未就绪，请稍后重试");
+        return;
+      }
+      await runDeepLink(raw);
+      setManifestUrl("");
+      // 深链管线自己会落盘（installPlan），这里把列表刷成最新，避免"装上了但页面看不见"
+      onImported(ensureSeeded());
+      return;
     } else {
       const check = validateHttpsUrl(raw);
       if (!check.ok) {
         fail("manifest", check.code, check.detail);
         return;
       }
+      target = check.url.toString();
+    }
+
+    let text: string;
+    if (pastedJson) {
+      text = raw;
+      origin = "粘贴的 JSON";
+    } else {
       try {
-        const res = await fetch(check.url.toString());
+        const res = await fetch(target);
         if (!res.ok) {
-          fail("manifest", "fetch-failed", `HTTP ${res.status}：${check.url}`);
+          fail("manifest", "fetch-failed", `HTTP ${res.status}：${target}`);
           return;
         }
         text = await res.text();
       } catch (e) {
-        fail(
-          "manifest",
-          "fetch-failed",
-          `${check.url}：${e instanceof Error ? e.message : String(e)}`,
-        );
+        fail("manifest", "fetch-failed", `${target}：${e instanceof Error ? e.message : String(e)}`);
         return;
       }
     }
@@ -498,7 +541,7 @@ function ImportPanel({
       fail("manifest", parsed.code, parsed.detail);
       return;
     }
-    openPreview(isJson(raw) ? "粘贴的 JSON" : raw, parsed.entries);
+    openPreview(origin, parsed.entries);
   };
 
   const confirmImport = () => {
@@ -649,7 +692,7 @@ function ImportPanel({
         <div className="src-channel" data-testid="ch-manifest">
           <h3 className="src-ch-title">① 源清单</h3>
           <p className="src-ch-hint">
-            粘贴清单 https URL，或直接粘贴导出的 JSON 文本
+            粘贴清单 https URL、ppp:// 导入地址，或直接粘贴导出的 JSON 文本
           </p>
           <form
             className="src-field"
@@ -662,7 +705,7 @@ function ImportPanel({
               className="src-input"
               data-testid="manifest-input"
               value={manifestUrl}
-              placeholder="https://example.com/manifest.json"
+              placeholder="https://example.com/manifest.json 或 ppp://i/…"
               aria-label="清单 URL 或 JSON"
               spellCheck={false}
               onChange={(e) => setManifestUrl(e.target.value)}

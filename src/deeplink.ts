@@ -604,7 +604,7 @@ export type DeepLinkDeps = {
   /** 播放形态落地：切到既有路由 `/?urn=…` */
   navigate?: (to: string) => void;
   /** 导入形态落地：弹预览（缺省 = 无 UI 宿主 → **不抓取**，绝不静默安装） */
-  openPreview?: (plan: ImportPlan) => void;
+  openPreview?: (plan: ImportPlan) => void | Promise<void>;
 };
 
 export type HandleResult =
@@ -681,6 +681,8 @@ export async function handleDeepLink(
     log(`${input} → 全部失败，不弹预览`);
     return { ok: true, kind: "import", urls: parsed.urls, plan };
   }
-  deps.openPreview(plan);
+  // 等预览宿主完成（单源一键装时宿主会 await installPlan），
+  // 否则调用方在安装落盘前就去刷新列表，会看到「装上了但列表没变」。
+  await deps.openPreview(plan);
   return { ok: true, kind: "import", urls: parsed.urls, plan };
 }

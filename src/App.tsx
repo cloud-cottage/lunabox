@@ -11,6 +11,7 @@ import SettingsPage from "./pages/Settings";
 import { applyStoredTheme, loadSettings } from "./state/settings";
 import { loadSources } from "./state/sources";
 import { useToast } from "./components/Toast";
+import { setDeepLinkHandler } from "./deeplink-bus";
 import {
   handleDeepLink,
   installPlan,
@@ -97,12 +98,11 @@ function DeepLinkBridge() {
       // 一键式（Kevin 要求）：单个源且抓取干净（无失败）→ 直接装，不再让用户点第二下。
       // 多条 src 或存在失败行时仍走预览确认（批量误导入的代价太高）。
       if (okRows.length === 1 && failRows.length === 0) {
-        void (async () => {
+        return (async () => {
           const summary = await installPlan({ origin: plan.origin, rows: okRows });
           notify(summaryText(summary));
           if (summary.ok > 0) navigate("/sources");
         })();
-        return;
       }
       const okIdx = plan.rows
         .map((row, i) => (row.ok ? i : -1))
@@ -137,6 +137,11 @@ function DeepLinkBridge() {
       }
     };
 
+    // Sources 页手工输入 ppp:// 时复用同一条管线（解析 → 抓取 → 一键装 / 预览确认）
+    setDeepLinkHandler(async (raw) => {
+      await run([raw]);
+    });
+
     getCurrent()
       .then((urls) => {
         if (!alive || consumedCurrent || !urls || urls.length === 0) return;
@@ -161,6 +166,7 @@ function DeepLinkBridge() {
 
     return () => {
       alive = false;
+      setDeepLinkHandler(null);
       try {
         unlisten?.();
       } catch {
