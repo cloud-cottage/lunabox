@@ -15,6 +15,11 @@
  *   1. `hg.storage.set → hg.storage.get` 写读回环；
  *   2. `hg.http.fetch` 打一个**不存在的本地地址** `127.0.0.1:59999` 并优雅降级；
  *   3. 两条证据 `console.log` 出去，同时写进条目 `description` 回传给宿主。
+ *
+ * M2d 追加：每条占位条目带 **AES-128-CBC 加密封面**（`e2e-src/cover-aes-cbc.enc`，
+ * key/iv = Base64(UTF-8)）；另有一个熔断压测条目 `l1-item-fail`（不进任何分类，
+ * 只有搜索能搜到），`resolvePlayback` 对它必抛 `UPSTREAM_ERROR` —— 连续 5 次播放失败
+ * 即把 `demo-l1:media` 的熔断打开，供设置页「网络 · 诊断」观测。
  */
 
 /** HPP 1.0 插件元数据（loader 会校验 id / name / default / protocol） */
@@ -50,6 +55,20 @@ const STORE_KEY = "demo-l1:loopback";
 /** 播放占位地址（本机 dev server，仅占位，允许加载失败） */
 const STREAM_URL = "http://127.0.0.1:5324/demo-l1.m3u8";
 
+/**
+ * M2d 自造封面（`e2e-src/cover-aes-cbc.enc`）：
+ * 一张 **64×64 纯色 PNG** 经 AES-128-CBC + PKCS7 加密后的密文（144 字节），不含任何真实图片。
+ * `key` / `iv` 是 **Base64(UTF-8)**（解码后各 16 字节明文），与 `hpp-bridge` 的
+ * `decryptAesCbc` 同一口径（不是 hex）。同源相对路径：宿主用插件 URL 的 origin 解析。
+ */
+const COVER_URL = "/e2e-src/cover-aes-cbc.enc";
+const COVER_TRANSFORM = {
+  type: "aes-cbc",
+  key: "bGl1Ym8tbTJkLWtleS0wMQ==",
+  iv: "bGl1Ym8tbTJkLWl2LTAwMQ==",
+  padding: "pkcs7",
+};
+
 const CATEGORIES = [
   { id: "l1-cat-series", label: "示例 L1 剧集", subs: ["全部", "示例 L1 子类甲"] },
   { id: "l1-cat-short", label: "示例 L1 短片", subs: ["全部"] },
@@ -61,6 +80,8 @@ const ITEMS = Array.from({ length: 6 }, (_, i) => {
   return {
     id: `l1-item-${n}`,
     title: `示例 L1 条目 ${n}`,
+    // M2d：每条都带自造的 AES-CBC 加密封面（解密后是 64×64 纯色 PNG）
+    cover: { url: COVER_URL, transform: COVER_TRANSFORM },
     type: n <= 3 ? "series" : "short",
     tags: ["示例", "占位"],
     score: 7 + (n % 3),
@@ -73,6 +94,28 @@ const ITEMS = Array.from({ length: 6 }, (_, i) => {
     addedAt: 1700000000000 + n * 86400000,
     hot: 60 + n * 11,
   };
+});
+
+/**
+ * M2d 熔断压测条目：`resolvePlayback` 对它**必抛 `UPSTREAM_ERROR`**，
+ * 连续 5 次播放失败即可把 `demo-l1:media` 的熔断打开（设置页诊断可见）。
+ * `categoryId` 故意不在 `CATEGORIES` 里 —— 首页 / 分类都不出现它，只有搜索能搜到
+ * （搜「熔断」），标题里也不含「示例」，不影响既有搜索计数口径。
+ */
+ITEMS.push({
+  id: "l1-item-fail",
+  title: "熔断压测条目",
+  type: "short",
+  tags: ["熔断", "压测"],
+  score: 1,
+  stats: { plays: 0, likes: 0 },
+  author: { id: "l1-author", name: "示例 L1 作者" },
+  episodeCount: 1,
+  status: "ongoing",
+  categoryId: "l1-cat-internal",
+  sub: "全部",
+  addedAt: 1700000000000,
+  hot: 1,
 });
 
 const SORTERS = {
@@ -299,8 +342,16 @@ export default function (hg) {
           })),
         };
       },
-      async resolvePlayback() {
+      async resolvePlayback(params) {
         await evidence();
+        // M2d 熔断压测：`l1-item-fail` 必抛 UPSTREAM_ERROR（连续 5 次 → media 熔断打开）
+        const mediaId = String((params && params.mediaId) || "");
+        if (mediaId.includes("fail")) {
+          throw new hg.PluginError(
+            "UPSTREAM_ERROR",
+            `示例上游拒绝解析播放地址：${mediaId}`,
+          );
+        }
         return {
           streams: [
             {

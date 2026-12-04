@@ -12,6 +12,7 @@ import type {
 } from "../data";
 import { hasFavorite, toggleFavorite } from "../state/library";
 import { IconBookmark, IconClose } from "../icons";
+import { useCoverUrl } from "./useCoverUrl";
 
 /** 风险标记文案：gray 必须显式标「需开启成人开关」（docs §2.2 / 本单 A） */
 const RISK_TEXT: Record<RiskLevel, string> = {
@@ -94,10 +95,9 @@ export default function DetailDrawer({
     dragRef.current.active = false;
   }, []);
 
-  const coverUrl =
-    typeof detail.cover === "string"
-      ? detail.cover
-      : detail.cover?.url ?? "";
+  // M2d：封面先经门面 resolveCover（runtime 档解密 AES-CBC → blob:/data:）；
+  // 解析 / 解密失败一律退回占位块，不白块、不报错
+  const cover = useCoverUrl(detail.peerId, detail.cover);
 
   return (
     <aside
@@ -142,8 +142,8 @@ export default function DetailDrawer({
 
       <div className="drawer-body">
         <div className="drawer-cover" data-testid="drawer-cover">
-          {coverUrl ? (
-            <img src={coverUrl} alt="" />
+          {cover.src ? (
+            <img src={cover.src} alt="" onError={cover.onError} />
           ) : (
             <span>{detail.title}</span>
           )}

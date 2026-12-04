@@ -7,6 +7,7 @@ import {
   getDataSource,
   getPlayback,
   isAbortError,
+  listLivePeers,
   type BrowseItem,
 } from "../data";
 import { loadGridCols, type GridCols } from "../state/settings";
@@ -45,20 +46,16 @@ import {
  */
 
 /**
- * 可搜集合 = 内置 L0 源 ∪ 源注册表里已导入且可见的源（含 L1 脚本源）。
- * fixture 档与改动前逐字一致（只认 BROWSE_PEERS）；runtime 档才把注册表源并入，
- * 否则 runtime 下搜索范围里看不到 L1 脚本源。
- * 实时过滤：停用 / 删除的源、以及成人开关关着时的 gray 源，都不出现在范围选项里。
+ * 可搜集合的**同步兜底**（首帧、`listLivePeers()` 还没回来时用）：
+ *  - fixture 档 = `BROWSE_PEERS`（与 M2c 逐字一致）；
+ *  - runtime 档 = 注册表全集（M2c 旧行为），**仅作占位**。
+ * 真正的范围由 `listLivePeers()` 异步取一次存 state（M2d）—— 否则注册表里
+ * 没进 runtime 的源会被建成 0 卡的空分栏。
  */
-function searchablePeers() {
-  const ids =
-    getDataSource() === "runtime"
-      ? [
-          ...BROWSE_PEERS.map((p) => p.peerId),
-          ...listedSources().map((s) => s.peerId),
-        ]
-      : BROWSE_PEERS.map((p) => p.peerId);
-  return Array.from(new Set(ids)).filter((id) => isSourceVisible(id));
+function fallbackPeers(): string[] {
+  return getDataSource() === "runtime"
+    ? [...BROWSE_PEERS.map((p) => p.peerId), ...listedSources().map((s) => s.peerId)]
+    : BROWSE_PEERS.map((p) => p.peerId);
 }
 
 function peerName(id: string): string {
@@ -98,8 +95,15 @@ function proxiedUrl(raw: string, info: ProxyInfo): string {
 export default function Search() {
   const { query, navigate } = useRouter();
   const routeQ = query.get("q") ?? "";
-  /** 当前可用的可搜源（源管理的停用 / 删除即时生效） */
-  const VALID_PEERS = searchablePeers();
+  /** 当前可用的可搜源：活源集合（`listLivePeers()`，M2d）到位后以它为准 */
+  const [liveIds, setLiveIds] = useState<string[] | null>(null);
+  /** 活源集合的重拉世代（成人开关 / 源注册表变化时自增） */
+  const [peersEpoch, setPeersEpoch] = useState(0);
+  const VALID_PEERS = Array.from(
+    new Set((liveIds ?? fallbackPeers()).filter((id) => isSourceVisible(id))),
+  );
+  /** 活源集合已就绪：就绪前不发起搜索（避免按注册表全集建出空分栏） */
+  const peersReady = liveIds !== null;
   const [text, setText] = useState(routeQ);
   const [scope, setScope] = useState<SearchScope>(() => loadScope(VALID_PEERS));
   const [scopeOpen, setScopeOpen] = useState(false);
@@ -119,8 +123,6 @@ export default function Search() {
   const [cols] = useState<GridCols>(() => loadGridCols());
   /** 同词重搜（历史点击 / 再次提交）时强制重跑一遍 */
   const [rerun, setRerun] = useState(0);
-  /** 成人开关变化（ADULT_CHANGED_EVENT）时强制重算可搜源 */
-  const [, setTick] = useState(0);
 
   const term = routeQ.trim();
   const scopeKey = `${scope.mode}:${[...scope.peerIds].sort().join(",")}`;
@@ -128,10 +130,12 @@ export default function Search() {
   const runKey = `${term}|${scopeKey}|${rerun}`;
   /** 上一轮已建好 sections 的标识；不等 ⇒ 本轮还没起跑（首帧仍是上一轮或空） */
   const [sectionsKey, setSectionsKey] = useState<string>("");
-  /** 本轮已发起但 sections 尚未建好 ⇒ 整栏加载态，绝不先发空态文案（修 1 帧闪烁） */
-  const loading = term !== "" && sectionsKey !== runKey;
-  /** 当前档位的目标源（与 effect 内一致，纯推导） */
-  const targets = scope.mode === "all" ? VALID_PEERS : scope.peerIds;
+  /** 本轮已发起但 sections 尚未建好（或活源集合还没到位）⇒ 整栏加载态，绝不先发空态文案 */
+  const loading = term !== "" && (sectionsKey !== runKey || !peersReady);
+  /** 当前档位的目标源（与 effect 内一致，纯推导）；只保留活源集合里的源 */
+  const targets = (
+    scope.mode === "all" ? VALID_PEERS : scope.peerIds
+  ).filter((id) => VALID_PEERS.includes(id));
   /** 起跑前的陈旧 sections 一律按「加载中」渲染，不漏出上一轮的空态 */
   const shown: Section[] = loading
     ? targets.map((id) => ({
@@ -140,7 +144,8 @@ export default function Search() {
         items: [],
         attempt: 1,
       }))
-    : sections;
+    : // M2d：0 卡且已加载完的分栏不渲染（加载中的骨架、失败的重试栏都保留）
+      sections.filter((s) => s.status !== "ok" || s.items.length > 0);
   const pending = shown.some((s) => s.status === "loading");
   const total = shown.reduce((n, s) => n + s.items.length, 0);
 
@@ -179,12 +184,40 @@ export default function Search() {
     setText(routeQ);
   }, [routeQ]);
 
-  // 成人开关即时生效：设置页切换 → CustomEvent → 重算可搜源（无需刷新页面）
+  // 成人开关即时生效：设置页切换 → CustomEvent → 重拉活源集合（无需刷新页面）
   useEffect(() => {
-    const sync = () => setTick((n) => n + 1);
+    const sync = () => setPeersEpoch((n) => n + 1);
     window.addEventListener(ADULT_CHANGED_EVENT, sync);
     return () => window.removeEventListener(ADULT_CHANGED_EVENT, sync);
   }, []);
+
+  // M2d：可搜源集合取一次存 state（fixture 档 = 内置源，同步兑现）
+  useEffect(() => {
+    let alive = true;
+    listLivePeers()
+      .then((ids) => {
+        if (alive) setLiveIds(ids);
+      })
+      .catch(() => {
+        // 活源集合取不到（runtime 起不来）→ 回落同步兜底，绝不把搜索卡死
+        if (alive) setLiveIds(fallbackPeers());
+      });
+    return () => {
+      alive = false;
+    };
+  }, [peersEpoch]);
+
+  // M2d：活源集合到位后，把范围里已失效的源剔掉（陈旧 scope 不留下空分栏）
+  useEffect(() => {
+    if (!peersReady || scope.mode === "all") return;
+    const kept = scope.peerIds.filter((id) => VALID_PEERS.includes(id));
+    if (kept.length === scope.peerIds.length) return;
+    const next: SearchScope =
+      kept.length > 0 ? { mode: scope.mode, peerIds: kept } : { mode: "all", peerIds: [] };
+    setScope(next);
+    saveScope(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [peersReady, VALID_PEERS.join(",")]);
 
   /** 单源请求：只动自己那一栏（独立到达 / 独立失败 / 独立取消） */
   const runPeer = (peerId: string, q: string, attempt: number) => {
@@ -234,7 +267,11 @@ export default function Search() {
       pushedRef.current = term;
       setHistory(pushHistory(term));
     }
-    const targets = scope.mode === "all" ? VALID_PEERS : scope.peerIds;
+    // M2d：活源集合没到位就不起跑（否则会按同步兜底的注册表全集建出空分栏）
+    if (!peersReady) return;
+    const targets = (scope.mode === "all" ? VALID_PEERS : scope.peerIds).filter((id) =>
+      VALID_PEERS.includes(id),
+    );
     setSections(
       targets.map((id) => ({
         peerId: id,
@@ -251,7 +288,7 @@ export default function Search() {
       for (const ac of Object.values(acsRef.current)) ac.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeQ, scopeKey, rerun]);
+  }, [routeQ, scopeKey, rerun, peersReady, VALID_PEERS.join(",")]);
 
   /** 单源重试：只重跑该源，不影响其它分栏 */
   const retry = (peerId: string) => {

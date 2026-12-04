@@ -84,6 +84,18 @@ export function findBrowseItem(peerId: string, id: string): BrowseItem | undefin
     : browseFixture.findBrowseItem(peerId, id);
 }
 
+/**
+ * M2d：可搜源集合（`Search.tsx` 的搜索范围只认它）：
+ *  - runtime 档 = `activePeers()` 且支持 `search`（活源，注册表里没进 runtime 的源不进来）；
+ *  - fixture 档 = 内置 `BROWSE_PEERS`（与 M2c 的同步口径逐字一致）。
+ * 异步：首帧可先用同步兜底，返回后以本函数结果为准。
+ */
+export function listLivePeers(): Promise<string[]> {
+  return RUNTIME
+    ? runtimeProvider.listLivePeers()
+    : Promise.resolve(browseFixture.BROWSE_PEERS.map((p) => p.peerId));
+}
+
 /** 判定是否 AbortError（切源 / 换查询的过期响应丢弃用） */
 export function isAbortError(err: unknown): boolean {
   return browseFixture.isAbortError(err);
@@ -241,6 +253,38 @@ export function getDetail(urn: string): Promise<PppDetail> {
 export function getPlayback(_urn: string): Promise<PppPlayback> {
   if (RUNTIME) return runtimeProvider.getPlayback(_urn);
   return Promise.resolve(pppViewFixture.fixturePlayback);
+}
+
+/* ---------------- M2d：封面解密 + 熔断观测（两档同一入口） ---------------- */
+
+/**
+ * 封面解析：runtime 档真解密（带 AES-CBC transform 的封面 → `blob:` / `data:`），
+ * fixture 档原样返回（夹具不带 transform，行为与改动前一致）。
+ * 失败一律 reject —— UI 侧降级成占位块，不白块、不报错。
+ */
+export function resolveCover(
+  peerId: string,
+  image: PppImage | string | undefined,
+): Promise<string | undefined> {
+  if (!RUNTIME) {
+    return Promise.resolve(typeof image === "string" ? image : image?.url);
+  }
+  return runtimeProvider.resolveCover(peerId, image);
+}
+
+/** 熔断诊断行（设置页「网络 · 诊断」） */
+export type BreakerRow = runtimeProvider.BreakerRow;
+/** 诊断区逐行展示的能力面 */
+export const DIAG_CAPABILITIES = runtimeProvider.DIAG_CAPABILITIES;
+
+/** 每个 peer × 能力的熔断快照（fixture 档没有 runtime → 空表） */
+export function listBreakerRows(): Promise<BreakerRow[]> {
+  return RUNTIME ? runtimeProvider.listBreakerRows() : Promise.resolve([]);
+}
+
+/** 「清空熔断 / 缓存」：runtime 档调 `clearCache()` 并重建单例（熔断回闭）；fixture 档 no-op */
+export function clearRuntimeCaches(): Promise<void> {
+  return RUNTIME ? runtimeProvider.clearRuntimeCaches() : Promise.resolve();
 }
 
 /** 首页舞台（分区 + 每分区首条；两档同构） */

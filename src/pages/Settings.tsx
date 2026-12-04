@@ -14,6 +14,11 @@ import {
   type GridCols,
 } from "../state/settings";
 import { notifyAdultChanged } from "../state/sources";
+import {
+  clearRuntimeCaches,
+  listBreakerRows,
+  type BreakerRow,
+} from "../data";
 
 /**
  * 设置页（docs §「设置」五组）：外观与播放 / 源与风险 / 网络 / 存储 / 关于。
@@ -147,6 +152,7 @@ export default function Settings() {
   const [cols, setCols] = useState<GridCols>(() => loadGridCols());
   const [usage, setUsage] = useState<UsageRow[]>(() => readUsage());
   const [diag, setDiag] = useState<string | null>(null);
+  const [breakRows, setBreakRows] = useState<BreakerRow[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [wipeSettings, setWipeSettings] = useState(false);
 
@@ -176,6 +182,27 @@ export default function Settings() {
       setDiag(
         `本地代理未就绪（浏览器预览无宿主）：${e instanceof Error ? e.message : String(e)}`,
       );
+    }
+  };
+
+  /** 熔断快照：按 peer × 能力列出（fixture 档恒为空） */
+  const refreshBreakers = async () => {
+    try {
+      setBreakRows(await listBreakerRows());
+    } catch {
+      setBreakRows([]);
+    }
+  };
+  useEffect(() => {
+    void refreshBreakers();
+  }, []);
+
+  /** 清空熔断与缓存后立刻重读（重建单例 → 所有计数归零） */
+  const clearAndRefresh = async () => {
+    try {
+      await clearRuntimeCaches();
+    } finally {
+      await refreshBreakers();
     }
   };
 
@@ -345,6 +372,61 @@ export default function Settings() {
             {diag}
           </p>
         ) : null}
+
+        <Row
+          label="熔断状态"
+          hint="按 peer × 能力；闭合=正常，打开=冷却中"
+          testid="set-breaker"
+        >
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid="set-breaker-refresh"
+            onClick={() => void refreshBreakers()}
+          >
+            刷新
+          </button>
+        </Row>
+        {breakRows.length > 0 ? (
+          <ul className="set-breakers" data-testid="set-breaker-list">
+            {breakRows.map((r) => (
+              <li
+                key={`${r.peerId}:${r.capability}`}
+                data-testid={`set-breaker-${r.peerId}-${r.capability}`}
+              >
+                <span className="set-breaker-id">
+                  {r.peerId} · {r.capability}
+                </span>
+                <span className={`set-breaker-state is-${r.state}`}>
+                  {r.state === "open"
+                    ? "打开（冷却中）"
+                    : r.state === "half-open"
+                      ? "半开（试探中）"
+                      : "闭合"}
+                  {` · 失败 ${r.failures}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="set-diag" data-testid="set-breaker-empty">
+            暂无熔断记录（还没有发生过连续失败）
+          </p>
+        )}
+        <Row
+          label="清空熔断与缓存"
+          hint="重建 runtime 单例；已导入的源会重新注册"
+          testid="set-breaker-clear"
+        >
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid="set-breaker-clear-btn"
+            onClick={() => void clearAndRefresh()}
+          >
+            清空
+          </button>
+        </Row>
       </section>
 
       {/* 4. 存储 */}

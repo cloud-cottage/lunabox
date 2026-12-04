@@ -38,6 +38,7 @@ import {
   normalizePlaylists,
   type PppCategory,
   type PppDetail,
+  type PppImage,
   type PppItem,
   type PppPage,
   type PppPlayback,
@@ -50,6 +51,7 @@ import {
   PppRuntime,
   createStaticPeer,
   parseStaticDoc,
+  type BreakerState,
   type StaticDocLike,
   type StaticPeer,
 } from "@ppp/runtime";
@@ -221,6 +223,8 @@ export function toBrowseItem(item: PppItem): BrowseItem {
     title: item.title,
     type: item.type,
     riskLevel: item.riskLevel,
+    // M2d：把原始封面（含 AES-CBC transform）透传给 UI，展示前经门面 resolveCover 解密
+    coverImage: item.cover,
     author: item.author?.name,
     playCount: item.stats?.plays,
     likeCount: item.stats?.likes,
@@ -731,6 +735,16 @@ async function activePeers(): Promise<PeerAdapter[]> {
     .filter((peer) => peer.riskLevel !== "gray" || runtime.adultMode);
 }
 
+/**
+ * M2d：**可搜源集合**（runtime 档）= 真正注册进 runtime、启用中、且支持 `search`
+ * 的源（`activePeers()` ∩ `has('search')`）。搜索范围取这里，注册表里没进 runtime 的源
+ * 就不会被建成 0 卡的空分栏。
+ */
+export async function listLivePeers(): Promise<string[]> {
+  const peers = await activePeers();
+  return peers.filter((peer) => peer.has("search")).map((peer) => peer.id);
+}
+
 async function loadCategoryIndex(): Promise<CategoryIndex> {
   if (!categoryIndex) {
     categoryIndex = (async (): Promise<CategoryIndex> => {
@@ -890,6 +904,94 @@ export async function getPlayback(urn: string): Promise<PppPlayback> {
   const runtime = await getRuntime();
   syncAdult(runtime);
   return run(runtime.playback(urn));
+}
+
+/**
+ * M2d：**封面解密入口** —— 带 `transform`（AES-CBC）的封面在这里换成可直接给
+ * `<img>` 的 `blob:` / `data:` 地址；没 transform 的原样返回；peer 不存在 /
+ * 下载失败 / 解密失败都原样抛出，由 UI 侧降级成占位块（不白块、不报错）。
+ */
+export async function resolveCover(
+  peerId: string,
+  image: PppImage | string | undefined,
+): Promise<string | undefined> {
+  if (image === undefined) return undefined;
+  const runtime = await getRuntime();
+  return run(runtime.resolveCover(peerId, image));
+}
+
+/* ---------------- M2d：熔断观测（设置页「网络 · 诊断」） ---------------- */
+
+/** 诊断区逐行展示的能力面（一行 = 一个 peer × 一个能力） */
+export const DIAG_CAPABILITIES = ["home", "catalog", "search", "detail", "media"] as const;
+
+export type BreakerRow = {
+  peerId: string;
+  capability: (typeof DIAG_CAPABILITIES)[number];
+  /** 闭合 / 打开（冷却中） / 半开（试探中）；没有熔断记录 = closed */
+  state: BreakerState;
+  /** 连续失败数 */
+  failures: number;
+  cooldownMs: number;
+  /** 打开状态下的「下次允许时间」时间戳（ms）；非打开为 null */
+  retryAt: number | null;
+};
+
+/**
+ * 每个 peer × 能力的 `breakerSnapshot(peerId, capability)`。
+ * 还没建过熔断的组合给 `closed / 0 / null`（= 初始态），这样「清空后回闭」可读。
+ */
+export async function listBreakerRows(): Promise<BreakerRow[]> {
+  const runtime = await getRuntime();
+  const out: BreakerRow[] = [];
+  for (const peer of runtime.listPeers()) {
+    for (const capability of DIAG_CAPABILITIES) {
+      if (!peer.has(capability)) continue;
+      const snap = runtime.breakerSnapshot(peer.id, capability);
+      out.push({
+        peerId: peer.id,
+        capability,
+        state: snap?.state ?? "closed",
+        failures: snap?.failures ?? 0,
+        cooldownMs: snap?.cooldownMs ?? 0,
+        retryAt: snap?.retryAt ?? null,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * M2d：「清空熔断 / 缓存」。
+ * `clearCache()` 只清视图缓存 —— 熔断表是 runtime 实例的私有状态（`ppp/**` 不改），
+ * 所以这里在调完 `clearCache()` 之后**重建 runtime 单例**：L0 / L1 源按落盘状态
+ * （`flow.hppSources` + `flow.sources`）原样恢复，熔断与缓存一起回到初始（全部闭合）。
+ * 旧实例的 peer 逐个 `dispose()`，不漏 worker。
+ */
+export async function clearRuntimeCaches(): Promise<void> {
+  const previous = runtimePromise ? await runtimePromise.catch(() => null) : null;
+  if (previous) {
+    try {
+      previous.clearCache();
+    } catch {
+      /* 缓存清不掉也不致命：反正实例要被换掉 */
+    }
+    for (const peer of previous.listPeers()) {
+      try {
+        peer.dispose?.();
+      } catch {
+        /* 单个源释放失败不阻断重建 */
+      }
+    }
+  }
+  runtimePromise = null;
+  categoryIndex = null;
+  const next = getRuntime();
+  // 初始化失败时不能把失败的 Promise 缓存住：下次调用重新建
+  next.catch(() => {
+    if (runtimePromise === next) runtimePromise = null;
+  });
+  await next;
 }
 
 /* ---------------- UI 门面形状（与 fixture 门面同名同签名） ---------------- */

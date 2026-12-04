@@ -12,7 +12,7 @@
  * 失败注入（只为验收「独立重试 / 单源失败只影响自己分栏」两条路径，真实现由网络错误触发）：
  *  URL 带 `?fail=<id>[,<id>]` 时，对应 id 的请求在第 1 次 attempt 必失败，重试即成功。
  */
-import type { RiskLevel } from "./ppp-view";
+import type { PppImage, RiskLevel } from "./ppp-view";
 
 export type BrowsePeer = { peerId: string; name: string };
 
@@ -82,6 +82,11 @@ export type BrowseItem = {
   type: string;
   /** 封面样式键（fixture 无外链图片；undefined = 该条无封面） */
   cover?: string;
+  /**
+   * M2d：真实封面（runtime 档才有）——带 `transform` 的封面由门面 `resolveCover`
+   * 解密成 blob:/data: 再给 `<img>`；fixture 档恒为 undefined（保持原占位块）。
+   */
+  coverImage?: PppImage | string;
   /** 有则显示「更新」标记 */
   updated?: boolean;
   author?: string;

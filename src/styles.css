@@ -2938,3 +2938,59 @@ button.card:hover {
     width: 100%;
   }
 }
+
+/* ---- 设置 · 网络 · 熔断快照（M2d） ---- */
+.set-breakers {
+  list-style: none;
+  margin: 8px 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.set-breakers li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  font-size: 13px;
+  min-width: 0;
+}
+.set-breaker-id {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-breaker-state {
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.set-breaker-state.is-open {
+  color: var(--err);
+}
+.set-breaker-state.is-half-open {
+  color: var(--warn);
+}
+
+/* 封面图（runtime 档解密后的 blob:/data: 地址） */
+.card-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.drawer-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}

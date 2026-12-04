@@ -13,6 +13,14 @@ export type RiskLevel = "safe" | "gray" | "forbidden";
 
 export interface PppImage {
   url: string;
+  /** M2d：宿主展示前必须先应用的图像变换（如 AES-CBC 封面解密） */
+  transform?: {
+    type: "aes-cbc";
+    key: string;
+    iv: string;
+    padding?: "pkcs7";
+  };
+  headers?: Record<string, string>;
 }
 
 export interface PppItem {
