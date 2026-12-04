@@ -634,8 +634,61 @@ export function forgetL0Source(peerId: string): void {
   writeSavedL0Sources(saved);
 }
 
+/** 注册表里的 L0 源（用于「文档缺失时自愈」） */
+function registryL0Entries(): { peerId: string; origin?: string }[] {
+  if (!hasLocalStorage()) return [];
+  try {
+    const raw = localStorage.getItem(SOURCES_REGISTRY_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as Record<string, unknown>[])
+      .filter(
+        (e) =>
+          e &&
+          typeof e.peerId === "string" &&
+          e.deleted !== true &&
+          (e.tier === "L0" || e.tier === undefined),
+      )
+      .map((e) => ({
+        peerId: e.peerId as string,
+        origin: typeof e.origin === "string" ? (e.origin as string) : undefined,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 从源条目里取可复取的清单地址：`origin` 可能是
+ *   「https://host/x.json」「ppp://i/host/x.json → https://host/x.json」或说明文字。
+ */
+function originFetchUrl(origin?: string): string | null {
+  if (!origin) return null;
+  const tail = (origin.includes("→") ? origin.split("→").pop()! : origin).trim();
+  if (/^https:\/\//i.test(tail)) return tail;
+  // 早期导入 org 只记了 ppp:// 原串：`ppp://i/<host>/<path>` 还原成 https
+  const m = /^ppp:\/\/i\/(.+)$/i.exec(tail);
+  return m ? `https://${m[1]}` : null;
+}
+
 async function restoreL0Sources(runtime: PppRuntime): Promise<void> {
   const saved = readSavedL0Sources();
+  // 自愈：注册表里有 L0 源、但文档没落盘（早期版本没持久化）→ 用 origin 重新拉一次
+  for (const entry of registryL0Entries()) {
+    if (saved[entry.peerId]) continue;
+    if (registryState(entry.peerId).deleted) continue;
+    const url = originFetchUrl(entry.origin);
+    if (!url) continue;
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) continue;
+      const doc: unknown = await res.json();
+      saved[entry.peerId] = { doc, url };
+    } catch {
+      /* 取不到就跳过：源仍在列表里，用户可手动重导 */
+    }
+  }
   const peerIds = Object.keys(saved);
   if (peerIds.length === 0) return;
   for (const peerId of peerIds) {

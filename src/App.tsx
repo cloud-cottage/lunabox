@@ -10,6 +10,7 @@ import SourcesPage, { PreviewModal } from "./pages/Sources";
 import SettingsPage from "./pages/Settings";
 import { applyStoredTheme, loadSettings } from "./state/settings";
 import { loadSources } from "./state/sources";
+import { getRuntime } from "./data";
 import { useToast } from "./components/Toast";
 import { setDeepLinkHandler } from "./deeplink-bus";
 import {
@@ -234,6 +235,12 @@ function DeepLinkBridge() {
 }
 
 export default function App() {
+  // 启动即预热 runtime：导入的源（含"文档缺失时自愈"）在首屏查询前注册好，
+  // 否则第一次渲染会闪一下"没有内容"。
+  useEffect(() => {
+    void getRuntime();
+  }, []);
+
   return (
     <RouterProvider>
       <Shell>
