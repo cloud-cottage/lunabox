@@ -6,6 +6,8 @@ import {
   fixtureSections,
   fixtureStageItems,
   fixtureStreams,
+  getPlayback,
+  isRuntimeData,
 } from "../data";
 import {
   isSourceAvailable,
@@ -46,8 +48,27 @@ type Playing = { urn: string; peerId: string; title: string; streamUrl: string }
 /** M1 本地代理信息（Tauri command：proxy_info），与首页 / 搜索页同一来源 */
 type ProxyInfo = { port: number; token: string };
 
-function proxiedUrl(raw: string, info: ProxyInfo): string {
-  return `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(raw)}&t=${info.token}`;
+/**
+ * 插件声明的 Referer（`getPlayback().streams[0].headers`，大小写不敏感）：
+ * `<video src>` 与 HLS 分片都设不了自定义头，只能编进代理的 `&r=`。
+ * 取不到、或不是绝对 http(s) 地址 → undefined（调用方就不带这个参数）。
+ */
+function refererOf(headers: Record<string, string> | undefined): string | undefined {
+  if (!headers) return undefined;
+  const hit = Object.entries(headers).find(([k]) => k.toLowerCase() === "referer");
+  const v = hit?.[1]?.trim();
+  if (!v) return undefined;
+  try {
+    const u = new URL(v);
+    return u.protocol === "http:" || u.protocol === "https:" ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function proxiedUrl(raw: string, info: ProxyInfo, referer?: string): string {
+  const base = `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(raw)}&t=${info.token}`;
+  return referer ? `${base}&r=${encodeURIComponent(referer)}` : base;
 }
 
 /**
@@ -406,6 +427,33 @@ export default function Library() {
     };
   }, []);
 
+  /**
+   * runtime 档：进播放器时补一次 playback 解析，**只取插件声明的 Referer**
+   * （播放地址本身仍走 resolveUrn，URL 拼接口径一字不动）。
+   * `<video src>` 与 HLS 分片都设不了自定义头，Referer 只能编进代理 `&r=`；
+   * 解析失败 / 插件没声明 ⇒ 不带（不报错、不打断播放）。
+   */
+  const [playReferer, setPlayReferer] = useState<string | undefined>(undefined);
+  const runtimeMode = isRuntimeData();
+  useEffect(() => {
+    if (!runtimeMode || !playing) {
+      setPlayReferer(undefined);
+      return;
+    }
+    let alive = true;
+    const urn = playing.urn;
+    getPlayback(urn)
+      .then((res) => {
+        if (alive) setPlayReferer(refererOf(res.streams[0]?.headers));
+      })
+      .catch(() => {
+        if (alive) setPlayReferer(undefined);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [runtimeMode, playing]);
+
   const removeFav = (urn: string) => {
     const res = toggleFavorite(urn);
     setFavs(res.list);
@@ -446,7 +494,8 @@ export default function Library() {
 
   // ---- 进播放器（复用 <Player>，多一个返回按钮） ----
   if (playing !== null) {
-    const stream = playing.streamUrl && proxy ? proxiedUrl(playing.streamUrl, proxy) : "";
+    const stream =
+      playing.streamUrl && proxy ? proxiedUrl(playing.streamUrl, proxy, playReferer) : "";
     return (
       <div className="page page-library" data-testid="library-player">
         <div className="player-top">

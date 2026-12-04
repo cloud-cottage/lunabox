@@ -1,11 +1,14 @@
 //! 宿主内置本地 HTTP 媒体代理。
 //!
 //! - 只监听 127.0.0.1:0（随机端口）
-//! - 路由 `/p?u=<urlencoded 上游 URL>&t=<token>`
+//! - 路由 `/p?u=<urlencoded 上游 URL>&t=<token>[&r=<百分号编码的绝对 http(s) referer>]`
 //! - 上游请求头只放行白名单：Range / Accept，UA 与 Referer 走专用
 //!   `x-flow-ua` / `x-flow-referer` 参数头（脚本/前端不得任意注入）
+//! - Referer 优先级：`x-flow-referer` 头 > `&r=` > 不设。`r` **只进请求头**，
+//!   不参与 check_url、绝不作为请求目标（`<video>`/HLS 分片设不了自定义头，
+//!   插件声明的 Referer 只能这样带过去）
 //! - 透传 Range/206 与 Content-Type
-//! - m3u8 响应体内的 URI 全部改写为 `/p?u=...&t=...`
+//! - m3u8 响应体内的 URI 全部改写为 `/p?u=...&t=...[&r=...]`（入参有 r 则逐条带上）
 //! - SSRM/SSRF 基础防护：仅 http/https，拦字面内网/回环 IP（M3 加强）
 
 use std::sync::Arc;
@@ -131,10 +134,12 @@ async fn handle_p(State(cfg): State<Arc<ProxyConfig>>, req: Request) -> Response
     let query = req.uri().query().unwrap_or("");
     let mut u: Option<String> = None;
     let mut t: Option<String> = None;
+    let mut r: Option<String> = None;
     for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
         match k.as_ref() {
             "u" => u = Some(v.into_owned()),
             "t" => t = Some(v.into_owned()),
+            "r" => r = Some(v.into_owned()),
             _ => {}
         }
     }
@@ -167,8 +172,17 @@ async fn handle_p(State(cfg): State<Arc<ProxyConfig>>, req: Request) -> Response
         Some(v) => rb = rb.header(header::USER_AGENT, v),
         None => rb = rb.header(header::USER_AGENT, DEFAULT_UA),
     }
-    if let Some(v) = in_headers.get("x-flow-referer") {
-        rb = rb.header(header::REFERER, v);
+    // Referer：`x-flow-referer` 头 > `&r=` > 不设。
+    // `r` 只进请求头 —— 不参与 check_url、绝不作为请求目标（见 abs_http_referer）。
+    let referer: Option<String> = match in_headers.get("x-flow-referer") {
+        Some(v) => v.to_str().ok().map(str::to_string),
+        None => r.as_deref().and_then(abs_http_referer),
+    }
+    .filter(|s| !s.is_empty());
+    if let Some(v) = referer.as_deref() {
+        if let Ok(hv) = HeaderValue::from_str(v) {
+            rb = rb.header(header::REFERER, hv);
+        }
     }
 
     let up = match rb.send().await {
@@ -202,7 +216,7 @@ async fn handle_p(State(cfg): State<Arc<ProxyConfig>>, req: Request) -> Response
             .unwrap_or_default();
         let is_playlist = ct_l.contains("mpegurl") || text.contains("#EXTM3U");
         if is_playlist {
-            let rewritten = rewrite_m3u8(&text, &upstream, &cfg.token);
+            let rewritten = rewrite_m3u8(&text, &upstream, &cfg.token, referer.as_deref());
             let mut rb = Response::builder()
                 .status(status)
                 .header("access-control-allow-origin", "*")
@@ -251,6 +265,22 @@ async fn handle_p(State(cfg): State<Arc<ProxyConfig>>, req: Request) -> Response
     }
     rb.body(Body::from_stream(up.bytes_stream()))
         .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "build failed"))
+}
+
+/// `&r=` 的口径：只接受**绝对 `http:`/`https:` 地址**。
+///
+/// 相对地址、其它 scheme、解析失败一律返回 `None` ⇒ 调用方忽略该参数：
+/// 不报错、不引入新错误码。它**只进请求头**，永远不参与 `check_url`、
+/// 也绝不作为请求目标（`<video src>` 与 HLS 分片设不了自定义头，才需要它）。
+fn abs_http_referer(raw: &str) -> Option<String> {
+    let u = Url::parse(raw.trim()).ok()?;
+    if u.host_str().is_none() {
+        return None;
+    }
+    match u.scheme() {
+        "http" | "https" => Some(u.to_string()),
+        _ => None,
+    }
 }
 
 fn m3u8_candidate(content_type: Option<&HeaderValue>, url: &Url) -> bool {
@@ -335,8 +365,10 @@ fn ip_blocked(ip: std::net::IpAddr) -> bool {
 // ---------- m3u8 改写 ----------
 
 /// 把 playlist 里所有 URI（切片行 + `URI="..."` 属性：KEY/MAP/MEDIA/STREAM-INF…）
-/// 改写成 `/p?u=<urlencoded 上游绝对 URL>&t=<token>`；相对路径按 base 解析。
-pub fn rewrite_m3u8(body: &str, base: &Url, token: &str) -> String {
+/// 改写成 `/p?u=<urlencoded 上游绝对 URL>&t=<token>[&r=<urlencoded referer>]`；
+/// 相对路径按 base 解析。`referer` 有值时**每一条**改写结果都带上 `&r=`，
+/// 这样 `<video>` 与 HLS 分片请求（都设不了自定义头）才能把 Referer 带到上游。
+pub fn rewrite_m3u8(body: &str, base: &Url, token: &str, referer: Option<&str>) -> String {
     let mut out = String::with_capacity(body.len() + 64);
     for (i, line) in body.split('\n').enumerate() {
         if i > 0 {
@@ -347,9 +379,9 @@ pub fn rewrite_m3u8(body: &str, base: &Url, token: &str) -> String {
             None => (line, ""),
         };
         if core.starts_with('#') {
-            out.push_str(&rewrite_attr_uris(core, base, token));
+            out.push_str(&rewrite_attr_uris(core, base, token, referer));
         } else if !core.trim().is_empty() {
-            out.push_str(&rewrite_uri(core, base, token));
+            out.push_str(&rewrite_uri(core, base, token, referer));
         } else {
             out.push_str(core);
         }
@@ -369,23 +401,28 @@ fn resolve_http(base: &Url, raw: &str) -> Option<Url> {
     }
 }
 
-fn proxied(target: &Url, token: &str) -> String {
-    format!(
+fn proxied(target: &Url, token: &str, referer: Option<&str>) -> String {
+    let mut out = format!(
         "/p?u={}&t={}",
         utf8_percent_encode(target.as_str(), URL_ENCODE_SET),
         token
-    )
+    );
+    if let Some(r) = referer {
+        out.push_str("&r=");
+        out.push_str(&utf8_percent_encode(r, URL_ENCODE_SET).to_string());
+    }
+    out
 }
 
-fn rewrite_uri(line: &str, base: &Url, token: &str) -> String {
+fn rewrite_uri(line: &str, base: &Url, token: &str, referer: Option<&str>) -> String {
     match resolve_http(base, line) {
-        Some(u) => proxied(&u, token),
+        Some(u) => proxied(&u, token, referer),
         None => line.to_string(),
     }
 }
 
 /// 改写注释行里的 `URI="..."`（含未加引号的 `URI=...`，到逗号为止）。
-fn rewrite_attr_uris(line: &str, base: &Url, token: &str) -> String {
+fn rewrite_attr_uris(line: &str, base: &Url, token: &str, referer: Option<&str>) -> String {
     let mut out = String::with_capacity(line.len());
     let mut rest = line;
     loop {
@@ -401,7 +438,7 @@ fn rewrite_attr_uris(line: &str, base: &Url, token: &str) -> String {
                     match stripped.find('"') {
                         Some(end) => {
                             out.push('"');
-                            out.push_str(&rewrite_uri(&stripped[..end], base, token));
+                            out.push_str(&rewrite_uri(&stripped[..end], base, token, referer));
                             out.push('"');
                             rest = &stripped[end + 1..];
                         }
@@ -412,7 +449,7 @@ fn rewrite_attr_uris(line: &str, base: &Url, token: &str) -> String {
                     }
                 } else {
                     let end = after.find(',').unwrap_or(after.len());
-                    out.push_str(&rewrite_uri(&after[..end], base, token));
+                    out.push_str(&rewrite_uri(&after[..end], base, token, referer));
                     rest = &after[end..];
                 }
             }
@@ -465,7 +502,7 @@ mod tests {
             "../up/seg3.ts\n",
             "#EXT-X-ENDLIST\n",
         );
-        let out = rewrite_m3u8(src, &base(), TOKEN);
+        let out = rewrite_m3u8(src, &base(), TOKEN, None);
         assert_eq!(extract_u(find_line(&out, "seg1.ts")).unwrap(), "https://cdn.example.com/live/seg1.ts");
         assert_eq!(extract_u(find_line(&out, "seg2.ts")).unwrap(), "https://cdn.example.com/live/seg2.ts");
         assert_eq!(extract_u(find_line(&out, "seg3.ts")).unwrap(), "https://cdn.example.com/up/seg3.ts");
@@ -479,7 +516,7 @@ mod tests {
     #[test]
     fn m3u8_absolute_segments() {
         let src = "#EXTM3U\n#EXTINF:4.0,\nhttps://other.example.com/a/seg1.ts\n#EXT-X-ENDLIST\n";
-        let out = rewrite_m3u8(src, &base(), TOKEN);
+        let out = rewrite_m3u8(src, &base(), TOKEN, None);
         let line = find_line(&out, "seg1.ts");
         assert_eq!(extract_u(line).unwrap(), "https://other.example.com/a/seg1.ts");
         assert!(line.starts_with("/p?u="));
@@ -490,7 +527,7 @@ mod tests {
     #[test]
     fn m3u8_segment_with_query() {
         let src = "#EXTM3U\n#EXTINF:4.0,\nseg.ts?token=abc&x=1&y=%20z\n#EXT-X-ENDLIST\n";
-        let out = rewrite_m3u8(src, &base(), TOKEN);
+        let out = rewrite_m3u8(src, &base(), TOKEN, None);
         let line = find_line(&out, "seg.ts");
         assert_eq!(
             extract_u(line).unwrap(),
@@ -513,7 +550,7 @@ mod tests {
             "seg1.ts\n",
             "#EXT-X-ENDLIST\n",
         );
-        let out = rewrite_m3u8(src, &base(), TOKEN);
+        let out = rewrite_m3u8(src, &base(), TOKEN, None);
         let line = find_line(&out, "#EXT-X-KEY");
         assert_eq!(extract_u(line).unwrap(), "https://cdn.example.com/live/keys/k.bin");
         assert!(line.contains("METHOD=AES-128,URI=\""));
@@ -533,7 +570,7 @@ mod tests {
             "seg1.m4s\n",
             "#EXT-X-ENDLIST\n",
         );
-        let out = rewrite_m3u8(src, &base(), TOKEN);
+        let out = rewrite_m3u8(src, &base(), TOKEN, None);
         let line = find_line(&out, "#EXT-X-MAP");
         assert_eq!(extract_u(line).unwrap(), "https://cdn.example.com/live/init.mp4");
         assert!(line.contains("BYTERANGE=\"720@0\""));
@@ -549,7 +586,7 @@ mod tests {
             "#EXT-X-STREAM-INF:BANDWIDTH=1280000000\n",
             "hi/index.m3u8\n",
         );
-        let out = rewrite_m3u8(src, &base(), TOKEN);
+        let out = rewrite_m3u8(src, &base(), TOKEN, None);
         let media = find_line(&out, "#EXT-X-MEDIA");
         assert_eq!(extract_u(media).unwrap(), "https://cdn.example.com/live/audio/cn.m3u8");
         let variant = find_line(&out, "index.m3u8");
@@ -561,7 +598,7 @@ mod tests {
     #[test]
     fn m3u8_crlf_and_data_uri_preserved() {
         let src = "#EXTM3U\r\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\",IV=0xab\r\n#EXTINF:4.0,\r\ns1.ts\r\n";
-        let out = rewrite_m3u8(src, &base(), TOKEN);
+        let out = rewrite_m3u8(src, &base(), TOKEN, None);
         assert!(out.contains("#EXTM3U\r\n"), "CRLF must be preserved");
         let seg_line = find_line(&out, "s1.ts");
         assert!(seg_line.starts_with("/p?u="), "segment rewritten: {seg_line}");
@@ -570,7 +607,7 @@ mod tests {
         assert!(key_line.contains("IV=0xab"));
 
         let data_src = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"data:text/plain;base64,AAAA\"\n";
-        let data_out = rewrite_m3u8(data_src, &base(), TOKEN);
+        let data_out = rewrite_m3u8(data_src, &base(), TOKEN, None);
         assert!(data_out.contains("URI=\"data:text/plain;base64,AAAA\""), "{data_out}");
     }
 
@@ -614,5 +651,211 @@ mod tests {
         // u/t 缺失与 token 不符由 handle_p 处理（这里验证路由可构造）
         let router = build_router(ProxyConfig::new("tok".into(), false));
         let _ = router;
+    }
+
+    // ---------- &r=（Referer 透传；<video>/HLS 分片设不了自定义头，只能走 query） ----------
+
+    /// 起一个**只记录请求**的本地上游：返回 200 octet-stream，把 (uri, headers) 留下。
+    /// `allow_loopback=true` 才允许把 u 指到 127.0.0.1（dev 自测口子，出口策略未改）。
+    async fn spawn_recording_upstream()
+    -> (String, Arc<std::sync::Mutex<Vec<(axum::http::Uri, axum::http::HeaderMap)>>>) {
+        let seen: Arc<std::sync::Mutex<Vec<(axum::http::Uri, axum::http::HeaderMap)>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let app = {
+            let seen = seen.clone();
+            axum::Router::new().fallback(move |req: Request| {
+                let seen = seen.clone();
+                async move {
+                    seen.lock().unwrap().push((req.uri().clone(), req.headers().clone()));
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, "application/octet-stream")
+                        .body(Body::from("upstream-bytes"))
+                        .expect("upstream response")
+                }
+            })
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind upstream");
+        let addr = listener.local_addr().expect("upstream addr");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{addr}/video.mp4"), seen)
+    }
+
+    /// 直接调 handle_p（不经 tower：本 crate 没有 tower 直接依赖）。
+    async fn call_p(cfg: &ProxyConfig, query: &str, headers: &[(&str, &str)]) -> Response {
+        let mut builder = axum::http::Request::builder()
+            .method(Method::GET)
+            .uri(format!("/p?{query}"));
+        for (k, v) in headers {
+            builder = builder.header(*k, *v);
+        }
+        let req = builder.body(Body::empty()).expect("request build");
+        handle_p(State(Arc::new(cfg.clone())), req).await
+    }
+
+    fn query_for(up: &str, r: Option<&str>) -> String {
+        let mut q = format!(
+            "u={}&t={}",
+            utf8_percent_encode(up, URL_ENCODE_SET),
+            TOKEN
+        );
+        if let Some(r) = r {
+            q.push_str("&r=");
+            q.push_str(&utf8_percent_encode(r, URL_ENCODE_SET).to_string());
+        }
+        q
+    }
+
+    fn referer_of(entry: &(axum::http::Uri, axum::http::HeaderMap)) -> Option<String> {
+        entry
+            .1
+            .get(header::REFERER)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+    }
+
+    // 用例 14：`&r=` 生效 —— 上游收到 Referer，且请求目标仍是 u（r 只进请求头）
+    #[tokio::test]
+    async fn r_param_reaches_upstream_as_referer() {
+        let (up, seen) = spawn_recording_upstream().await;
+        let cfg = ProxyConfig::new(TOKEN.into(), true);
+        let r = "https://www.bilibili.com/";
+        let resp = call_p(&cfg, &query_for(&up, Some(r)), &[]).await;
+        assert_eq!(resp.status(), StatusCode::OK, "上游状态原样透传");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1, "上游只应被请求一次");
+        assert_eq!(
+            referer_of(&seen[0]),
+            Some(r.to_string()),
+            "&r= 必须变成上游收到的 Referer"
+        );
+        // r 绝不参与目标：打到的仍是 u 的路径
+        assert_eq!(seen[0].0.path(), "/video.mp4");
+    }
+
+    // 用例 15：`x-flow-referer` 头优先于 `&r=`
+    #[tokio::test]
+    async fn x_flow_referer_header_wins_over_r() {
+        let (up, seen) = spawn_recording_upstream().await;
+        let cfg = ProxyConfig::new(TOKEN.into(), true);
+        let resp = call_p(
+            &cfg,
+            &query_for(&up, Some("https://from-query.example/")),
+            &[("x-flow-referer", "https://from-header.example/")],
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let seen = seen.lock().unwrap();
+        assert_eq!(
+            referer_of(&seen[0]),
+            Some("https://from-header.example/".to_string()),
+            "头优先于 query 参数"
+        );
+    }
+
+    // 用例 16：无 r / r 非法 ⇒ 一律不发 Referer（忽略参数，不报错、不引新错误码）
+    #[tokio::test]
+    async fn missing_or_invalid_r_sends_no_referer() {
+        let (up, seen) = spawn_recording_upstream().await;
+        let cfg = ProxyConfig::new(TOKEN.into(), true);
+        // None = 完全不带 r；其余为各种非法形态（相对地址 / 空 / 非 http(s) scheme）
+        let cases: [Option<&str>; 5] = [
+            None,
+            Some(""),
+            Some("not a url"),
+            Some("javascript:alert(1)"),
+            Some("ftp://example.com/"),
+        ];
+        for (i, r) in cases.iter().enumerate() {
+            let resp = call_p(&cfg, &query_for(&up, *r), &[]).await;
+            assert_eq!(
+                resp.status(),
+                StatusCode::OK,
+                "非法 r 不能变成错误（case {i}）"
+            );
+        }
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), cases.len());
+        for (i, entry) in seen.iter().enumerate() {
+            assert_eq!(referer_of(entry), None, "case {i} 不该发 Referer");
+            assert_eq!(entry.0.path(), "/video.mp4", "case {i} 目标不变");
+        }
+    }
+
+    // 用例 17：rewrite_m3u8 入参有 r ⇒ 每条改写结果（URI 行 + URI="..." 属性）都带 &r=
+    #[test]
+    fn m3u8_rewrite_carries_r_on_every_uri() {
+        let src = concat!(
+            "#EXTM3U\n",
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"keys/k.bin\"\n",
+            "#EXT-X-MAP:URI=\"init.mp4\"\n",
+            "#EXTINF:4.0,\n",
+            "seg1.ts\n",
+            "#EXT-X-ENDLIST\n",
+        );
+        let r = "https://www.bilibili.com/";
+        let out = rewrite_m3u8(src, &base(), TOKEN, Some(r));
+        let expected = "&r=https%3A%2F%2Fwww.bilibili.com%2F";
+        for marker in ["#EXT-X-KEY", "#EXT-X-MAP", "seg1.ts"] {
+            let line = find_line(&out, marker);
+            assert!(
+                line.contains(expected),
+                "{marker} 行必须带 &r=：{line}"
+            );
+            assert!(line.starts_with("/p?u=") || line.contains("URI=\"/p?u="), "{line}");
+        }
+        // u 不受影响（r 是外层参数，编码在 t 之后）
+        assert_eq!(
+            extract_u(find_line(&out, "seg1.ts")).unwrap(),
+            "https://cdn.example.com/live/seg1.ts"
+        );
+        let p_lines = out.lines().filter(|l| l.contains("/p?u=")).count();
+        let r_lines = out.lines().filter(|l| l.contains(expected)).count();
+        assert_eq!((p_lines, r_lines), (3, 3), "每条 /p?u= 都要带 r");
+        // 没有 r 时一条都不带（既有语义不变）
+        let plain = rewrite_m3u8(src, &base(), TOKEN, None);
+        assert!(!plain.contains("&r="), "{plain}");
+    }
+
+    // 用例 18：token 缺失 / 错仍 403（且 r 绕不过闸门：上游一次都不打）
+    #[tokio::test]
+    async fn token_missing_or_wrong_still_403() {
+        let (up, seen) = spawn_recording_upstream().await;
+        let cfg = ProxyConfig::new(TOKEN.into(), true);
+        // 错 token + 合法 r
+        let wrong = query_for(&up, Some("https://www.bilibili.com/"))
+            .replace(&format!("t={TOKEN}"), "t=WRONGTOKEN");
+        assert_eq!(
+            call_p(&cfg, &wrong, &[]).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        // 空 token（t=）
+        let empty = format!(
+            "u={}&t=&r={}",
+            utf8_percent_encode(&up, URL_ENCODE_SET),
+            utf8_percent_encode("https://www.bilibili.com/", URL_ENCODE_SET)
+        );
+        assert_eq!(
+            call_p(&cfg, &empty, &[]).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        // t 参数整体缺失：原有语义就是 400「missing u or t」，本改动未动它
+        let absent = format!(
+            "u={}&r={}",
+            utf8_percent_encode(&up, URL_ENCODE_SET),
+            utf8_percent_encode("https://www.bilibili.com/", URL_ENCODE_SET)
+        );
+        assert_eq!(
+            call_p(&cfg, &absent, &[]).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert!(
+            seen.lock().unwrap().is_empty(),
+            "token 闸门之前绝不该打上游"
+        );
     }
 }

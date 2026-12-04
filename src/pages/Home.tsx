@@ -43,8 +43,27 @@ import DetailDrawer from "../components/DetailDrawer";
 /** M1 本地代理信息（Tauri command：proxy_info） */
 type ProxyInfo = { port: number; token: string };
 
-function proxiedUrl(raw: string, info: ProxyInfo): string {
-  return `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(raw)}&t=${info.token}`;
+/**
+ * 插件声明的 Referer（`pb.streams[0].headers`，大小写不敏感）：
+ * `<video src>` 与 HLS 分片都设不了自定义头，只能编进代理的 `&r=`。
+ * 取不到、或不是绝对 http(s) 地址 → undefined（调用方就不带这个参数）。
+ */
+function refererOf(headers: Record<string, string> | undefined): string | undefined {
+  if (!headers) return undefined;
+  const hit = Object.entries(headers).find(([k]) => k.toLowerCase() === "referer");
+  const v = hit?.[1]?.trim();
+  if (!v) return undefined;
+  try {
+    const u = new URL(v);
+    return u.protocol === "http:" || u.protocol === "https:" ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function proxiedUrl(raw: string, info: ProxyInfo, referer?: string): string {
+  const base = `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(raw)}&t=${info.token}`;
+  return referer ? `${base}&r=${encodeURIComponent(referer)}` : base;
 }
 
 /** 按 peerId 去重（内置 L0 源与源注册表可能同时命中同一条） */
@@ -317,13 +336,15 @@ export default function Home() {
    *    加载失败由 onMediaError 切回占位 —— 允许「加载失败但 URL 正确」）。
    */
   const rawStream = runtimeMode ? rtStreamUrl : baseItem.streamUrl;
+  // 插件声明的 Referer：只有 runtime 档的 playback 才带 headers（fixture 档恒不带）
+  const streamReferer = runtimeMode ? refererOf(rtStreams[0]?.headers) : undefined;
   // 地址为空时**绝不能**往代理发（`?u=` 空串会被判成非法上游，返回 403 误导成网络问题）
   const noStream = !rawStream;
   const stream = runtimeMode
     ? playError !== null || noStream
       ? ""
       : proxy
-        ? proxiedUrl(rawStream, proxy)
+        ? proxiedUrl(rawStream, proxy, streamReferer)
         : rawStream
     : proxy && !playError && !noStream
       ? proxiedUrl(baseItem.streamUrl, proxy)

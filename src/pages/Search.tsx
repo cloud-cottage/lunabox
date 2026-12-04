@@ -94,8 +94,27 @@ type MergeRec = { item: BrowseItem; peers: string[] };
 /** M1 本地代理信息（Tauri command：proxy_info），与首页同一来源 */
 type ProxyInfo = { port: number; token: string };
 
-function proxiedUrl(raw: string, info: ProxyInfo): string {
-  return `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(raw)}&t=${info.token}`;
+/**
+ * 插件声明的 Referer（`pb.streams[0].headers`，大小写不敏感）：
+ * `<video src>` 与 HLS 分片都设不了自定义头，只能编进代理的 `&r=`。
+ * 取不到、或不是绝对 http(s) 地址 → undefined（调用方就不带这个参数）。
+ */
+function refererOf(headers: Record<string, string> | undefined): string | undefined {
+  if (!headers) return undefined;
+  const hit = Object.entries(headers).find(([k]) => k.toLowerCase() === "referer");
+  const v = hit?.[1]?.trim();
+  if (!v) return undefined;
+  try {
+    const u = new URL(v);
+    return u.protocol === "http:" || u.protocol === "https:" ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function proxiedUrl(raw: string, info: ProxyInfo, referer?: string): string {
+  const base = `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(raw)}&t=${info.token}`;
+  return referer ? `${base}&r=${encodeURIComponent(referer)}` : base;
 }
 
 export default function Search() {
@@ -122,6 +141,8 @@ export default function Search() {
   const [pb, setPb] = useState<{
     urn: string;
     url: string;
+    /** 插件声明的 Referer（streams[0].headers.Referer）→ 编进代理 `&r=` */
+    referer?: string;
     loading: boolean;
     err: string | null;
   }>({ urn: "", url: "", loading: false, err: null });
@@ -413,6 +434,7 @@ export default function Search() {
         setPb({
           urn: target,
           url,
+          referer: refererOf(res.streams[0]?.headers),
           loading: false,
           err: url ? null : "该条目没有可用播放地址",
         });
@@ -443,7 +465,7 @@ export default function Search() {
       ? pb.err || noUrl
         ? ""
         : proxy
-          ? proxiedUrl(rawUrl, proxy)
+          ? proxiedUrl(rawUrl, proxy, pb.referer)
           : rawUrl
       : proxy && !noUrl
         ? proxiedUrl(playing.streamUrl, proxy)
