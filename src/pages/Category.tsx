@@ -10,6 +10,7 @@ import {
   fetchCategories,
   fetchCategoryGrid,
   fetchCategoryPreview,
+  failureText,
   isAbortError,
   type BrowseCategory,
   type BrowseItem,
@@ -73,6 +74,8 @@ function CategoryBlock({
 }) {
   const [status, setStatus] = useState<BlockState>("loading");
   const [items, setItems] = useState<BrowseItem[]>([]);
+  /** 失败归因行：`错误码 · 上游 host · 耗时 · message`（取不到的段自动省略） */
+  const [failure, setFailure] = useState("");
   const [attempt, setAttempt] = useState(0);
   const Icon = CAT_ICONS[category.icon];
 
@@ -82,6 +85,8 @@ function CategoryBlock({
     // 切源/重试：先清空再请求 —— 旧源数据在这一帧就移除，不给过期响应留位置
     setStatus("loading");
     setItems([]);
+    setFailure("");
+    const startedAt = performance.now();
     fetchCategoryPreview(peerId, category.id, { signal: ac.signal, attempt })
       .then((next) => {
         if (!live || ac.signal.aborted) return;
@@ -90,6 +95,7 @@ function CategoryBlock({
       })
       .catch((err: unknown) => {
         if (!live || ac.signal.aborted || isAbortError(err)) return;
+        setFailure(failureText(err, performance.now() - startedAt));
         setStatus("error");
       });
     return () => {
@@ -119,8 +125,14 @@ function CategoryBlock({
       )}
 
       {status === "error" && (
-        <div className="cat-state" data-testid={`cat-error-${category.id}`}>
-          <span>{category.name}加载失败</span>
+        <div
+          className="cat-state"
+          data-testid={`cat-error-${category.id}`}
+          data-failure={failure}
+        >
+          <span>
+            {category.name}加载失败{failure ? ` · ${failure}` : ""}
+          </span>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -180,6 +192,8 @@ function CategoryGrid({
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<BlockState>("loading");
   const [items, setItems] = useState<BrowseItem[]>([]);
+  /** 失败归因行：`错误码 · 上游 host · 耗时 · message` */
+  const [failure, setFailure] = useState("");
   const [cursor, setCursor] = useState<string | null>(null);
   const [more, setMore] = useState<"idle" | "loading">("idle");
   const [moreErr, setMoreErr] = useState(false);
@@ -198,7 +212,9 @@ function CategoryGrid({
     setCursor(null);
     setMore("idle");
     setMoreErr(false);
+    setFailure("");
     let live = true;
+    const startedAt = performance.now();
     fetchCategoryGrid(
       { peerId, categoryId: category.id, sub, sort },
       { signal: ac.signal, attempt },
@@ -212,6 +228,7 @@ function CategoryGrid({
       .catch((err: unknown) => {
         if (!live || ac.signal.aborted || isAbortError(err)) return;
         if (firstReqRef.current !== reqId) return;
+        setFailure(failureText(err, performance.now() - startedAt));
         setStatus("error");
       });
     return () => {
@@ -301,8 +318,14 @@ function CategoryGrid({
       )}
 
       {status === "error" && (
-        <div className="cat-state" data-testid="grid-error">
-          <span>该分类加载失败</span>
+        <div
+          className="cat-state"
+          data-testid="grid-error"
+          data-failure={failure}
+        >
+          <span>
+            该分类加载失败{failure ? ` · ${failure}` : ""}
+          </span>
           <button
             type="button"
             className="btn btn-ghost btn-sm"

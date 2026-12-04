@@ -30,6 +30,7 @@
  *  - 本文件**不 import `src/state/sources`**（那边反向 import 了 `src/data`，会成环），
  *    需要注册表状态时直接读 localStorage 同名键。
  */
+import { invoke } from "@tauri-apps/api/core";
 import {
   PppError,
   isControlError,
@@ -60,6 +61,7 @@ import {
   createLocalStorageBackend,
   type HgStorageBackend,
   type HppPeer,
+  type ProxyBase,
 } from "@ppp/hpp-bridge";
 import l0Demo from "../../e2e-src/l0-demo.json";
 import { FIXTURES } from "../flags";
@@ -259,7 +261,8 @@ export function toDetailLike(item: PppItem): PppDetail {
  * `isAbortError` 只认 `AbortError`）。
  *
  * - `CANCELLED` / `TIMEOUT`：**原样返回同一个对象**（code、cause 都不动）；
- * - 其余 `PppError`：换成 `Error`，但 **`cause` 原样带走**（熔断的 `cause.circuitOpen` 保留）；
+ * - 其余 `PppError`：换成 `Error`，但 **`cause` 原样带走**（熔断的 `cause.circuitOpen` 保留）、
+ *   **`detail` 一并带走**（机器可读原因，含去 query 的候选地址 —— 失败面据此给出上游 host）；
  * - 其它已是 `Error` 的：原样返回。
  */
 export function uiErrorOf(err: unknown): unknown {
@@ -267,8 +270,9 @@ export function uiErrorOf(err: unknown): unknown {
   if (isPppError(err)) {
     const mapped = new Error(err.message);
     mapped.name = "PppError";
-    const withCode = mapped as Error & { code?: string; cause?: unknown };
+    const withCode = mapped as Error & { code?: string; cause?: unknown; detail?: string };
     withCode.code = err.code;
+    if (err.detail !== undefined) withCode.detail = err.detail;
     const source = err as Error & { cause?: unknown };
     if ("cause" in source) withCode.cause = source.cause;
     return mapped;
@@ -314,6 +318,46 @@ async function withSignal<T>(opts: FetchOpts | undefined, promise: Promise<T>): 
 
 let runtimePromise: Promise<PppRuntime> | null = null;
 
+/** 宿主本地代理信息（Tauri command `proxy_info` 的返回形状） */
+type ProxyInfo = { port: number; token: string };
+
+/**
+ * 本地网关的 `proxyBase`（函数形）：
+ * `http://127.0.0.1:<port>/p?u=<urlencoded 上游>&t=<token>` —— L1 插件的
+ * `hg.http.fetch` 与 runtime 的 `fetchText` 全部经 `src-tauri` 的本地 Rust 代理出网。
+ *
+ * **为什么必须有它**：WKWebView 的跨源请求会自动带 `Origin`（脚本删不掉），
+ * bilibili 收到非本站 Origin 直接回 403 反爬页 ⇒ 每个分区都 UPSTREAM_CHANGED。
+ *
+ * 拿不到 `proxy_info`（浏览器预览 / `pnpm dev` 直连 / Node 单测：没有 Tauri IPC）时
+ * **静默回落直连**，原因只记 `console.warn`，绝不抛 —— 否则 runtime 单例建不起来、
+ * 整个数据面全挂。结果按 Promise 缓存：整个会话只 IPC 一次。
+ */
+let proxyBasePromise: Promise<ProxyBase | undefined> | null = null;
+
+function resolveProxyBase(): Promise<ProxyBase | undefined> {
+  if (!proxyBasePromise) {
+    proxyBasePromise = (async (): Promise<ProxyBase | undefined> => {
+      try {
+        const info = await invoke<ProxyInfo>("proxy_info");
+        if (!info || typeof info.port !== "number" || !info.token) {
+          console.warn("[proxy] proxy_info 返回不完整，上游请求回落直连", info);
+          return undefined;
+        }
+        return (abs: string) =>
+          `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(abs)}&t=${info.token}`;
+      } catch (error) {
+        console.warn(
+          "[proxy] proxy_info 不可用（非 Tauri 壳 / 浏览器预览），上游请求回落直连：",
+          error instanceof Error ? error.message : String(error),
+        );
+        return undefined;
+      }
+    })();
+  }
+  return proxyBasePromise;
+}
+
 /**
  * 自造 L0 夹具的出口策略：允许 `http:` 与回环地址 —— 夹具播放地址是
  * `http://127.0.0.1:5316/demo.m3u8`（本地占位，仅此一个已注册 peer 用得上）。
@@ -323,35 +367,34 @@ function runtimeOptions() {
   return { allowHttp: true, allowPrivateHosts: true };
 }
 
-export function createRuntime(): Promise<PppRuntime> {
+export async function createRuntime(): Promise<PppRuntime> {
+  // 上游出口先接本地网关（拿不到就回落直连，见 resolveProxyBase）
+  const proxyBase = await resolveProxyBase();
   // 生产档（FIXTURES=false）：不注册自造文档、不注册演示 peer —— runtime 里只装
   // 用户自己导入的 L0 / L1 源（restore 两个函数照常跑）。
   if (!FIXTURES) {
-    const runtime = new PppRuntime(runtimeOptions());
+    const runtime = new PppRuntime({ ...runtimeOptions(), proxyBase });
     ensureAdultOn(runtime);
-    return (async () => {
-      await restoreHppSources(runtime);
-      await restoreL0Sources(runtime);
-      return runtime;
-    })();
+    await restoreHppSources(runtime);
+    await restoreL0Sources(runtime);
+    return runtime;
   }
   const url = docUrl();
   const parsed: StaticDocLike & { url: string } = parseStaticDoc(DOC, url);
-  return createStaticPeer(parsed, {
+  const base = await createStaticPeer(parsed, {
     url,
     pageSize: DOC.items.length,
     policy: { allowHttp: true, allowPrivateHosts: true },
     insecure: false,
-  }).then(async (base) => {
-    const runtime = new PppRuntime(runtimeOptions());
-    runtime.registerPeer(createDemoPeer(base, parsed));
-    ensureAdultOn(runtime);
-    // M2c：把落盘的 L1 脚本源按源注册表的启停状态恢复进来（与 L0 共存）
-    await restoreHppSources(runtime);
-    // 导入的 L0 静态源同样要在启动时恢复，否则刷新后「导入完就不见了」
-    await restoreL0Sources(runtime);
-    return runtime;
   });
+  const runtime = new PppRuntime({ ...runtimeOptions(), proxyBase });
+  runtime.registerPeer(createDemoPeer(base, parsed));
+  ensureAdultOn(runtime);
+  // M2c：把落盘的 L1 脚本源按源注册表的启停状态恢复进来（与 L0 共存）
+  await restoreHppSources(runtime);
+  // 导入的 L0 静态源同样要在启动时恢复，否则刷新后「导入完就不见了」
+  await restoreL0Sources(runtime);
+  return runtime;
 }
 
 /** 懒初始化单例：首次调用才建 runtime，之后复用同一个 Promise */
@@ -504,6 +547,8 @@ async function attachHppPeer(
   if (typeof sourceText !== "string" || !sourceText.trim()) {
     throw new PppError("INVALID_ARGUMENT", "插件源码为空");
   }
+  // L1 插件的 hg.http.fetch 与 runtime 的 fetchText 走同一份本地网关（回落直连同 runtime）
+  const proxyBase = await resolveProxyBase();
   const peer = await createHppPeer({
     source: sourceText,
     url: options.url,
@@ -511,6 +556,7 @@ async function attachHppPeer(
       // 自造夹具的播放 / 探测地址都是本机占位：出网策略与 L0 夹具同一口径
       policy: { allowHttp: true, allowPrivateHosts: true },
       storage: hppStorageBackend(),
+      proxyBase,
     },
     logger: (message, detail) => {
       try {

@@ -127,6 +127,9 @@ export function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
 }
 
+/** 取数失败的可归因文案：`错误码 · 上游 host · 耗时 · message`（分类 / 首页 / 搜索同一口径） */
+export { failureText, errorCodeOf, upstreamHostOf } from "./failure";
+
 /** 分类块横滑预览：按「最新」排序取前 12 条 */
 export function fetchCategoryPreview(
   peerId: string,

@@ -4,6 +4,7 @@ import { useRouter } from "../router";
 import {
   BROWSE_PEERS,
   fetchSearch,
+  failureText,
   getPlayback,
   isAbortError,
   isRuntimeData,
@@ -83,6 +84,8 @@ type Section = {
   items: BrowseItem[];
   /** 第几次尝试（单源失败注入只作用于第 1 次，重试即成功） */
   attempt: number;
+  /** 失败归因行：`CODE · 上游host · Nms · message`（成功时清空） */
+  failure?: string;
 };
 
 /** 综合模式合并卡：标题完全相等 + type 相同 → 一条记录、多个来源 */
@@ -234,16 +237,20 @@ export default function Search() {
     setSections((prev) =>
       prev.map((s) =>
         s.peerId === peerId
-          ? { ...s, status: "loading", items: [], attempt }
+          ? { ...s, status: "loading", items: [], attempt, failure: undefined }
           : s,
       ),
     );
+    // 起点在发请求前：失败时算差值 → failureText（与 Category/Home 同口径）
+    const startedAt = performance.now();
     fetchSearch(peerId, q, { signal: ac.signal, attempt })
       .then((items) => {
         if (ac.signal.aborted || seqRef.current[peerId] !== seq) return;
         setSections((prev) =>
           prev.map((s) =>
-            s.peerId === peerId ? { ...s, status: "ok", items } : s,
+            s.peerId === peerId
+              ? { ...s, status: "ok", items, failure: undefined }
+              : s,
           ),
         );
       })
@@ -254,9 +261,10 @@ export default function Search() {
           seqRef.current[peerId] !== seq
         )
           return;
+        const failure = failureText(err, performance.now() - startedAt);
         setSections((prev) =>
           prev.map((s) =>
-            s.peerId === peerId ? { ...s, status: "error" } : s,
+            s.peerId === peerId ? { ...s, status: "error", failure } : s,
           ),
         );
       });
@@ -723,8 +731,14 @@ export default function Search() {
                 ) : null}
 
                 {s.status === "error" ? (
-                  <div className="res-state" data-testid={`error-${s.peerId}`}>
-                    <span>{name} 搜索失败</span>
+                  <div
+                    className="res-state"
+                    data-testid={`error-${s.peerId}`}
+                    data-failure={s.failure ?? ""}
+                  >
+                    <span>
+                      {name} 搜索失败{s.failure ? ` · ${s.failure}` : ""}
+                    </span>
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"

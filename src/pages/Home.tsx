@@ -10,6 +10,7 @@ import { useRouter } from "../router";
 import {
   BROWSE_PEERS,
   fetchStage,
+  failureText,
   fixtureDetail,
   fixtureSections,
   fixtureStageItems,
@@ -35,7 +36,7 @@ import {
 import { FIXTURES } from "../flags";
 import { subscribeMode } from "../state/mode";
 import { recordHistory } from "../state/library";
-import { IconChevronDown, IconChevronUp, IconInfo } from "../icons";
+import { IconChevronDown, IconChevronUp, IconInfo, IconRefresh } from "../icons";
 import Player, { type PlayerHandle } from "../components/Player/Player";
 import DetailDrawer from "../components/DetailDrawer";
 
@@ -54,12 +55,6 @@ function dedupeSources(list: SourceEntry[]): SourceEntry[] {
     seen.add(s.peerId);
     return true;
   });
-}
-
-/** runtime 错误 → 可见文案（错误面：只展示 message，不吞错、不白屏） */
-function messageOf(err: unknown): string {
-  if (err instanceof Error && err.message) return err.message;
-  return String(err);
 }
 
 /**
@@ -119,6 +114,8 @@ export default function Home() {
   const [rtStreamUrl, setRtStreamUrl] = useState("");
   const [rtError, setRtError] = useState<string | null>(null);
   const [rtLoaded, setRtLoaded] = useState(false);
+  /** 取数失败后的重试世代：一次点击让 分区 / 详情 / 播放地址 三条取数一起重跑 */
+  const [rtRetry, setRtRetry] = useState(0);
   /** M2b 错误面入口：`?urn=` 深链（仅 runtime 档生效；非法 urn → 详情失败 → 文案可见） */
   const urnOverride = runtimeMode ? query.get("urn") ?? "" : "";
 
@@ -192,6 +189,7 @@ export default function Home() {
   useEffect(() => {
     if (!runtimeMode) return;
     let alive = true;
+    const startedAt = performance.now();
     fetchStage()
       .then((st) => {
         if (!alive) return;
@@ -201,12 +199,13 @@ export default function Home() {
         setRtError(null);
       })
       .catch((err: unknown) => {
-        if (alive) setRtError(messageOf(err));
+        // 失败面可归因：错误码 · 上游 host（能拿到就给）· 耗时 · message
+        if (alive) setRtError(failureText(err, performance.now() - startedAt));
       });
     return () => {
       alive = false;
     };
-  }, [runtimeMode]);
+  }, [runtimeMode, rtRetry]);
 
   // 2) 当前条目详情（`?urn=` 深链覆盖目标 → 非法 urn 走错误面：文案可见、舞台不塌）
   useEffect(() => {
@@ -214,6 +213,7 @@ export default function Home() {
     const target = urnOverride || item.urn;
     let alive = true;
     setRtDetail(null);
+    const startedAt = performance.now();
     getDetail(target)
       .then((d) => {
         if (!alive) return;
@@ -221,17 +221,18 @@ export default function Home() {
         setRtError(null);
       })
       .catch((err: unknown) => {
-        if (alive) setRtError(messageOf(err));
+        if (alive) setRtError(failureText(err, performance.now() - startedAt));
       });
     return () => {
       alive = false;
     };
-  }, [runtimeMode, item, urnOverride]);
+  }, [runtimeMode, item, urnOverride, rtRetry]);
 
   // 3) 播放地址走 runtime.playback（换线路 / 换集 → urn 变 → 重新取址）
   useEffect(() => {
     if (!runtimeMode || !urn) return;
     let alive = true;
+    const startedAt = performance.now();
     getPlayback(urn)
       .then((pb) => {
         if (!alive) return;
@@ -242,12 +243,12 @@ export default function Home() {
         if (!alive) return;
         setRtStreams([]);
         setRtStreamUrl("");
-        setRtError(messageOf(err));
+        setRtError(failureText(err, performance.now() - startedAt));
       });
     return () => {
       alive = false;
     };
-  }, [runtimeMode, urn]);
+  }, [runtimeMode, urn, rtRetry]);
 
   // 观看记录：进入舞台条目即记一条历史（同 urn 置顶去重、上限 200；位置与进度键取齐）
   useEffect(() => {
@@ -406,9 +407,25 @@ export default function Home() {
           >
             {rtError ? null : "加载中…"}
           </p>
-          <p className="stage-error" data-testid="stage-error" role="status">
+          <p
+            className="stage-error"
+            data-testid="stage-error"
+            role="status"
+            data-failure={rtError ?? ""}
+          >
             {rtError ? `加载失败：${rtError}` : null}
           </p>
+          {rtError ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              data-testid="stage-retry"
+              onClick={() => setRtRetry((n) => n + 1)}
+            >
+              <IconRefresh className="btn-icon" />
+              重试
+            </button>
+          ) : null}
         </div>
       </div>
     );
@@ -473,9 +490,25 @@ export default function Home() {
         </p>
 
         {/* M2b 错误面：runtime 抛错的可见文案（fixture 档恒为空 → :empty 隐藏，不改版式） */}
-        <p className="stage-error" data-testid="stage-error" role="status">
+        <p
+          className="stage-error"
+          data-testid="stage-error"
+          role="status"
+          data-failure={rtError ?? ""}
+        >
           {rtError ? `加载失败：${rtError}` : null}
         </p>
+        {rtError ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid="stage-retry"
+            onClick={() => setRtRetry((n) => n + 1)}
+          >
+            <IconRefresh className="btn-icon" />
+            重试
+          </button>
+        ) : null}
 
         <button
           type="button"
