@@ -1,6 +1,6 @@
 [package]
 name = "flowplayer"
-version = "0.2.0"
+version = "0.2.1"
 description = "流播 LunaBox — 空壳聚合播放器（PPP L0/L1 + 本地媒体代理）"
 edition = "2021"
 # cargo run 必须点名跑哪个 bin：本包有 flowplayer（主程序）与 proxy_probe（src/bin 探针）两个 bin，
