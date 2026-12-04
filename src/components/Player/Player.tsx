@@ -418,7 +418,10 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         // 否则「networkError」既分不清是源不可达、被策略拦，还是代理没通。
         const http = d.response?.code ? `HTTP ${d.response.code}` : "";
         const body = d.response?.text ? d.response.text.slice(0, 80).replace(/\s+/g, " ") : "";
-        const parts = [d.type ?? "?", d.details ?? "", http, body].filter(Boolean);
+        // 通路：直连 vs 本地代理（带端口）。播不了时第一个要问的就是「到底走没走代理」。
+        const m = /^http:\/\/127\.0\.0\.1:(\d+)\/p\?/.exec(String(stream ?? ""));
+        const route = m ? `代理:${m[1]}` : "直连";
+        const parts = [d.type ?? "?", d.details ?? "", http, body, `通路=${route}`].filter(Boolean);
         cbRef.current.onMediaError?.(`HLS 播放失败：${parts.join(" · ")}`);
       }
     });

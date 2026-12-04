@@ -110,8 +110,11 @@ fn cors_preflight() -> Response {
         .unwrap_or_else(|_| Response::new(Body::empty()))
 }
 
-async fn handle_health() -> &'static str {
-    "ok"
+async fn handle_health() -> Response {
+    // 必须带 CORS 头：webview 的 origin 是 tauri://localhost，
+    // 缺 header 时 WebKit 直接把响应判成失败（TypeError: Load failed），
+    // 会让「代理其实通着」被误读成「连不上」。
+    text_response(StatusCode::OK, "ok")
 }
 
 async fn handle_options() -> Response {
