@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<title>real-play e2e（真媒体解码验证）</title>
+<script src="/node_modules/hls.js/dist/hls.min.js"></script>
+<style>
+  body { margin: 0; background: #101014; color: #e6e6ea; font: 13px/1.5 ui-monospace, monospace; }
+  #v { display: block; width: 640px; height: 360px; background: #000; }
+  #log { margin: 8px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<video id="v" controls muted playsinline></video>
+<pre id="log"></pre>
+<script>
+  window.__ev = [];
+  function log(m) { window.__ev.push(String(m)); document.getElementById('log').textContent += m + "\n"; }
+  const src = new URLSearchParams(location.search).get('src');
+  const v = document.getElementById('v');
+  window.__v = v;
+  window.__src = src;
+  log('src=' + src);
+  if (window.Hls && Hls.isSupported()) {
+    const hls = new Hls({ enableWorker: false });
+    window.__hls = hls;
+    hls.on(Hls.Events.MANIFEST_PARSED, (_, d) => log('MANIFEST_PARSED levels=' + d.levels.length));
+    hls.on(Hls.Events.FRAG_LOADED, (_, d) => log('FRAG_LOADED ' + String(d.frag.url).slice(0, 90)));
+    hls.on(Hls.Events.FRAG_BUFFERED, (_, d) => log('FRAG_BUFFERED'));
+    hls.on(Hls.Events.ERROR, (_, d) => log('HLS_ERROR ' + d.type + '/' + d.details + ' fatal=' + d.fatal));
+    hls.loadSource(src);
+    hls.attachMedia(v);
+    log('Hls ' + Hls.version + ' attached');
+  } else {
+    log('Hls NOT supported');
+  }
+  ['loadedmetadata', 'canplay', 'playing', 'error', 'stalled'].forEach((ev) =>
+    v.addEventListener(ev, () => log('video-event ' + ev + ' duration=' + v.duration + ' rs=' + v.readyState))
+  );
+  const p = v.play();
+  if (p && p.then) p.then(() => log('play() resolved')).catch((e) => log('play() rejected: ' + e));
+</script>
+</body>
+</html>
