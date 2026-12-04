@@ -128,7 +128,22 @@ export function isAbortError(err: unknown): boolean {
 }
 
 /** 取数失败的可归因文案：`错误码 · 上游 host · 耗时 · message`（分类 / 首页 / 搜索同一口径） */
-export { failureText, errorCodeOf, upstreamHostOf } from "./failure";
+export {
+  failureText,
+  errorCodeOf,
+  upstreamHostOf,
+  /** P0-1：错误码 → 提示 + 动作（表与解析都在 failure.ts，页面只读这里） */
+  FAILURE_ADVICE,
+  adviceOf,
+  isRetryNow,
+  /** P0-2：播放地址可达性判定与文案 */
+  unreachableStreamHost,
+  unreachableStreamText,
+  isIpv6DirectStream,
+  IPV6_DIRECT_HINT,
+  IPV6_DIRECT_FAIL_HINT,
+} from "./failure";
+export type { FailureAdvice, FailureAction, AdviceContext } from "./failure";
 
 /** 分类块横滑预览：按「最新」排序取前 12 条 */
 export function fetchCategoryPreview(
@@ -316,6 +331,14 @@ export function listBreakerRows(): Promise<BreakerRow[]> {
 /** 「清空熔断 / 缓存」：runtime 档调 `clearCache()` 并重建单例（熔断回闭）；fixture 档 no-op */
 export function clearRuntimeCaches(): Promise<void> {
   return RUNTIME ? runtimeProvider.clearRuntimeCaches() : Promise.resolve();
+}
+
+/**
+ * 熔断冷却的「下次允许时间」（ms epoch）：**同步**读，失败面据此写出「Ns 后可试」。
+ * 拿不到（fixture 档 / runtime 未就绪 / 该源没有打开的熔断）= null ⇒ 文案不写秒数。
+ */
+export function breakerRetryAt(peerId: string | undefined | null): number | null {
+  return RUNTIME ? runtimeProvider.breakerRetryAt(peerId) : null;
 }
 
 /** 首页舞台（分区 + 每分区首条；两档同构） */

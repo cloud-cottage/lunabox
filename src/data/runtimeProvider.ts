@@ -317,6 +317,11 @@ async function withSignal<T>(opts: FetchOpts | undefined, promise: Promise<T>): 
 /* ---------------- runtime 单例（懒初始化 + Promise 缓存） ---------------- */
 
 let runtimePromise: Promise<PppRuntime> | null = null;
+/**
+ * 已就绪的 runtime 实例（**同步**读）：失败面要在 catch 当场算「熔断冷却 Ns 后可试」，
+ * 等 promise 就来不及了。没就绪 = null（调用方据此降级成「不写秒数」）。
+ */
+let runtimeReady: PppRuntime | null = null;
 
 /** 宿主本地代理信息（Tauri command `proxy_info` 的返回形状） */
 type ProxyInfo = { port: number; token: string };
@@ -399,7 +404,17 @@ export async function createRuntime(): Promise<PppRuntime> {
 
 /** 懒初始化单例：首次调用才建 runtime，之后复用同一个 Promise */
 export function getRuntime(): Promise<PppRuntime> {
-  if (!runtimePromise) runtimePromise = createRuntime();
+  if (!runtimePromise) {
+    runtimePromise = createRuntime();
+    // 另存一份**已就绪**实例给同步读（失败面当场算熔断冷却秒）；
+    // 失败时不覆盖，`runtimePromise` 仍按原样 reject（错误面口径不变）。
+    void runtimePromise.then(
+      (rt) => {
+        runtimeReady = rt;
+      },
+      () => undefined,
+    );
+  }
   return runtimePromise;
 }
 
@@ -1172,6 +1187,28 @@ export async function listBreakerRows(): Promise<BreakerRow[]> {
 }
 
 /**
+ * 熔断的「下次允许时间」时间戳（ms epoch）：**同步**读，供失败面在 catch 当场
+ * 写出「已暂停请求，…，Ns 后可试」。只看取数能力 `catalog / search / media`。
+ *
+ * 拿不到（runtime 还没就绪 / peer 不明 / 该 peer 没有打开的熔断）一律返回 `null`
+ * ⇒ 文案里**不写秒数**（ppp 侧 `retryAfterMs` 尚未下发，绝不自己编）。
+ */
+export function breakerRetryAt(peerId: string | undefined | null): number | null {
+  const rt = runtimeReady;
+  if (!rt || !peerId) return null;
+  let latest: number | null = null;
+  for (const capability of ["catalog", "search", "media"] as const) {
+    const snap = rt.breakerSnapshot(peerId, capability);
+    if (!snap || snap.state !== "open") continue;
+    const at = snap.retryAt;
+    if (typeof at === "number" && Number.isFinite(at) && (latest === null || at > latest)) {
+      latest = at;
+    }
+  }
+  return latest;
+}
+
+/**
  * M2d：「清空熔断 / 缓存」。
  * `clearCache()` 只清视图缓存 —— 熔断表是 runtime 实例的私有状态（`ppp/**` 不改），
  * 所以这里在调完 `clearCache()` 之后**重建 runtime 单例**：L0 / L1 源按落盘状态
@@ -1195,6 +1232,7 @@ export async function clearRuntimeCaches(): Promise<void> {
     }
   }
   runtimePromise = null;
+  runtimeReady = null;
   categoryIndex = null;
   const next = getRuntime();
   // 初始化失败时不能把失败的 Promise 缓存住：下次调用重新建

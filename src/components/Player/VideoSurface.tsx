@@ -16,6 +16,11 @@ type Props = {
   /** 单击画面的播放/暂停（双击同义，见 docs §2.4） */
   onTogglePlay: () => void;
   onStart: () => void;
+  /**
+   * 占位层的自定义动作按钮（P0-2：IPv6 直连的「仍然尝试」）。
+   * 给了就**替代**「开始播放」——那一屏要的是「要不要继续试」，不是「开始播」。
+   */
+  demoAction?: { label: string; onClick: () => void };
   /** 字幕轨来源（fixture 字幕变体才有；缺省 = 源未提供字幕 → CC disabled） */
   subtitles?: PppSubtitle[];
 };
