@@ -90,10 +90,11 @@ bash qa/run-all.sh --port 5304 --cdp 9344
 - L1 脚本在能力收窄的独立 realm 中运行（只注入 `hg`、禁 `import`），
   这**不是 VM 级沙箱**，文档与 UI 均不作此宣称。
 
-## 七、已知问题（0.2.0）
+## 七、已知限制（0.2.0）
 
-- **UI 内的真媒体播放尚未验收通过**：媒体侧（m3u8 取到、hls `MANIFEST_PARSED` 发生、分片在临时页测试中能被拉取）与数据侧（L0/L1 源、线路、播放地址）均已验证，但在产品播放器组件里仍观察不到 `readyState ≥ 1`（无报错、`paused=false`、`src=blob:`）。临时页 `e2e-src/real-play.html` 用同一 hls.js 播同一 m3u8 可拿到 `readyState=4 / duration≈10`，因此问题定位在播放器组件的装载时序，**不是解码能力**。修复中，不影响源导入、浏览、搜索、详情、模式与快捷键等功能。
-- **老板键的 Dock/窗口行为只做了编译级验证**：headless 无法模拟全局热键与 Dock，`Ctrl+Q` 的隐藏/恢复需手动确认。
+- **验收环境相关**：在无头浏览器里，**后台标签页不会触发 `MediaSource.sourceopen`**，因此媒体不会装载（`readyState` 恒 0）。这不是产品缺陷——把标签页切到前台（CDP `Page.bringToFront`）后，同一页面同一码流可得 `readyState=4 / duration≈10 / videoWidth=640 / currentTime 持续推进`，且实测有画面。`qa/` 下的门禁与任何播放验收都必须先把目标标签置前台。
+- **老板键的 Dock / 窗口行为只做了编译级与状态机验证**：无头环境无法模拟全局热键与 Dock，`Ctrl+Q` 的隐藏/恢复需在桌面上手动确认一次。
+- **快捷键当前固定不可修改**：`Ctrl+Q`（老板键）、`Ctrl+N`（无痕）固定注册；用户自定义快捷键列入后续版本。
 
 ## 八、许可证
 

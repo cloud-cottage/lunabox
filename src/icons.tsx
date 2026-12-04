@@ -302,3 +302,13 @@ export function IconUpload({ className }: IconProps) {
     </svg>
   );
 }
+
+/** 无痕模式视觉入口：眼罩（睡眠眼罩，罩在眼睛上的那种） */
+export function IconMask({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M4.2 11.4a7.8 4.2 0 0 1 15.6 0v1.9a3.2 3.2 0 0 1-3.2 3.2h-3l-1.6-1.8-1.6 1.8h-3a3.2 3.2 0 0 1-3.2-3.2z" />
+      <path d="M4.2 11.4 2.1 10.5M19.8 11.4l2.1-.9" />
+    </svg>
+  );
+}

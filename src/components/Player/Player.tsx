@@ -329,9 +329,18 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       });
     const short = (u: unknown) =>
       typeof u === "string" ? u.slice(u.lastIndexOf("/") + 1) : String(u ?? "");
+    /**
+     * 页面可见性：**Chrome 只有在标签页可见时才会真正启动媒体元素的资源选择**，
+     * 于是 MediaSource 的 `sourceopen`（= MEDIA_ATTACHED）在后台标签里被无限推迟——
+     * 表现恰是「MEDIA_ATTACHED 缺失 + rs=0 + dur=null + m3u8 200 但 seg 零请求」。
+     * 每条日志都带上它，后台档一眼可辨（A/B 见 .qa/hidden_vs_visible.py）。
+     */
+    const vis = () =>
+      typeof document !== "undefined" ? document.visibilityState : "n/a";
     push("create", {
       connected: video.isConnected,
       nodeStable: video === attachedNodeRef.current,
+      vis: vis(),
     });
     if (attachedNodeRef.current && attachedNodeRef.current !== video) {
       // React 把 <video> 重建了：hls 会握着已脱离文档的旧节点，attach 等于白做
@@ -413,29 +422,44 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     push("attach", {
       connected: video.isConnected,
       nodeStable: video === attachedNodeRef.current,
+      vis: vis(),
     });
     hls.attachMedia(video);
     attachedNodeRef.current = video;
+    // attach 后立刻三读（任务硬要求）：节点是否在文档里、hls 是否真握着这个节点、
+    // src 是否已是 blob。三读齐 = 「React 换节点 / 监听晚于 attach」两种猜测当场排除。
+    push("attach_readings", {
+      isConnected: video.isConnected,
+      mediaIsVideo: hls.media === video,
+      src: String(video.src).slice(0, 64),
+      vis: vis(),
+    });
     hls.loadSource(stream);
 
-    // ④ MEDIA_ATTACHED 看门狗：`sourceopen` 迟迟不来、或 <video> 被 React 重建导致
-    //    attach 指向已脱离文档的旧节点时，detach → attach 到 `videoRef` 当前节点，
-    //    状态仍 STOPPED 再补一次 `startLoad()`（幂等）。正常路径 MEDIA_ATTACHED 在
-    //    attach 后 ~1ms 就到，看门狗到点直接 return —— 对正常播放零影响。
-    later(() => {
+    /**
+     * 补救（看门狗与可见性恢复共用）：detach（hls 已握着节点才需要）→ attach
+     * `videoRef` 当前节点 → 状态仍 STOPPED 补一次 `startLoad()`（幂等）。
+     * 每次补救都再打一遍三读，修复前后各留一份证据。
+     */
+    const recover = (reason: string) => {
       const target = videoRef.current;
-      const stale = !video.isConnected || (target != null && target !== video);
-      if (mediaAttached && !stale) return;
-      push(mediaAttached ? "attach_stale" : "MEDIA_ATTACHED_missing", {
+      push(reason, {
         state: hlsState(hls),
         connected: video.isConnected,
         hasTarget: !!target,
+        vis: vis(),
       });
       if (!target) return;
       try {
-        if (mediaAttached) hls.detachMedia();
+        if (hls.media) hls.detachMedia();
         hls.attachMedia(target);
         attachedNodeRef.current = target;
+        push("attach_readings", {
+          isConnected: target.isConnected,
+          mediaIsVideo: hls.media === target,
+          src: String(target.src).slice(0, 64),
+          vis: vis(),
+        });
         if (hlsState(hls) === "STOPPED") hls.startLoad();
         push("reattach", {
           state: hlsState(hls),
@@ -445,11 +469,61 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       } catch (err) {
         push("reattach_error", { msg: String(err) });
       }
+    };
+
+    // ④ 可见性恢复：**后台标签页里 Chrome 不启动媒体资源选择**，`sourceopen` 被无限
+    //    推迟（= MEDIA_ATTACHED 缺失、seg 零请求），此时 detach/attach 空转只会把还没开
+    //    的 MediaSource 再重排一次。故后台只留痕，等标签页可见再补救；先让 300ms 给
+    //    Chrome 自己补开 sourceopen（实测可见化后 ~280ms 到），仍没到才由我们接管。
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible" || destroyed) return;
+      later(() => {
+        if (destroyed) return;
+        if (mediaAttached) {
+          const st = hlsState(hls);
+          if (st === "STOPPED") {
+            push("startLoad_on_visible", { before: st });
+            try {
+              hls.startLoad();
+            } catch {
+              /* 实例已销毁：忽略 */
+            }
+            push("startLoad_on_visible_done", { state: hlsState(hls) });
+          } else {
+            push("visible_assert", { state: st, loading: hls.loadingEnabled });
+          }
+          return;
+        }
+        recover("visibility_recover");
+      }, 300);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    // ⑤ MEDIA_ATTACHED 看门狗：`sourceopen` 迟迟不来、或 <video> 被 React 重建导致
+    //    attach 指向已脱离文档的旧节点时，detach → attach 到 `videoRef` 当前节点，
+    //    状态仍 STOPPED 再补一次 `startLoad()`（幂等）。正常路径 MEDIA_ATTACHED 在
+    //    attach 后 ~1ms 就到，看门狗到点直接 return —— 对正常播放零影响。
+    //    后台标签页例外：那是「还没轮到」而不是「丢了」，留痕后交给 ④。
+    later(() => {
+      const target = videoRef.current;
+      const stale = !video.isConnected || (target != null && target !== video);
+      if (mediaAttached && !stale) return;
+      if (!mediaAttached && document.visibilityState === "hidden") {
+        push("MEDIA_ATTACHED_deferred_hidden", {
+          state: hlsState(hls),
+          connected: video.isConnected,
+          hasTarget: !!target,
+          vis: vis(),
+        });
+        return;
+      }
+      recover(mediaAttached ? "attach_stale" : "MEDIA_ATTACHED_missing");
     }, 1200);
 
     return () => {
       destroyed = true;
       timers.forEach((t) => window.clearTimeout(t));
+      document.removeEventListener("visibilitychange", onVisibility);
       push("destroy");
       hls.destroy();
     };

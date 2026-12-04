@@ -28,7 +28,7 @@ import {
  *    数据源档位默认 fixture（runtime 未接入前请保持 fixture）。
  *  - 网络：本地媒体代理开关属 src-tauri，此处只展示、置灰；诊断按钮读 `proxy_info`。
  *  - 存储：按 localStorage 各键大小汇总；清空需二次确认，`flow.settings` 默认保留。
- *  - 快捷键只展示不可改（Ctrl+Q/N/H 由壳层注册；老板键 Ctrl+Q 固定不可改）。
+ *  - 快捷键只展示不可改（Ctrl+Q / Ctrl+N 固定注册；隐藏模式入口不展示）。
  */
 
 const STARTUPS: { value: "/" | "/search" | "/category" | "/library"; label: string }[] = [
@@ -40,11 +40,10 @@ const STARTUPS: { value: "/" | "/search" | "/category" | "/library"; label: stri
 
 const COL_OPTS: GridCols[] = ["auto", "4", "5", "6", "7", "8"];
 
-/** 三组全局快捷键（docs §五.4：只展示、无开关；Ctrl+Q/N/H 由 Rust 壳层注册） */
+/** 两组全局快捷键（只展示、无开关、不可改；隐藏模式那行不展示 —— 入口只有无痕下三连击 + 固定键） */
 const SHORTCUTS: { keys: string[]; label: string; testid: string }[] = [
   { keys: ["Ctrl", "Q"], label: "老板键：隐藏 / 恢复窗口", testid: "sc-boss" },
   { keys: ["Ctrl", "N"], label: "无痕模式：进入 / 退出", testid: "sc-incognito" },
-  { keys: ["Ctrl", "H"], label: "隐藏模式：无痕下进入 / 退出", testid: "sc-hidden" },
 ];
 
 /* ---------------- 通用小件 ---------------- */
@@ -487,7 +486,7 @@ export default function Settings() {
         </Row>
       </section>
 
-      {/* 5. 快捷键（只展示，无开关 —— 隐藏模式的前提） */}
+      {/* 5. 快捷键（只读展示、不可改；隐藏模式那行不展示） */}
       <section className="set-group" data-testid="set-shortcuts">
         <h2 className="set-h">快捷键</h2>
         <div className="set-shortcuts" data-testid="set-shortcuts-list">
@@ -507,9 +506,8 @@ export default function Settings() {
           ))}
         </div>
         <p className="set-hint" data-testid="sc-boss-fixed">
-          老板键 Ctrl+Q 固定不可改（只展示，不提供修改入口）
+          快捷键当前固定不可修改（自定义将在后续版本提供）
         </p>
-        <p className="set-hint">固定生效，不提供关闭开关（隐藏模式的前提）</p>
       </section>
 
       {/* 6. 关于 */}

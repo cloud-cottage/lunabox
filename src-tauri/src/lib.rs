@@ -219,7 +219,7 @@ pub fn run() {
             register_hotkey(
                 app.handle(),
                 "Ctrl+Q",
-                "Ctrl+Q",
+                "Ctrl+Q(boss)",
                 |app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
                         if let Some(state) = app.try_state::<BossState>() {
@@ -235,7 +235,7 @@ pub fn run() {
             register_hotkey(
                 app.handle(),
                 "Ctrl+N",
-                "Ctrl+N",
+                "Ctrl+N(incognito)",
                 |app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
                         let boss_hidden = app
@@ -249,11 +249,11 @@ pub fn run() {
                 &mut failed,
             );
 
-            // Ctrl+H：只转发事件，不改窗口（普通态无响应由前端状态机保证）。
+            // Ctrl+H：固定键（隐藏模式唯一键盘入口，不进设置页）；只转发事件，不改窗口。
             register_hotkey(
                 app.handle(),
                 "Ctrl+H",
-                "Ctrl+H",
+                "Ctrl+H(hidden)",
                 |app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
                         let boss_hidden = app
@@ -268,7 +268,7 @@ pub fn run() {
             );
 
             if failed.is_empty() {
-                println!("[hotkey] registered: Ctrl+Q Ctrl+N Ctrl+H");
+                println!("[hotkey] registered: {}", registered.join(" "));
             } else if registered.is_empty() {
                 eprintln!(
                     "[hotkey] registered: (none) — 快捷键不可用: {}",

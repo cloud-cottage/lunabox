@@ -3121,6 +3121,49 @@ button.card:hover {
   padding: 8px 0;
 }
 
+/* 无痕模式视觉入口（眼罩）：与「我的片库」同簇、置于其上方；
+   折叠态仍在图标条内，热区 ≥32×32。 */
+.mask-mode-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 9px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 14px;
+  border-radius: var(--r-md);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.mask-mode-btn:hover {
+  background: var(--surface-1);
+  color: var(--text);
+}
+
+.mask-mode-btn svg {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+}
+
+/* 选中态：无痕 / 隐藏 */
+.mask-mode-btn[aria-pressed="true"] {
+  background: var(--surface-2);
+  color: var(--accent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.shell[data-collapsed="true"] .mask-mode-btn {
+  justify-content: center;
+  padding: 10px 0;
+}
+
 /* 设置页 · 快捷键小节（只展示，无开关） */
 .set-shortcuts {
   display: flex;

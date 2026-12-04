@@ -4,7 +4,8 @@
  *     一律排除 gray，隐藏态才放行（enabled / deleted 两道闸在任何模式下都优先）；
  *  2. 设置里**没有**成人内容开关：`FlowSettings` 无 `adult` 字段，旧数据里的 `adult`
  *     键读时忽略、写时被淘汰；
- *  3. 快捷键区只展示老板键 Ctrl+Q（文案含「固定」），整个小节没有任何输入控件。
+ *  3. 快捷键区两行只读展示（老板键 Ctrl+Q / 无痕 Ctrl+N，文案含「固定」），
+ *     整个小节没有任何输入控件；隐藏模式那一行不展示（无 sc-hidden、无 Ctrl+H 文案）。
  *
  * node 环境没有 localStorage → 本文件注入一份内存实现（只挂本文件的 globalThis）。
  * 项目未装 @types/node（tsconfig lib = ES2021 + DOM）→ node:fs / node:url 走
@@ -167,7 +168,7 @@ describe("设置：成人内容开关已删除", () => {
   });
 });
 
-describe("设置：老板键 Ctrl+Q 固定不可改（只展示）", () => {
+describe("设置：快捷键两行只读展示（老板键 / 无痕），隐藏模式行不展示", () => {
   it("快捷键小节文案含「固定」，且整节没有任何输入控件", async () => {
     const src = await readSource(SETTINGS_TSX);
     const start = src.indexOf('data-testid="set-shortcuts"');
@@ -176,17 +177,31 @@ describe("设置：老板键 Ctrl+Q 固定不可改（只展示）", () => {
     expect(end).toBeGreaterThan(start);
 
     const section = src.slice(start, end);
-    expect(section).toContain("Ctrl");
-    expect(section).toContain("Q");
+    // 两行内容来自文件顶部的 SHORTCUTS 常量（小节里只有 `{s.label}` 渲染）
+    expect(src).toContain('keys: ["Ctrl", "Q"]');
+    expect(src).toContain('keys: ["Ctrl", "N"]');
+    expect(src).toContain('label: "老板键');
+    expect(src).toContain('label: "无痕模式');
+    // 恰好两行（老板键 / 无痕），没有第三行
+    expect((src.match(/testid: "sc-/g) ?? []).length).toBe(2);
     expect(section).toMatch(/固定/);
-    expect(section).toMatch(/不可改|只展示/);
-    // 只展示 ⇒ 不许有 input / select / textarea / 按钮 / 可编辑区
+    expect(section).toMatch(/不可修改|只展示/);
+    // 只读展示 ⇒ 不许有 input / select / textarea / 按钮 / 可编辑区
     expect(section).not.toMatch(/<(input|select|textarea)\b/i);
     expect(section).not.toMatch(/<button\b/i);
     expect(section).not.toMatch(/contentEditable/i);
-    // 老板键那一行的抓手：SHORTCUTS 常量里有 sc-boss，渲染处按 testid 输出
+    // 两行的抓手：SHORTCUTS 常量里有 sc-boss / sc-incognito，渲染处按 testid 输出
     expect(src).toContain('testid: "sc-boss"');
-    expect(section).toContain("data-testid={s.testid}");
+    expect(src).toContain('testid: "sc-incognito"');
+    expect(section).toContain('data-testid={s.testid}');
     expect(section).toContain('data-testid="sc-boss-fixed"');
+  });
+
+  it("隐藏模式那一行不展示：无 sc-hidden 行、无 Ctrl+H 展示文案", async () => {
+    const src = await readSource(SETTINGS_TSX);
+    expect(src).not.toContain('testid: "sc-hidden"');
+    expect(src).not.toContain("Ctrl+H");
+    // 「隐藏模式 + 快捷键」这类展示文案不许出现在设置页源码里
+    expect(src).not.toMatch(/隐藏模式：[^\n]*Ctrl/);
   });
 });

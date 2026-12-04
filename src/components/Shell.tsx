@@ -14,6 +14,7 @@ import {
   IconGear,
   IconGrid,
   IconHome,
+  IconMask,
   IconSearch,
   IconSource,
 } from "../icons";
@@ -260,6 +261,20 @@ export default function Shell({ children }: { children: ReactNode }) {
                 <span className="collapse-label">收起侧栏</span>
               </>
             )}
+          </button>
+          {/* 无痕模式视觉入口（眼罩）：与「我的片库」同簇、置于其上方；
+              折叠态仍是图标条内一个可点热区，与 exit-privacy 幂等同源。 */}
+          <button
+            type="button"
+            className="mask-mode-btn"
+            data-testid="mode-mask"
+            aria-label={privacy ? "退出无痕" : "无痕模式"}
+            title={privacy ? "退出无痕" : "无痕模式"}
+            aria-pressed={privacy}
+            onClick={() => applyModeAction("incognito")}
+          >
+            <IconMask />
+            <span className="nav-label">{privacy ? "退出无痕" : "无痕模式"}</span>
           </button>
           {!privacy && (
             <Link
