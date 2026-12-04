@@ -1,13 +1,23 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { RouterProvider, useRouter } from "./router";
 import Shell from "./components/Shell";
 import Home from "./pages/Home";
 import CategoryPage from "./pages/Category";
 import SearchPage from "./pages/Search";
 import LibraryPage from "./pages/Library";
-import SourcesPage from "./pages/Sources";
+import SourcesPage, { PreviewModal } from "./pages/Sources";
 import SettingsPage from "./pages/Settings";
 import { applyStoredTheme, loadSettings } from "./state/settings";
+import { loadSources } from "./state/sources";
+import { useToast } from "./components/Toast";
+import {
+  handleDeepLink,
+  installPlan,
+  previewNote,
+  summaryText,
+  type ImportPlan,
+} from "./deeplink";
 
 const KNOWN_ROUTES = [
   "/",
@@ -60,12 +70,170 @@ function Routes() {
   }
 }
 
+/** `getCurrent()` 与 `onOpenUrl()` 可能把同一条 URL 送两次的窗口（ms） */
+const DEDUPE_MS = 3000;
+
+/**
+ * 深链桥（docs/深链协议ppp.md §四）：
+ *  - 冷启动：`getCurrent()` 只取一次，取到即不再读 `current`；
+ *  - 热唤起：`onOpenUrl(cb)` 持续监听；
+ *  - 两条路都进 `handleDeepLink`（同一入口）：拒绝分级 toast、导入弹预览。
+ * 挂在 RouterProvider 内是为了拿 `navigate`；预览弹层与 toast 渲染在 Shell 之外。
+ */
+function DeepLinkBridge() {
+  const { navigate } = useRouter();
+  const { notify, node } = useToast();
+  /** 预览草稿：`okIdx` = 计划中可预览行的下标（与 entries / checked 对齐） */
+  const [draft, setDraft] = useState<{
+    plan: ImportPlan;
+    okIdx: number[];
+    checked: boolean[];
+  } | null>(null);
+
+  const openPreview = useCallback(
+    (plan: ImportPlan) => {
+      const okRows = plan.rows.filter((r) => r.ok);
+      const failRows = plan.rows.filter((r) => !r.ok);
+      // 一键式（Kevin 要求）：单个源且抓取干净（无失败）→ 直接装，不再让用户点第二下。
+      // 多条 src 或存在失败行时仍走预览确认（批量误导入的代价太高）。
+      if (okRows.length === 1 && failRows.length === 0) {
+        void (async () => {
+          const summary = await installPlan({ origin: plan.origin, rows: okRows });
+          notify(summaryText(summary));
+          if (summary.ok > 0) navigate("/sources");
+        })();
+        return;
+      }
+      const okIdx = plan.rows
+        .map((row, i) => (row.ok ? i : -1))
+        .filter((i) => i >= 0);
+      setDraft({ plan, okIdx, checked: okIdx.map(() => true) });
+    },
+    [notify, navigate],
+  );
+
+  useEffect(() => {
+    let alive = true;
+    let consumedCurrent = false;
+    const recent = { url: "", at: 0 };
+
+    const run = async (urls: string[]) => {
+      for (const url of urls) {
+        if (!alive) return;
+        const now = Date.now();
+        // 冷启动可能被 getCurrent() 与 onOpenUrl() 各送一次：同一条 3s 内只处理一次
+        if (url === recent.url && now - recent.at < DEDUPE_MS) continue;
+        recent.url = url;
+        recent.at = now;
+        try {
+          await handleDeepLink(url, { notify, navigate, openPreview });
+        } catch (err) {
+          try {
+            console.warn("[deeplink] 处理失败", err);
+          } catch {
+            /* 无 console */
+          }
+        }
+      }
+    };
+
+    getCurrent()
+      .then((urls) => {
+        if (!alive || consumedCurrent || !urls || urls.length === 0) return;
+        consumedCurrent = true; // 只取一次：取到即忽略后续
+        void run(urls);
+      })
+      .catch(() => {
+        /* 浏览器预览 / 无宿主：只剩热唤起路径 */
+      });
+
+    let unlisten: (() => void) | null = null;
+    onOpenUrl((urls) => {
+      if (alive) void run(urls);
+    })
+      .then((fn) => {
+        if (alive) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {
+        /* 非 Tauri 环境静默降级 */
+      });
+
+    return () => {
+      alive = false;
+      try {
+        unlisten?.();
+      } catch {
+        /* 已卸载 */
+      }
+    };
+  }, [notify, navigate, openPreview]);
+
+  /** 确认导入：选中行 + 抓取期已失败的行一起进汇总（D-8：成功 / 失败分开显示） */
+  const confirmImport = async () => {
+    if (!draft) return;
+    const chosen = draft.okIdx
+      .filter((_, i) => draft.checked[i])
+      .map((i) => draft.plan.rows[i]);
+    const failed = draft.plan.rows.filter((r) => !r.ok);
+    if (chosen.length === 0 && failed.length === 0) {
+      setDraft(null);
+      notify("未选择任何条目，未导入");
+      return;
+    }
+    const plan: ImportPlan = {
+      origin: draft.plan.origin,
+      rows: [...chosen, ...failed],
+    };
+    setDraft(null);
+    const summary = await installPlan(plan);
+    notify(summaryText(summary));
+    if (summary.ok > 0) navigate("/sources");
+  };
+
+  /** 取消：一行都不装（D-5：`flow.sources` / `flow.hppSources` 前后一致） */
+  const cancelImport = useCallback(() => {
+    setDraft(null);
+    notify("已取消导入，未安装任何源");
+  }, [notify]);
+
+  return (
+    <>
+      {node}
+      {draft ? (
+        <PreviewModal
+          preview={{
+            origin: draft.plan.origin,
+            entries: draft.okIdx.map((i) => draft.plan.rows[i].entry!),
+            checked: draft.checked,
+            notes: draft.okIdx.map((i) => previewNote(draft.plan.rows[i])),
+          }}
+          list={loadSources()}
+          onCheck={(index) =>
+            setDraft((d) =>
+              d
+                ? {
+                    ...d,
+                    checked: d.checked.map((c, j) => (j === index ? !c : c)),
+                  }
+                : d,
+            )
+          }
+          onClose={cancelImport}
+          onConfirm={() => void confirmImport()}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export default function App() {
   return (
     <RouterProvider>
       <Shell>
         <Routes />
       </Shell>
+      <DeepLinkBridge />
     </RouterProvider>
   );
 }

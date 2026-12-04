@@ -7,10 +7,10 @@
     分类网格分页 10 → 20 条后 [data-testid=load-more] 消失（demo-b 的 cat-series
     恰好 20 条：demo-b 缺 num%6==0 的 4 条，24−4=20；第二页取满 10 条后 nextCursor=null）。
 
-夹具修正（2026-12-04 Neng 复检，只改 qa/**）：
-    * **先种 adult=true 再等分栏**：UI-3c 起 gray 源（demo-b）默认隐藏，不种的话
-      [data-testid=peer-demo-b] 根本不在 DOM 里 → 上一任点不到直接整门 FAIL。
-      storage_reset() 清 flow.* 之后重新 seed_adult()（保留其它字段、只置 adult=true）。
+夹具修正（2026-12-04 Neng 复检，只改 qa/**；2026-12-04 Kong 复改）：
+    * **不再种 adult 开关**：设置里的成人开关已删除，demo-b 本身是 safe 源 ——
+      storage_reset() 后 [data-testid=peer-demo-b] 直接就在分栏里（gray 源 demo-gray
+      只在隐藏模式可见，普通态不会混进分栏）。
     * **选择器先探到再用**：peer-demo-b / cat-more / load-more 一律 require()，
       探不到 → SKIP + DOM 片段前 200 字，不再抛异常把整门打成 FAIL。
 
@@ -31,7 +31,6 @@ from cdp import (  # noqa: E402
     SelectorMissing,
     count_of,
     require,
-    seed_adult,
     storage_reset,
     text_of,
     wait_for,
@@ -64,12 +63,11 @@ def main() -> int:
         c.set_viewport(1280, 800)
         c.navigate(a.base + "/")
         storage_reset(c)
-        # 多源门：先种 adult=true（gray 源 demo-b 才会出现在分类分栏里）
-        seeded = seed_adult(c)
+        # 多源门不再种开关：demo-b 本身是 safe 源（成人开关已删除；gray 源只在隐藏模式可见）
 
         c.navigate(a.base + "/category")
         require(c, "[data-testid=peer-demo-a]", 8, "demo-a 分栏")
-        require(c, "[data-testid=peer-demo-b]", 8, "demo-b 分栏（需 adult=true）")
+        require(c, "[data-testid=peer-demo-b]", 8, "demo-b 分栏（safe 源，普通态恒在）")
         wait_for(
             c,
             "document.querySelectorAll('[data-item-id^=\"demo-a-\"]').length > 0",
@@ -128,7 +126,7 @@ def main() -> int:
         end_text = text_of(c, "[data-testid=list-end]")
 
         reading = (
-            f"seeded={seeded}；切源采样 {SAMPLES_MS}ms={samples}；分页 {n10} → {n20}，"
+            f"mode=normal（demo-b=safe，未种开关）；切源采样 {SAMPLES_MS}ms={samples}；分页 {n10} → {n20}，"
             f"load-more={more_left}，到底提示={end_text!r}"
         )
         if problems:

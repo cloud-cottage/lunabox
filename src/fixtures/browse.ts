@@ -2,7 +2,8 @@
  * UI-3a：分类 / 搜索的 fixture 数据 +「模拟网络」请求层。
  *
  * 内容红线：全部为「示例…」式占位文案，不含任何真实站点 / 真实剧集信息。
- * 多源：自造两个 fixture peer —— 演示源 A / 演示源 B（源分栏、切源、综合合并验收用）。
+ * 多源：自造三个 fixture peer —— 演示源 A / 演示源 B（源分栏、切源、综合合并验收用）
+ * + 演示源 Gray（gray 源，只用于验「隐藏模式下可见」：1 个分类 3 条目）。
  *
  * 请求层用 setTimeout 模拟延迟 + AbortController 取消：
  *  - 切源 / 换查询 / 换子分类时旧请求会被 abort，过期响应一律丢弃；
@@ -16,10 +17,14 @@ import type { PppImage, RiskLevel } from "./ppp-view";
 
 export type BrowsePeer = { peerId: string; name: string };
 
-/** 两个自造源 peer（fixture，不指向任何真实站点） */
+/** gray 源 peerId（只在隐藏模式可见；与 BUILTIN_SOURCES 的 risk 口径一致） */
+export const GRAY_PEER_ID = "demo-gray";
+
+/** 三个自造源 peer（fixture，不指向任何真实站点） */
 export const BROWSE_PEERS: BrowsePeer[] = [
   { peerId: "demo-a", name: "演示源 A" },
   { peerId: "demo-b", name: "演示源 B" },
+  { peerId: GRAY_PEER_ID, name: "演示源 Gray" },
 ];
 
 export type CategoryIcon = "tv" | "film" | "short" | "doc";
@@ -133,6 +138,7 @@ function sortItems(items: BrowseItem[], sort: SortKey): BrowseItem[] {
  * 三个排序键各自是 0..23 的排列（与 n 互质的倍数），因此「最新 / 热度 / 名称」
  * 三档的首条互不相同 —— 排序切换的验收断言因此是真变化。
  * 演示源 B 缺 num%6==0 的 4 条 → 综合合并时来源数有 1 也有 2。
+ * （demo-gray 不走本函数：它只有 1 个分类 3 条目，见 buildGrayItems。）
  */
 function buildItems(peerId: string, cat: BrowseCategory, catIndex: number): BrowseItem[] {
   const isSecond = peerId !== BROWSE_PEERS[0].peerId;
@@ -164,11 +170,40 @@ function buildItems(peerId: string, cat: BrowseCategory, catIndex: number): Brow
 
 const indexCache = new Map<string, BrowseItem[]>();
 
-/** 某源的全量条目索引（4 个分类拼接，惰性缓存） */
+/**
+ * gray 源夹具（demo-gray）：**只用于验「隐藏模式下可见」** —— 恰好 1 个分类（剧集）× 3 条目，
+ * `riskLevel: "gray"`；普通 / 无痕下被 `visibleSources()` / `isSourceVisible()` 挡在界面外，
+ * 只有隐藏态才进首页源集合 / 分类分栏 / 搜索范围。
+ */
+function buildGrayItems(): BrowseItem[] {
+  const cat = BROWSE_CATEGORIES[0];
+  return [1, 2, 3].map((n) => {
+    const nn = String(n).padStart(2, "0");
+    return {
+      id: `${GRAY_PEER_ID}-${cat.id}-${nn}`,
+      peerId: GRAY_PEER_ID,
+      categoryId: cat.id,
+      sub: cat.subs[1],
+      title: `示例灰源 ${nn}`,
+      type: TYPE_BY_ICON[cat.icon],
+      cover: ["a", "b", "c"][(n + 1) % 3],
+      updated: n === 1,
+      riskLevel: "gray" as RiskLevel,
+      streamUrl: STREAM_URL,
+      addedAt: n,
+      hot: 4 - n,
+    };
+  });
+}
+
+/** 某源的全量条目索引（4 个分类拼接，惰性缓存；demo-gray 只有 1 个分类 3 条目） */
 function itemIndex(peerId: string): BrowseItem[] {
   let cached = indexCache.get(peerId);
   if (!cached) {
-    cached = BROWSE_CATEGORIES.flatMap((cat, i) => buildItems(peerId, cat, i));
+    cached =
+      peerId === GRAY_PEER_ID
+        ? buildGrayItems()
+        : BROWSE_CATEGORIES.flatMap((cat, i) => buildItems(peerId, cat, i));
     indexCache.set(peerId, cached);
   }
   return cached;

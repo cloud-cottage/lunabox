@@ -1,13 +1,20 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "LunaBox",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.lunabox.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://127.0.0.1:5296",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist"
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["ppp"]
+      }
+    }
   },
   "app": {
     "windows": [

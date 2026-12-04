@@ -1,14 +1,14 @@
 /**
  * 本机源注册表（UI-1 骨架 → UI-3b 源管理）：
  *  - `flow.sources`：已导入源（含内置 fixture 源）的完整元数据 —— 名称 / 版本 / 来源（本地路径或 URL）/
- *    档次（L0 静态 | L1 脚本）/ 风险（gray ⇒ 界面标「需开启成人开关」）/ 启用开关 / 校验状态 / 能力清单。
+ *    档次（L0 静态 | L1 脚本）/ 风险（gray ⇒ **仅隐藏模式可见**，Kevin 裁决）/ 启用开关 / 校验状态 / 能力清单。
  *  - 删除 = 墓碑（`deleted: true`）：源列表不再显示，但收藏 / 历史**不清**，只把条目标成「来源不可用」。
  *  - 首次打开「源管理」时 `ensureSeeded()` 把内置 fixture 源并入注册表（只做一次，删掉不会复活）；
  *    未访问过源管理的全新 profile 里注册表为空 —— 首页仍走「无源」空态，未注册的 fixture 源视为可用。
  *  - 纯 localStorage，无网络。
  */
 import { BROWSE_PEERS, FIXTURE_ORIGIN_BROWSE, FIXTURE_ORIGIN_STAGE } from "../data";
-import { loadSettings } from "./settings";
+import { getMode } from "./mode";
 
 export type SourceTier = "L0" | "L1";
 export type SourceVerify = "ok" | "pending" | "fail";
@@ -25,7 +25,7 @@ export type SourceEntry = {
   origin: string;
   /** 档次：L0 静态 | L1 脚本（UI 只显示标签，不因此区分对待） */
   tier: SourceTier;
-  /** 风险：gray ⇒ 界面标「需开启成人开关」 */
+  /** 风险：gray ⇒ 仅隐藏模式可见（普通 / 无痕一律不可见） */
   risk: SourceRisk;
   /** 一句话简介（导入预览与列表共用） */
   description: string;
@@ -44,7 +44,8 @@ export const SEEDED_KEY = "flow.sourcesSeeded";
 
 const CAPS_L0 = ["browse", "search", "detail", "playback"];
 
-/** 内置 fixture 源（占位数据，非真实内容）：两个浏览源 + 首页舞台静态源 */
+/** 内置 fixture 源（占位数据，非真实内容）：三个浏览源 + 首页舞台静态源
+ * （demo-gray 是 gray 源，只在隐藏模式可见） */
 export const BUILTIN_SOURCES: SourceEntry[] = [
   ...BROWSE_PEERS.map((p, i) => ({
     peerId: p.peerId,
@@ -53,7 +54,7 @@ export const BUILTIN_SOURCES: SourceEntry[] = [
     version: i === 0 ? "1.4.0" : "1.2.1",
     origin: FIXTURE_ORIGIN_BROWSE,
     tier: "L0" as SourceTier,
-    risk: (i === 0 ? "safe" : "gray") as SourceRisk,
+    risk: (p.peerId === "demo-gray" ? "gray" : "safe") as SourceRisk,
     description: `示例${p.name}：分类 / 搜索 fixture 数据（占位，非真实内容）`,
     capabilities: CAPS_L0,
     verify: "ok" as SourceVerify,
@@ -200,25 +201,24 @@ export function listedSources(): SourceEntry[] {
   return loadSources().filter((s) => !s.deleted);
 }
 
-/** 首页源集合：已导入且启用（不过滤 gray —— 需按成人开关过滤时用 visibleSources） */
+/** 首页源集合：已导入且启用（不过滤 gray —— 需按模式过滤时用 visibleSources） */
 export function availableSources(): SourceEntry[] {
   return loadSources().filter((s) => !s.deleted && s.enabled !== false);
 }
 
-/** 成人开关：`flow.settings.adult`（读不到 / 坏值一律 false，默认关，PRD 十三） */
-export function adultEnabled(): boolean {
-  try {
-    return loadSettings().adult;
-  } catch {
-    return false;
-  }
+/**
+ * gray 源可见性（Kevin 裁决：成人内容默认开启、**只在隐藏模式显示**）：
+ * 普通 / 无痕一律 false，仅 `hidden` 为 true。纯内存读 `getMode()`，无持久化。
+ */
+export function grayVisible(): boolean {
+  return getMode() === "hidden";
 }
 
-/** 源可见集合：已导入、启用，且（非 gray 或成人开关已开）—— 首页源集合用它 */
+/** 源可见集合：已导入、启用，且（非 gray 或当前处于隐藏模式）—— 首页源集合用它 */
 export function visibleSources(): SourceEntry[] {
-  const adult = adultEnabled();
+  const gray = grayVisible();
   return loadSources().filter(
-    (s) => !s.deleted && s.enabled !== false && (adult || s.risk !== "gray"),
+    (s) => !s.deleted && s.enabled !== false && (gray || s.risk !== "gray"),
   );
 }
 
@@ -232,18 +232,7 @@ export function isSourceVisible(peerId: string): boolean {
   if (e && (e.deleted || e.enabled === false)) return false;
   const risk: SourceRisk =
     e?.risk ?? BUILTIN_SOURCES.find((b) => b.peerId === peerId)?.risk ?? "safe";
-  return risk !== "gray" || adultEnabled();
-}
-
-/** 成人开关变化广播：设置页切换后，首页 / 分类 / 搜索即时重算源可见性（同页 CustomEvent） */
-export const ADULT_CHANGED_EVENT = "flow:adult-changed";
-
-export function notifyAdultChanged(): void {
-  try {
-    window.dispatchEvent(new Event(ADULT_CHANGED_EVENT));
-  } catch {
-    /* 非浏览器环境（无 window）：忽略 */
-  }
+  return risk !== "gray" || grayVisible();
 }
 
 /**

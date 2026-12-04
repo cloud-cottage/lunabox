@@ -24,7 +24,6 @@ import {
   type StageItem,
 } from "../data";
 import {
-  ADULT_CHANGED_EVENT,
   BUILTIN_SOURCES,
   DEMO_SOURCE,
   isSourceVisible,
@@ -33,6 +32,7 @@ import {
   visibleSources,
   type SourceEntry,
 } from "../state/sources";
+import { subscribeMode } from "../state/mode";
 import { recordHistory } from "../state/library";
 import { IconChevronDown, IconChevronUp, IconInfo } from "../icons";
 import Player, { type PlayerHandle } from "../components/Player/Player";
@@ -73,8 +73,8 @@ export default function Home() {
   const [runtimeMode] = useState(() => getDataSource() === "runtime");
   /**
    * 首页源集合：
-   *  - fixture 档 = 已导入、启用且当前可见的源（停用 / 删除 / 未开成人开关的 gray 源 → 立即消失）；
-   *  - runtime 档 = 已注册进 runtime 的 L0 源（同样受源开关与成人门槛约束）。
+   *  - fixture 档 = 已导入、启用且当前可见的源（停用 / 删除 / 非隐藏态的 gray 源 → 立即消失）；
+   *  - runtime 档 = 已注册进 runtime 的 L0 源（同样受源开关与模式过滤约束）。
    */
   const readSources = useCallback(
     (): SourceEntry[] =>
@@ -93,12 +93,8 @@ export default function Home() {
     [runtimeMode],
   );
   const [sources, setSources] = useState<SourceEntry[]>(readSources);
-  // 成人开关即时生效：设置页切换 → CustomEvent → 这里重算（无需刷新页面）
-  useEffect(() => {
-    const sync = () => setSources(readSources());
-    window.addEventListener(ADULT_CHANGED_EVENT, sync);
-    return () => window.removeEventListener(ADULT_CHANGED_EVENT, sync);
-  }, [readSources]);
+  // 模式即时生效：进隐藏态 → gray 源进集合；退出隐藏 → 立即消失（纯内存 store，直连 subscribeMode）
+  useEffect(() => subscribeMode(() => setSources(readSources())), [readSources]);
   const [proxy, setProxy] = useState<ProxyInfo | null>(null);
   const [playError, setPlayError] = useState<string | null>(null);
   const [index, setIndex] = useState(0);

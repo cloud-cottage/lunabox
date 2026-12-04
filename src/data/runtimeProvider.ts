@@ -324,7 +324,7 @@ export function createRuntime(): Promise<PppRuntime> {
   }).then(async (base) => {
     const runtime = new PppRuntime(runtimeOptions());
     runtime.registerPeer(createDemoPeer(base, parsed));
-    syncAdult(runtime);
+    ensureAdultOn(runtime);
     // M2c：把落盘的 L1 脚本源按源注册表的启停状态恢复进来（与 L0 共存）
     await restoreHppSources(runtime);
     return runtime;
@@ -337,13 +337,13 @@ export function getRuntime(): Promise<PppRuntime> {
   return runtimePromise;
 }
 
-/** 成人门槛与设置页联动（`gray` 源默认不可见；每次调用前同步一次，代价可忽略） */
-function syncAdult(runtime: PppRuntime): void {
-  try {
-    runtime.setAdultEnabled(loadSettings().adult);
-  } catch {
-    /* 存储不可用 → 保持 runtime 默认（关） */
-  }
+/**
+ * 成人内容**长期开启**（Kevin 裁决：设置里没有成人开关，成人内容默认开启）：
+ * runtime 侧恒为开 —— 否则 gray 源连注册 / 取数都不做；
+ * gray 源在界面上的隐藏改由 UI 层 `visibleSources()` / `isSourceVisible()` 按三态模式过滤。
+ */
+function ensureAdultOn(runtime: PppRuntime): void {
+  runtime.setAdultEnabled(true);
 }
 
 /* ---------------- L1 HPP 源：注册 / 启停 / 落盘恢复（M2c） ---------------- */
@@ -514,7 +514,7 @@ async function attachHppPeer(
   const state = registryState(peer.id);
   if (!state.deleted && state.enabled) runtime.enablePeer(peer.id);
   else runtime.disablePeer(peer.id);
-  syncAdult(runtime);
+  ensureAdultOn(runtime);
   categoryIndex = null;
 
   if (options.persist !== false) {
@@ -723,16 +723,13 @@ type CategoryIndex = {
 let categoryIndex: Promise<CategoryIndex> | null = null;
 
 /**
- * 已注册且可用的 peer：启用中，且（非 gray 或成人开关已开）。
- * 与 runtime `eligiblePeers` 同一口径，只是这里逐 peer 各调一次以做聚合。
+ * 已注册且可用的 peer：启用中（gray 源不在这里过滤 —— 成人内容恒开，
+ * gray 的可见性由 UI 层按三态模式过滤；这里逐 peer 各调一次以做聚合）。
  */
 async function activePeers(): Promise<PeerAdapter[]> {
   const runtime = await getRuntime();
-  syncAdult(runtime);
-  return runtime
-    .listPeers()
-    .filter((peer) => runtime.isPeerEnabled(peer.id))
-    .filter((peer) => peer.riskLevel !== "gray" || runtime.adultMode);
+  ensureAdultOn(runtime);
+  return runtime.listPeers().filter((peer) => runtime.isPeerEnabled(peer.id));
 }
 
 /**
@@ -749,7 +746,7 @@ async function loadCategoryIndex(): Promise<CategoryIndex> {
   if (!categoryIndex) {
     categoryIndex = (async (): Promise<CategoryIndex> => {
       const runtime = await getRuntime();
-      syncAdult(runtime);
+      ensureAdultOn(runtime);
       const peers = (await activePeers()).filter((peer) => peer.has("catalog"));
       const categories: PppCategory[] = [];
       const owner = new Map<string, string>();
@@ -795,7 +792,7 @@ async function ownerPeerId(id: string, fallback: string): Promise<string> {
 /** 首页分区：每个可用 peer 各取一次，按注册顺序合并（分区 id 跨源去重） */
 export async function sections(): Promise<PppSection[]> {
   const runtime = await getRuntime();
-  syncAdult(runtime);
+  ensureAdultOn(runtime);
   const peers = (await activePeers()).filter((peer) => peer.has("home"));
   const out: PppSection[] = [];
   const seen = new Set<string>();
@@ -825,7 +822,7 @@ export async function listSection(
   peerId: string = RUNTIME_PEER_ID,
 ): Promise<PppPage<PppItem>> {
   const runtime = await getRuntime();
-  syncAdult(runtime);
+  ensureAdultOn(runtime);
   const target = await ownerPeerId(sectionId, peerId);
   return run(runtime.listSection(sectionId, cursor, { peerId: target })).then(
     (r) => r.page,
@@ -846,7 +843,7 @@ export async function catalog(params: {
   peerId?: string;
 } = {}): Promise<PppPage<PppItem>> {
   const runtime = await getRuntime();
-  syncAdult(runtime);
+  ensureAdultOn(runtime);
   const wanted = params.categoryId && params.categoryId !== "all" ? params.categoryId : undefined;
   const fallback = params.peerId ?? RUNTIME_PEER_ID;
   const peerId = wanted ? await ownerPeerId(wanted, fallback) : fallback;
@@ -861,7 +858,7 @@ export async function search(
   options: { peerId?: string; cursor?: string | null } = {},
 ): Promise<{ peerId: string | null; items: PppItem[]; next: string | null }> {
   const runtime = await getRuntime();
-  syncAdult(runtime);
+  ensureAdultOn(runtime);
   if (options.peerId) {
     return run(runtime.search(query, options)).then((r) => ({
       peerId: r.peerId,
@@ -895,14 +892,14 @@ export async function search(
 /** 详情（urn：`ppp://peer/item[#ep]`） */
 export async function getDetail(urn: string): Promise<PppDetail> {
   const runtime = await getRuntime();
-  syncAdult(runtime);
+  ensureAdultOn(runtime);
   return run(runtime.detail(urn));
 }
 
 /** 播放地址（严格绑定 peer，不跨源重试） */
 export async function getPlayback(urn: string): Promise<PppPlayback> {
   const runtime = await getRuntime();
-  syncAdult(runtime);
+  ensureAdultOn(runtime);
   return run(runtime.playback(urn));
 }
 

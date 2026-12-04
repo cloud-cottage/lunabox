@@ -13,7 +13,6 @@ import {
   type FlowSettings,
   type GridCols,
 } from "../state/settings";
-import { notifyAdultChanged } from "../state/sources";
 import {
   clearRuntimeCaches,
   listBreakerRows,
@@ -24,10 +23,12 @@ import {
  * 设置页（docs §「设置」五组）：外观与播放 / 源与风险 / 网络 / 存储 / 关于。
  *  - 每组 = 一行标题 + 一行控件；改动**即时生效并持久化**（`flow.settings`；
  *    每行卡片数仍写既有键 `flow.gridCols`，分类页启动时读它）。
- *  - 主题写 `<html data-theme>`；成人开关改 `gray` 源在首页的可见性；
+ *  - 主题写 `<html data-theme>`；**没有成人内容开关**（Kevin 裁决：成人内容默认开启、
+ *    gray 源只在隐藏模式可见，由 `visibleSources()` 按模式过滤，设置页不提供入口）；
  *    数据源档位默认 fixture（runtime 未接入前请保持 fixture）。
  *  - 网络：本地媒体代理开关属 src-tauri，此处只展示、置灰；诊断按钮读 `proxy_info`。
  *  - 存储：按 localStorage 各键大小汇总；清空需二次确认，`flow.settings` 默认保留。
+ *  - 快捷键只展示不可改（Ctrl+Q/N/H 由壳层注册；老板键 Ctrl+Q 固定不可改）。
  */
 
 const STARTUPS: { value: "/" | "/search" | "/category" | "/library"; label: string }[] = [
@@ -170,10 +171,8 @@ export default function Settings() {
   }, []);
 
   const update = (patch: Partial<FlowSettings>) => {
-    const next = saveSettings(patch);
-    // 成人开关变了 → 广播给首页 / 分类 / 搜索重算源可见性（同页即时生效，无需刷新）
-    if (next.adult !== s.adult) notifyAdultChanged();
-    setS(next);
+    // 设置只影响持久化字段；gray 源可见性由三态模式（subscribeMode）驱动，设置页无从改起
+    setS(saveSettings(patch));
   };
 
   /** 网络诊断：读宿主 proxy_info（浏览器预览下不可用 → 如实报未就绪） */
@@ -231,8 +230,6 @@ export default function Settings() {
     } catch {
       /* 存储不可用：忽略 */
     }
-    // 连 flow.settings 一起清 ⇒ 成人开关回落默认关，同样要广播（只保留时开关值不变，不用）
-    if (wipeSettings && s.adult) notifyAdultChanged();
     setUsage(readUsage());
     setConfirming(false);
     notify(
@@ -311,21 +308,9 @@ export default function Settings() {
         </Row>
       </section>
 
-      {/* 2. 源与风险 */}
+      {/* 2. 源与风险（Kevin 裁决：成人内容开关已删除 —— gray 源只在隐藏模式可见，设置页不提供入口） */}
       <section className="set-group" data-testid="set-sources">
         <h2 className="set-h">源与风险</h2>
-        <Row
-          label="成人内容"
-          hint="关 ⇒ 首页源集合不含 gray 源（默认关，PRD 十三）"
-          testid="set-adult"
-        >
-          <Switch
-            on={s.adult}
-            label="成人内容"
-            testid="set-adult-switch"
-            onToggle={() => update({ adult: !s.adult })}
-          />
-        </Row>
         <Row
           label="数据源"
           hint="fixture = 内置夹具；runtime = @ppp/runtime + 自造 L0 夹具 e2e-src/l0-demo.json（M2b 已接入，切换后刷新生效）"
@@ -521,6 +506,9 @@ export default function Settings() {
             </div>
           ))}
         </div>
+        <p className="set-hint" data-testid="sc-boss-fixed">
+          老板键 Ctrl+Q 固定不可改（只展示，不提供修改入口）
+        </p>
         <p className="set-hint">固定生效，不提供关闭开关（隐藏模式的前提）</p>
       </section>
 

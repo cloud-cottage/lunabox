@@ -5,21 +5,24 @@
     详情抽屉点收藏 → localStorage['flow.favorites'] = ["ppp://demo-peer-local/item-1"]；
     我的片库收藏栏 fav-grid 恰 1 格；
     取消收藏后该格消失（fav-empty 空态）；
-    源管理停用 demo-a 后：/search 范围选项只剩 demo-b、/category 分栏只剩 demo-b。
+    源管理停用 demo-a 后：/search 范围选项只剩 demo-b、/category 分栏只剩 demo-b；
+    gray 子项（步骤 7）：普通 / 无痕分栏不含 peer-demo-gray，切隐藏态（Ctrl+N → Ctrl+H）后含。
 
-夹具修正（2026-12-04 Neng 复检，只改 qa/**）：
-    * **「停用后只剩 demo-b」要先种 adult=true**：UI-3c 把成人开关接进可见性后，
-      demo-b（gray）默认隐藏，成人关着时分栏本来就只有 demo-a，「只剩 demo-b」必然失败。
-      所以 storage_reset() 之后重新 seed_adult()（保留其它字段、只置 adult=true）。
-    * **成人开关关闭的语义单独成子项**（步骤 0），不与多源门混在一起：
-      默认（adult=false）时 /category 分栏必须**不含** peer-demo-b、且含 peer-demo-a；
-      种上 adult=true 后必须**出现** peer-demo-b —— 两条都断言，互不干扰。
+夹具修正（2026-12-04 Neng 复检，只改 qa/**；2026-12-04 Kong 复改）：
+    * **不再种 adult 开关**：设置里的成人开关已删除，demo-b 本身是 **safe** 源 ——
+      storage_reset() 后两个源的分栏本来就在；`seed_adult()` 已废弃
+      （种了也会被 loadSettings 忽略，loadSettings 不再读 adult）。
+    * **gray 源按模式显隐单独成子项**（步骤 7）：demo-gray（gray）在普通 / 无痕态的
+      /category 分栏必须**不含** peer-demo-gray，切到隐藏态后必须**出现**；
+      切换用 keydown Ctrl+N → Ctrl+H（前端 Shell.tsx 有浏览器 keydown 兜底），
+      断言完立刻 Ctrl+H → Ctrl+N 退回普通态，不把模式残留带给后续步骤 / 后续门。
     * **选择器先探到再用**：more-info / fav-toggle / fav-remove-0 / src-row / scope-* /
       page-category 一律 require()，探不到 → SKIP + DOM 片段前 200 字，不抛异常崩门。
 
 数据事实：
     首页舞台第 1 条 urn = ppp://demo-peer-local/item-1（src/fixtures/ppp-view.ts makeItem(1)）；
-    fixture 浏览源 = demo-a（safe）/ demo-b（gray）（src/state/sources.ts BUILTIN_SOURCES）。
+    fixture 浏览源 = demo-a（safe）/ demo-b（safe）/ demo-gray（gray，仅隐藏态可见）
+    （src/state/sources.ts BUILTIN_SOURCES + src/fixtures/browse.ts）。
 """
 from __future__ import annotations
 
@@ -35,7 +38,7 @@ from cdp import (  # noqa: E402
     SelectorMissing,
     count_of,
     require,
-    seed_adult,
+    settle,
     storage_reset,
     wait_for,
 )
@@ -43,11 +46,22 @@ from cdp import (  # noqa: E402
 GATE = "g7_favorites"
 EXIT = {"PASS": 0, "FAIL": 1, "SKIP": 2}
 URN = "ppp://demo-peer-local/item-1"
+GRAY_PEER = "peer-demo-gray"
 
 
 def emit(state: str, reading: str) -> int:
     print(f"{state} {GATE} {' '.join(str(reading).split())}")
     return EXIT[state]
+
+
+def read_mode(c: CDP) -> str:
+    """当前三态模式：Shell 根节点 `.shell[data-mode]`（纯内存 store，随订阅即时更新）。"""
+    return str(
+        c.eval(
+            "(function(){var s=document.querySelector('.shell[data-mode]');"
+            "return s?s.getAttribute('data-mode'):null;})()"
+        )
+    )
 
 
 def ensure_stage(c: CDP) -> None:
@@ -118,26 +132,28 @@ def main() -> int:
     try:
         c.set_viewport(1280, 800)
         c.navigate(a.base + "/")
-        storage_reset(c)  # 清 flow.* → 成人开关回落默认关
+        storage_reset(c)  # 清 flow.*（模式是纯内存，重载后必回普通态）
 
-        # ---- 0) 独立子项：成人开关**关**时 gray 源默认不可见（与后面的多源门分开） ----
+        # ---- 0) 独立子项：普通态 gray 源不可见、safe 源恒在（与后面的多源门分开） ----
         c.navigate(a.base + "/category")
         require(c, "[data-testid=page-category]", 6, "分类页")
         tabs_off = category_tabs(c)
         if "peer-demo-a" not in tabs_off:
-            problems.append(f"成人关：/category 分栏={tabs_off}（期望含 peer-demo-a）")
-        if "peer-demo-b" in tabs_off:
+            problems.append(f"普通态：/category 分栏={tabs_off}（期望含 peer-demo-a）")
+        if "peer-demo-b" not in tabs_off:
             problems.append(
-                f"成人关：/category 分栏仍含 peer-demo-b={tabs_off}（gray 源默认应隐藏）"
+                f"普通态：/category 分栏={tabs_off}（期望含 peer-demo-b，safe 源恒在）"
+            )
+        if GRAY_PEER in tabs_off:
+            problems.append(
+                f"普通态：/category 分栏仍含 {GRAY_PEER}={tabs_off}（gray 源只在隐藏模式可见）"
             )
 
-        # ---- 多源前提：种 adult=true 后两个源都要在 ----
-        seeded = seed_adult(c)
-        c.navigate(a.base + "/category")
-        require(c, "[data-testid=page-category]", 6, "分类页")
-        tabs_on = category_tabs(c)
+        # ---- 多源前提：不再种开关（demo-b 是 safe 源，成人开关已删除） ----
+        seeded = "n/a（成人开关已删除，demo-b=safe）"
+        tabs_on = tabs_off  # 同一页同一次读数：safe 两源都在、gray 不在
         if "peer-demo-b" not in tabs_on:
-            problems.append(f"adult=true：/category 分栏={tabs_on}（期望出现 peer-demo-b）")
+            problems.append(f"普通态：/category 分栏={tabs_on}（期望出现 peer-demo-b）")
 
         # ---- 1) 收藏：抽屉 → flow.favorites ----
         c.navigate(a.base + "/")
@@ -208,8 +224,45 @@ def main() -> int:
             "return p?p.getAttribute('data-peer'):null;})()"
         )
 
+        # ---- 7) gray 源按模式显隐：普通 / 无痕不可见 → 隐藏态可见（Ctrl+N → Ctrl+H） ----
+        c.navigate(a.base + "/category")
+        require(c, "[data-testid=page-category]", 6, "分类页")
+        tabs_normal = category_tabs(c)
+        if GRAY_PEER in tabs_normal:
+            problems.append(f"普通态：分栏含 {GRAY_PEER}={tabs_normal}（应不可见）")
+
+        c.key("n", code="KeyN", vk=78, modifiers=2)  # Ctrl+N：普通 → 无痕
+        settle(c, 150)
+        mode_inc = read_mode(c)
+        if mode_inc != "incognito":
+            problems.append(f"Ctrl+N 后 data-mode={mode_inc!r}（期望 incognito）")
+        tabs_inc = category_tabs(c)
+        if GRAY_PEER in tabs_inc:
+            problems.append(f"无痕态：分栏含 {GRAY_PEER}={tabs_inc}（应不可见）")
+
+        c.key("h", code="KeyH", vk=72, modifiers=2)  # Ctrl+H：无痕 → 隐藏
+        settle(c, 150)
+        mode_hid = read_mode(c)
+        if mode_hid != "hidden":
+            problems.append(f"Ctrl+H 后 data-mode={mode_hid!r}（期望 hidden）")
+        tabs_hidden = category_tabs(c)
+        if GRAY_PEER not in tabs_hidden:
+            problems.append(f"隐藏态：分栏={tabs_hidden}（期望出现 {GRAY_PEER}）")
+
+        # 退回普通态（隐藏 → 无痕 → 普通），不把模式残留带给后续步骤 / 后续门
+        c.key("h", code="KeyH", vk=72, modifiers=2)
+        settle(c, 100)
+        c.key("n", code="KeyN", vk=78, modifiers=2)
+        settle(c, 100)
+        mode_back = read_mode(c)
+        if mode_back != "normal":
+            problems.append(f"退回后 data-mode={mode_back!r}（期望 normal）")
+
         reading = (
-            f"seeded={seeded}；成人关分栏={tabs_off} → adult=true 分栏={tabs_on}；"
+            f"seeded={seeded}；普通态分栏={tabs_off} → {tabs_on}；"
+            f"gray 子项：普通={len(tabs_normal)}栏/无痕={len(tabs_inc)}栏/隐藏={len(tabs_hidden)}栏"
+            f"（{GRAY_PEER} {'在' if GRAY_PEER in tabs_hidden else '不在'}），"
+            f"mode normal→{mode_inc}→{mode_hid}→{mode_back}；"
             f"收藏 {favs}（aria-pressed={pressed}）→ 片库 {cells} 格 → 取消后 {cells_after} 格/{favs_after}；"
             f"停用 demo-a data-enabled={enabled}；/search 范围={peer_list}；"
             f"/category 分栏={tab_list} data-peer={data_peer}"

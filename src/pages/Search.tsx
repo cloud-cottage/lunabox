@@ -11,7 +11,8 @@ import {
   type BrowseItem,
 } from "../data";
 import { loadGridCols, type GridCols } from "../state/settings";
-import { ADULT_CHANGED_EVENT, isSourceVisible, listedSources } from "../state/sources";
+import { isSourceVisible, listedSources } from "../state/sources";
+import { subscribeMode } from "../state/mode";
 import { recordHistory } from "../state/library";
 import {
   HISTORY_LIMIT,
@@ -97,7 +98,7 @@ export default function Search() {
   const routeQ = query.get("q") ?? "";
   /** 当前可用的可搜源：活源集合（`listLivePeers()`，M2d）到位后以它为准 */
   const [liveIds, setLiveIds] = useState<string[] | null>(null);
-  /** 活源集合的重拉世代（成人开关 / 源注册表变化时自增） */
+  /** 活源集合的重拉世代（模式 / 源注册表变化时自增） */
   const [peersEpoch, setPeersEpoch] = useState(0);
   const VALID_PEERS = Array.from(
     new Set((liveIds ?? fallbackPeers()).filter((id) => isSourceVisible(id))),
@@ -184,12 +185,8 @@ export default function Search() {
     setText(routeQ);
   }, [routeQ]);
 
-  // 成人开关即时生效：设置页切换 → CustomEvent → 重拉活源集合（无需刷新页面）
-  useEffect(() => {
-    const sync = () => setPeersEpoch((n) => n + 1);
-    window.addEventListener(ADULT_CHANGED_EVENT, sync);
-    return () => window.removeEventListener(ADULT_CHANGED_EVENT, sync);
-  }, []);
+  // 模式即时生效：切到隐藏态 → gray 源进可搜集合；退出隐藏 → 立即重拉（直连 subscribeMode）
+  useEffect(() => subscribeMode(() => setPeersEpoch((n) => n + 1)), []);
 
   // M2d：可搜源集合取一次存 state（fixture 档 = 内置源，同步兑现）
   useEffect(() => {

@@ -46,8 +46,6 @@ export type FlowSettings = {
   rateMemory: boolean;
   /** 记住的倍速档位（rateMemory 开时读写） */
   rate: number;
-  /** 成人内容：关 ⇒ 首页源集合不含 gray 源（默认关） */
-  adult: boolean;
   /** 数据源档位（默认 fixture；runtime 未接入前保持 fixture） */
   dataSource: DataSourceMode;
   /** 主题（写 <html data-theme>） */
@@ -59,7 +57,6 @@ export const DEFAULT_SETTINGS: FlowSettings = {
   autoplay: true,
   rateMemory: true,
   rate: 1,
-  adult: false,
   dataSource: "fixture",
   theme: "dark",
 };
@@ -79,7 +76,8 @@ function readStored(): Record<string, unknown> {
   }
 }
 
-/** 读设置：逐字段校验，坏值回落默认（存储不可用也回落默认） */
+/** 读设置：逐字段校验，坏值回落默认（存储不可用也回落默认）。
+ * 旧数据里残留的已删除字段（成人开关）一律不读不写 —— 下次 saveSettings 合并时自然被淘汰。 */
 export function loadSettings(): FlowSettings {
   const r = readStored();
   const startup =
@@ -98,7 +96,6 @@ export function loadSettings(): FlowSettings {
     autoplay: typeof r.autoplay === "boolean" ? r.autoplay : true,
     rateMemory: typeof r.rateMemory === "boolean" ? r.rateMemory : true,
     rate,
-    adult: r.adult === true,
     dataSource,
     theme,
   };

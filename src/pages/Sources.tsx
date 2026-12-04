@@ -54,6 +54,11 @@ export type PreviewState = {
   origin: string;
   entries: SourceEntry[];
   checked: boolean[];
+  /**
+   * 每行的补充说明（深链 `ppp://add?src=…` 导入用）：条目数 + 来源域名 + 「下载并安装」警示。
+   * 通道 ① / ③ 不传（`e.description` 已够），字段可选故不改既有行为。
+   */
+  notes?: (string | null)[];
 };
 
 function tierText(s: SourceEntry): string {
@@ -68,9 +73,9 @@ function verifyText(s: SourceEntry): string {
       : "校验未通过";
 }
 
-/* ---------------- 导入预览弹层（通道 ① / ③ 共用） ---------------- */
+/* ---------------- 导入预览弹层（通道 ① / ③ / ppp:// 深链 共用） ---------------- */
 
-function PreviewModal({
+export function PreviewModal({
   preview,
   list,
   onCheck,
@@ -142,6 +147,14 @@ function PreviewModal({
                     </span>
                     <span className="src-preview-desc">
                       {e.description || "（无简介）"}
+                      {preview.notes?.[i] ? (
+                        <>
+                          {" · "}
+                          <span data-testid={`preview-note-${i}`}>
+                            {preview.notes[i]}
+                          </span>
+                        </>
+                      ) : null}
                     </span>
                   </span>
                 </label>

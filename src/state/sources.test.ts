@@ -1,0 +1,192 @@
+/**
+ * gray 源可见性 + 设置页成人开关删除（Kevin 裁决，2026-12-04）：
+ *  1. gray 源**只在隐藏模式可见**：普通 / 无痕下 `visibleSources()` / `isSourceVisible()`
+ *     一律排除 gray，隐藏态才放行（enabled / deleted 两道闸在任何模式下都优先）；
+ *  2. 设置里**没有**成人内容开关：`FlowSettings` 无 `adult` 字段，旧数据里的 `adult`
+ *     键读时忽略、写时被淘汰；
+ *  3. 快捷键区只展示老板键 Ctrl+Q（文案含「固定」），整个小节没有任何输入控件。
+ *
+ * node 环境没有 localStorage → 本文件注入一份内存实现（只挂本文件的 globalThis）。
+ * 项目未装 @types/node（tsconfig lib = ES2021 + DOM）→ node:fs / node:url 走
+ * **非字面量 specifier 的动态 import**：运行期由 Node 解析，编译期不需要 node 类型。
+ */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { setMode, type Mode } from "./mode";
+import { BUILTIN_SOURCES, grayVisible, isSourceVisible, visibleSources } from "./sources";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./settings";
+
+/** Storage 同形的内存实现（getItem 缺键返回 null，与浏览器一致） */
+class MemStorage {
+  private m = new Map<string, string>();
+  get length(): number {
+    return this.m.size;
+  }
+  clear(): void {
+    this.m.clear();
+  }
+  getItem(key: string): string | null {
+    return this.m.has(key) ? (this.m.get(key) as string) : null;
+  }
+  key(index: number): string | null {
+    return Array.from(this.m.keys())[index] ?? null;
+  }
+  removeItem(key: string): void {
+    this.m.delete(key);
+  }
+  setItem(key: string, value: string): void {
+    this.m.set(key, String(value));
+  }
+}
+
+const store = new MemStorage();
+const glob = globalThis as { localStorage?: unknown };
+
+function seedRegistry(): void {
+  // 与 ensureSeeded() 同一口径：把内置源（含 gray 的 demo-gray）整批写进注册表
+  store.setItem("flow.sources", JSON.stringify(BUILTIN_SOURCES.map((s) => ({ ...s }))));
+}
+
+/** 非字面量 specifier：绕开「无 @types/node」的模块解析，运行期仍是原生 import */
+async function nodeMod<T>(name: string): Promise<T> {
+  const spec = ["node", name].join(":");
+  return (await import(spec)) as T;
+}
+
+/** 读仓库里的源码文本（grep 断言用） */
+async function readSource(rel: string): Promise<string> {
+  const fs = await nodeMod<{ readFileSync: (p: string, enc: "utf8") => string }>("fs");
+  const url = await nodeMod<{ fileURLToPath: (u: URL | string) => string }>("url");
+  return fs.readFileSync(url.fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+}
+
+const SETTINGS_TSX = "../pages/Settings.tsx";
+const SETTINGS_TS = "./settings.ts";
+
+beforeEach(() => {
+  glob.localStorage = store;
+  store.clear();
+  setMode("normal");
+});
+
+afterEach(() => {
+  setMode("normal");
+  store.clear();
+  delete glob.localStorage;
+});
+
+describe("gray 源可见性：只在隐藏模式可见", () => {
+  const CASES: { mode: Mode; gray: boolean }[] = [
+    { mode: "normal", gray: false },
+    { mode: "incognito", gray: false },
+    { mode: "hidden", gray: true },
+  ];
+
+  beforeEach(seedRegistry);
+
+  for (const c of CASES) {
+    it(`${c.mode}：grayVisible()=${c.gray}，首页源集合${c.gray ? "含" : "不含"} demo-gray，safe 源恒在`, () => {
+      setMode(c.mode);
+      expect(grayVisible()).toBe(c.gray);
+
+      const ids = visibleSources().map((s) => s.peerId);
+      expect(ids).toContain("demo-a");
+      expect(ids).toContain("demo-b");
+      expect(ids).toContain("demo-peer-local");
+      expect(ids.includes("demo-gray")).toBe(c.gray);
+
+      // 单源口径与集合口径必须一致
+      expect(isSourceVisible("demo-gray")).toBe(c.gray);
+      expect(isSourceVisible("demo-a")).toBe(true);
+      expect(isSourceVisible("demo-b")).toBe(true);
+    });
+  }
+
+  it("enabled / deleted 两道闸优先于模式：停用或删除的 gray 源在隐藏态也不可见", () => {
+    store.setItem(
+      "flow.sources",
+      JSON.stringify(
+        BUILTIN_SOURCES.map((s) =>
+          s.peerId === "demo-gray" ? { ...s, enabled: false } : { ...s },
+        ),
+      ),
+    );
+    setMode("hidden");
+    expect(isSourceVisible("demo-gray")).toBe(false);
+    expect(visibleSources().map((s) => s.peerId)).not.toContain("demo-gray");
+
+    store.setItem(
+      "flow.sources",
+      JSON.stringify(BUILTIN_SOURCES.map((s) => ({ ...s, deleted: true }))),
+    );
+    setMode("hidden");
+    expect(isSourceVisible("demo-gray")).toBe(false);
+    expect(visibleSources()).toEqual([]);
+  });
+
+  it("注册表为空（还没进过源管理）时按内置源风险判：gray 只在隐藏态可见", () => {
+    for (const [mode, want] of [
+      ["normal", false],
+      ["incognito", false],
+      ["hidden", true],
+    ] as [Mode, boolean][]) {
+      setMode(mode);
+      expect(isSourceVisible("demo-gray")).toBe(want);
+      expect(isSourceVisible("demo-a")).toBe(true);
+    }
+  });
+});
+
+describe("设置：成人内容开关已删除", () => {
+  it("DEFAULT_SETTINGS / loadSettings 都没有 adult 字段", () => {
+    expect(DEFAULT_SETTINGS).not.toHaveProperty("adult");
+    expect(Object.keys(loadSettings()).sort()).toEqual(
+      Object.keys(DEFAULT_SETTINGS).sort(),
+    );
+    expect(loadSettings()).not.toHaveProperty("adult");
+  });
+
+  it("旧数据里的 adult 键被忽略，且下一次写入即被淘汰", () => {
+    store.setItem(
+      "flow.settings",
+      JSON.stringify({ ...DEFAULT_SETTINGS, adult: true, junk: "x" }),
+    );
+    const loaded = loadSettings();
+    expect(loaded).not.toHaveProperty("adult");
+
+    const next = saveSettings({ autoplay: false });
+    expect(next).not.toHaveProperty("adult");
+    const raw = JSON.parse(store.getItem("flow.settings") as string) as Record<string, unknown>;
+    expect(raw).not.toHaveProperty("adult");
+    expect(raw.autoplay).toBe(false);
+  });
+
+  it("grep 断言：settings.ts 与 Settings.tsx 里不再出现成人开关", async () => {
+    expect(await readSource(SETTINGS_TS)).not.toMatch(/\badult\b/i);
+    expect(await readSource(SETTINGS_TSX)).not.toMatch(/\badult\b/i);
+    expect(await readSource(SETTINGS_TSX)).not.toMatch(/set-adult/i);
+  });
+});
+
+describe("设置：老板键 Ctrl+Q 固定不可改（只展示）", () => {
+  it("快捷键小节文案含「固定」，且整节没有任何输入控件", async () => {
+    const src = await readSource(SETTINGS_TSX);
+    const start = src.indexOf('data-testid="set-shortcuts"');
+    const end = src.indexOf('data-testid="set-about"');
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+
+    const section = src.slice(start, end);
+    expect(section).toContain("Ctrl");
+    expect(section).toContain("Q");
+    expect(section).toMatch(/固定/);
+    expect(section).toMatch(/不可改|只展示/);
+    // 只展示 ⇒ 不许有 input / select / textarea / 按钮 / 可编辑区
+    expect(section).not.toMatch(/<(input|select|textarea)\b/i);
+    expect(section).not.toMatch(/<button\b/i);
+    expect(section).not.toMatch(/contentEditable/i);
+    // 老板键那一行的抓手：SHORTCUTS 常量里有 sc-boss，渲染处按 testid 输出
+    expect(src).toContain('testid: "sc-boss"');
+    expect(section).toContain("data-testid={s.testid}");
+    expect(section).toContain('data-testid="sc-boss-fixed"');
+  });
+});

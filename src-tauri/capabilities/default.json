@@ -2,5 +2,9 @@
   "identifier": "default",
   "description": "默认窗口能力（M1 只用 app 自有 command）",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "global-shortcut:allow-is-registered",
+    "deep-link:allow-get-current"
+  ]
 }

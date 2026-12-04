@@ -17,7 +17,8 @@ import {
   type SortKey,
 } from "../data";
 import { loadGridCols, type GridCols } from "../state/settings";
-import { ADULT_CHANGED_EVENT, isSourceVisible } from "../state/sources";
+import { isSourceVisible } from "../state/sources";
+import { subscribeMode } from "../state/mode";
 import PosterCard, { posterData } from "../components/PosterCard";
 import {
   IconChevronLeft,
@@ -368,15 +369,11 @@ function CategoryGrid({
 }
 
 export default function Category() {
-  /** 可用源分栏：停用 / 删除的源、以及成人开关关着时的 gray 源，都即时消失（全部不可用 → 空态） */
+  /** 可用源分栏：停用 / 删除的源、以及非隐藏态的 gray 源，都即时消失（全部不可用 → 空态） */
   const peers = BROWSE_PEERS.filter((p) => isSourceVisible(p.peerId));
-  // 成人开关即时生效：设置页切换 → CustomEvent → 重算源分栏（无需刷新页面）
+  // 模式即时生效：切到隐藏态 → gray 源分栏出现；退出隐藏 → 立即消失（直连 subscribeMode）
   const [, setTick] = useState(0);
-  useEffect(() => {
-    const sync = () => setTick((n) => n + 1);
-    window.addEventListener(ADULT_CHANGED_EVENT, sync);
-    return () => window.removeEventListener(ADULT_CHANGED_EVENT, sync);
-  }, []);
+  useEffect(() => subscribeMode(() => setTick((n) => n + 1)), []);
   const [picked, setPicked] = useState(BROWSE_PEERS[0].peerId);
   const peerId = peers.some((p) => p.peerId === picked)
     ? picked

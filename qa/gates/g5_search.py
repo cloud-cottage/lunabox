@@ -7,13 +7,14 @@
     综合（all）首栏合并卡 badge = 「2 个来源」。
 
 数据事实（src/fixtures/browse.ts）：
-    可搜源 demo-a / demo-b（demo-b = gray）；搜「示例剧集」两源都命中同名同 type 条目 → 合并卡；
+    可搜源 demo-a / demo-b（**demo-b = safe**，Kevin 裁决：成人内容默认开启、gray 源只在隐藏模式显示）；
+    搜「示例剧集」两源都命中同名同 type 条目 → 合并卡；
     demo-b 缺 num%6==0 的 4 条，所以合并卡既有 2 来源也有 1 来源（断言存在 2 来源即可）。
+    gray 源 demo-gray 在普通态不可见，不会进可搜集合 /合并卡。
 
-夹具修正（2026-12-04 Neng 复检，只改 qa/**）：
-    * **多源门先种 adult=true**：UI-3c 把成人开关接进了可见性（visibleSources()：gray 默认隐藏），
-      不种的话 demo-b 根本不在 DOM 里 —— scope-peer-demo-b 点不到、合并卡也永远只有 1 个来源。
-      storage_reset() 清 flow.* 之后必须重新 seed_adult()（保留其它字段、只把 adult 置 true）。
+夹具修正（2026-12-04 Neng 复检，只改 qa/**；2026-12-04 Kong 复改）：
+    * **不再种 adult 开关**：设置里的成人开关已删除，demo-b 本身是 safe 源，
+      storage_reset() 后直接跑即可 —— seed_adult() 已废弃（种了也会被 loadSettings 忽略）。
     * **multi 档要真勾两个源**：上一任把「勾第二个源」写在 all 档之后（mode 已是 all，整段被跳过），
       等于从没断言过；现在顺序改为 single → multi（逐个点缺的 peer，断言 peerIds.length===2）→ all。
     * **选择器先探到再用**：scope-* / grid-all 等一律 require()，探不到 → SKIP + DOM 片段，不崩门。
@@ -36,7 +37,6 @@ from cdp import (  # noqa: E402
     CDPError,
     SelectorMissing,
     require,
-    seed_adult,
     settle,
     storage_reset,
     text_of,
@@ -103,8 +103,7 @@ def main() -> int:
         c.set_viewport(1280, 800)
         c.navigate(a.base + "/")
         storage_reset(c)
-        # 多源门：先种 adult=true（gray 源 demo-b 才会进 DOM /进可搜集合）
-        seeded = seed_adult(c)
+        # 多源门不再种开关：demo-b 本身是 safe 源（成人开关已删除，gray 源只在隐藏模式可见）
 
         # ---- 1) 历史：22 条（首尾同词）→ 界面 20 条、去重置顶 ----
         hist = ["顶置词"] + ["词%02d" % i for i in range(1, 21)] + ["顶置词"]  # 22 条
@@ -199,7 +198,7 @@ def main() -> int:
 
         reading = (
             f"历史 {len(hist)}→{len(chip_list)}（首条={chip_list[0] if chip_list else '—'}，计数={hist_count}）；"
-            f"seeded={seeded}；{' '.join(mode_readings)}；合并 badge={badge_list[:3]!r} {count_all}"
+            f"mode=normal（demo-b=safe，未种开关）；{' '.join(mode_readings)}；合并 badge={badge_list[:3]!r} {count_all}"
         )
         if problems:
             return emit("FAIL", " | ".join(problems) + " || " + reading)
