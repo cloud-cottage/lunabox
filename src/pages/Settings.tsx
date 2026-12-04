@@ -174,20 +174,50 @@ export default function Settings() {
     setS(saveSettings(patch));
   };
 
-  /** 网络诊断：读宿主 proxy_info（浏览器预览下不可用 → 如实报未就绪） */
+  /**
+   * 网络诊断：不止读 proxy_info，还要**真的走一遍 webview → 本地代理 → 上游**。
+   * 三段分段计时并逐段报错，这样「播不了」能立刻归因到具体一层：
+   *   ① IPC（proxy_info）  ② webview 访问 127.0.0.1（ATS/CORS/mixed-content）  ③ 代理拉上游
+   */
   const runDiag = async () => {
     setDiag("诊断中…");
+    const lines: string[] = [];
+    let port = 0;
+    let token = "";
     try {
       const { invoke } = await import("@tauri-apps/api/core");
       const info = await invoke<{ port: number; token: string }>("proxy_info");
-      setDiag(
-        `本地代理就绪：127.0.0.1:${info.port} · token ${info.token.slice(0, 8)}…（已就绪）`,
-      );
+      port = info.port;
+      token = info.token;
+      lines.push(`① IPC：就绪 · 127.0.0.1:${port} · token ${token.slice(0, 8)}…`);
     } catch (e) {
       setDiag(
-        `本地代理未就绪（浏览器预览无宿主）：${e instanceof Error ? e.message : String(e)}`,
+        `① IPC 失败（浏览器预览无宿主）：${e instanceof Error ? e.message : String(e)}`,
       );
+      return;
     }
+
+    const timed = async (label: string, url: string): Promise<void> => {
+      const t0 = performance.now();
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        const ms = Math.round(performance.now() - t0);
+        const text = (await res.text()).slice(0, 60).replace(/\s+/g, " ");
+        lines.push(`${label}：HTTP ${res.status} · ${ms}ms · ${text}`);
+      } catch (e) {
+        const ms = Math.round(performance.now() - t0);
+        const ev = e as { name?: string; message?: string };
+        lines.push(`${label}：请求失败 · ${ms}ms · ${ev?.name ?? "Error"}: ${ev?.message ?? e}`);
+      }
+    };
+
+    await timed("② webview→代理（healthz）", `http://127.0.0.1:${port}/healthz`);
+    const probe = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
+    await timed(
+      "③ 代理→上游（m3u8）",
+      `http://127.0.0.1:${port}/p?u=${encodeURIComponent(probe)}&t=${token}`,
+    );
+    setDiag(lines.join("\n"));
   };
 
   /** 熔断快照：按 peer × 能力列出（fixture 档恒为空） */

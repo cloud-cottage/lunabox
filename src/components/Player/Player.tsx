@@ -13,7 +13,13 @@ import { useProgress } from "./useProgress";
 import { useShortcuts } from "./useShortcuts";
 import type { PppSubtitle } from "../../data";
 
-type HlsErr = { fatal?: boolean; type?: string; details?: string };
+type HlsErr = {
+  fatal?: boolean;
+  type?: string;
+  details?: string;
+  /** 网络类错误的响应（hls.js 会挂在这里；HTTP 0 通常是连接被拒/被拦） */
+  response?: { code?: number; text?: string };
+};
 
 /**
  * DEV 诊断入口（**保留，不要删**）：Hls 关键事件 + 实例状态打到
@@ -408,9 +414,12 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       const d = data as HlsErr;
       push("ERROR", { type: d.type, details: d.details, fatal: d.fatal });
       if (d.fatal) {
-        cbRef.current.onMediaError?.(
-          `HLS 播放失败（${d.type ?? "?"}），已切回演示占位`,
-        );
+        // 错误信息要能自证：类型 + 细节 + HTTP 状态 + 上游片段，
+        // 否则「networkError」既分不清是源不可达、被策略拦，还是代理没通。
+        const http = d.response?.code ? `HTTP ${d.response.code}` : "";
+        const body = d.response?.text ? d.response.text.slice(0, 80).replace(/\s+/g, " ") : "";
+        const parts = [d.type ?? "?", d.details ?? "", http, body].filter(Boolean);
+        cbRef.current.onMediaError?.(`HLS 播放失败：${parts.join(" · ")}`);
       }
     });
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
