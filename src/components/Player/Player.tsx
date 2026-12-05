@@ -127,6 +127,11 @@ type Props = {
   onEnded?: () => void;
   onPrev?: () => void;
   onNext?: () => void;
+  /**
+   * 连续双击 ↑/↓（350ms 窗口内同方向两下）⇒ 换片；判定在 `useShortcuts` 内部
+   * （唯一一份）。不传 ⇒ 双击退化为两次单按亮度（不吞键、不报错）。
+   */
+  onSwitchBy?: (delta: number) => void;
   /** 演示占位（无宿主代理 / 播放出错） */
   demo?: boolean;
   /** 占位文案（错误信息优先） */
@@ -158,6 +163,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     onEnded,
     onPrev,
     onNext,
+    onSwitchBy,
     demo = false,
     demoHint = "",
     demoAction,
@@ -380,6 +386,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     onToggleMute: toggleMute,
     onToggleFullscreen: toggleFullscreen,
     onBrightnessBy: brightnessBy,
+    onSwitchBy,
   });
 
   // 经本地媒体流播放：**只随 `stream` 变**。

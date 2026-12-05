@@ -356,9 +356,10 @@ export default function Home() {
     setEpIndex(ep);
   }, []);
 
-  // Ctrl+↑/↓ 切换作品（输入框聚焦时不拦截；锁定时由 step 拦截）。
-  // 必须显式判 `ctrlKey && !metaKey && !altKey`：裸 ↑/↓ 现在归播放器调亮度，
-  // ⌘/⌥+方向键是系统与浏览器的语义，一律不拿来切片。
+  // Ctrl+↑/↓ = **次选**触发器（主口径是播放器内的连续双击 ↑/↓，见 useShortcuts）。
+  // 输入框聚焦时不拦截；锁定时由 step 拦截。必须显式判 `ctrlKey && !metaKey && !altKey`：
+  // 裸 ↑/↓ 归播放器（单按亮度 / 双击换片），⌘/⌥+方向键是系统与浏览器的语义，
+  // 一律不拿来切片；本监听与双击判定各看各的修饰键，互不串台。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = document.activeElement;
@@ -599,6 +600,7 @@ export default function Home() {
           onEnded={() => step(1)}
           onPrev={() => step(-1)}
           onNext={() => step(1)}
+          onSwitchBy={(d) => step(d)}
         />
 
         <p
@@ -671,7 +673,7 @@ export default function Home() {
             >
               <IconChevronUp />
             </button>
-            <span>Ctrl+↑↓ / 滚轮切换作品</span>
+            <span>双击 ↑↓ / 滚轮切换作品</span>
             <button
               type="button"
               className="stage-step"
