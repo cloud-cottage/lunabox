@@ -109,11 +109,6 @@ export default function Shell({ children }: { children: ReactNode }) {
     inputRef.current?.select();
   }, [wantFocus]);
 
-  // 无痕 / 隐藏：侧栏默认折叠（只在进入隐私态时收一次，用户随后可自行展开）
-  useEffect(() => {
-    if (privacy) setCollapsed(true);
-  }, [privacy]);
-
   // 模式事件：Tauri `mode-action`（Rust 全局热键）+ 浏览器 keydown 兜底（仅本地调试）。
   // 浏览器预览下 listen 必然 reject → 静默降级，不报错、不打断渲染。
   useEffect(() => {
