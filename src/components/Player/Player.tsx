@@ -50,6 +50,30 @@ function hlsLog(entry: Record<string, unknown>): void {
 }
 
 /**
+ * 这条流要不要走原生 `<video>`（不走 hls.js）。
+ *
+ * 判据优先级：**显式 `format`** > 解出代理 URL 里的上游路径后缀。
+ * mp4/webm/mov 这类单文件流喂给 hls.js 只会 `manifestLoadError / manifestLoadTimeOut`
+ * （hls.js 只会读 m3u8），必须交给原生媒体栈 —— 播放/暂停/进度/画面亮度全都照旧生效。
+ */
+export function preferNativePlayback(stream: string, format?: string): boolean {
+  const raw = (format ?? "").toLowerCase();
+  if (raw === "hls" || raw.includes("mpegurl")) return false;
+  if (raw === "mp4" || raw === "m4v" || raw === "webm" || raw === "mov") return true;
+  // 没有 format：从代理 URL 的 `u=` 参数还原上游地址再判后缀
+  let upstream = stream;
+  try {
+    const parsed = new URL(stream);
+    if (parsed.pathname === "/p") upstream = parsed.searchParams.get("u") ?? stream;
+  } catch {
+    /* 相对地址/非法 URL：按原串判 */
+  }
+  const path = upstream.split("?")[0].split("#")[0].toLowerCase();
+  if (path.endsWith(".m3u8")) return false;
+  return /\.(mp4|m4v|webm|mov)$/.test(path);
+}
+
+/**
  * `hls.state`：1.7.x 的 `Hls` 类型上没有公开 state（只有 `loadingEnabled`），
  * 真正的状态机在内部 `streamController.state`（IDLE/STARTING/PARSING/…）——
  * 直接读运行时属性即可（诊断用途，类型上兜底成 "n/a"）。
@@ -120,6 +144,12 @@ export type PlayerHandle = {
 type Props = {
   /** 候选流地址；空串 = 无可用源（演示占位） */
   stream: string;
+  /**
+   * 流的封装格式（来自 `pb.streams[0].format`：`hls` / `mp4` …）。
+   * **必须传**：mp4 走原生 `<video>`，喂给 hls.js 只会 `manifestLoadTimeOut`
+   * （bilibili 的播放地址就是单条 mp4）。缺省时按 URL 猜（见 `preferNative`）。
+   */
+  streamFormat?: string;
   /** 当前集 urn（进度键：`flow.progress:<urn>`） */
   urn: string;
   /** 当前集标题（播放器可访问名） */
@@ -158,6 +188,7 @@ type Props = {
 const Player = forwardRef<PlayerHandle, Props>(function Player(
   {
     stream,
+    streamFormat,
     urn,
     title,
     onEnded,
@@ -405,6 +436,33 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       hlsLog({ ev: "no_video_node", id: ++hlsSeq, state: "n/a", stream });
       return;
     }
+    // ---- 单文件流（mp4/webm…）：交给原生媒体栈，绝不喂 hls.js ----
+    // hls.js 只读 m3u8；喂 mp4 的结果就是 `manifestLoadError / manifestLoadTimeOut`，
+    // 而错误面看起来像「网络问题」，实际是选错了装载器（bilibili 就是单条 mp4）。
+    if (preferNativePlayback(stream, streamFormat)) {
+      const route = /^http:\/\/127\.0\.0\.1:(\d+)\/p\?/.exec(stream)?.[1];
+      hlsLog({ ev: "native", id: ++hlsSeq, state: "n/a", stream, format: streamFormat ?? "(auto)" });
+      const onError = () => {
+        const code = video.error?.code;
+        cbRef.current.onMediaError?.(
+          `原生播放失败：code=${code ?? "?"} · 通路=${route ? `代理:${route}` : "直连"} · 流=${stream.slice(0, 120)}`,
+        );
+      };
+      video.addEventListener("error", onError);
+      attachedNodeRef.current = video;
+      video.src = stream;
+      video.load();
+      if (playingRef.current) video.play().catch(() => undefined);
+      return () => {
+        video.removeEventListener("error", onError);
+        video.removeAttribute("src");
+        try {
+          video.load();
+        } catch {
+          /* 节点已卸载：忽略 */
+        }
+      };
+    }
     if (!Hls.isSupported()) {
       cbRef.current.onMediaError?.(NO_MEDIA_SOURCE_MSG);
       return;
@@ -648,7 +706,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       push("destroy");
       hls.destroy();
     };
-  }, [stream]);
+  }, [stream, streamFormat]);
 
   useImperativeHandle(
     ref,

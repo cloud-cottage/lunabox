@@ -167,6 +167,8 @@ export default function Search() {
   const [pb, setPb] = useState<{
     urn: string;
     url: string;
+    /** 插件声明的封装格式（streams[0].format）：mp4 必须走原生 <video> */
+    format?: string;
     /** 插件声明的 Referer（streams[0].headers.Referer）→ 编进代理 `&r=` */
     referer?: string;
     loading: boolean;
@@ -485,6 +487,7 @@ export default function Search() {
           urn: target,
           url,
           referer: refererOf(res.streams[0]?.headers),
+          format: res.streams[0]?.format,
           loading: false,
           err: url ? null : "该条目没有可用播放地址",
           retryNow: false,
@@ -588,6 +591,7 @@ export default function Search() {
           ) : null}
           <Player
             stream={stream}
+            streamFormat={pb.format}
             urn={playUrn}
             title={playing.title}
             demo={!stream}

@@ -464,20 +464,27 @@ export default function Library() {
    * 解析失败 / 插件没声明 ⇒ 不带（不报错、不打断播放）。
    */
   const [playReferer, setPlayReferer] = useState<string | undefined>(undefined);
+  /** 同一次解析里把 `format` 也留下：mp4 必须走原生 <video>（喂 hls.js 只会 manifestLoadTimeOut） */
+  const [playFormat, setPlayFormat] = useState<string | undefined>(undefined);
   const runtimeMode = isRuntimeData();
   useEffect(() => {
     if (!runtimeMode || !playing) {
       setPlayReferer(undefined);
+      setPlayFormat(undefined);
       return;
     }
     let alive = true;
     const urn = playing.urn;
     getPlayback(urn)
       .then((res) => {
-        if (alive) setPlayReferer(refererOf(res.streams[0]?.headers));
+        if (!alive) return;
+        setPlayReferer(refererOf(res.streams[0]?.headers));
+        setPlayFormat(res.streams[0]?.format);
       })
       .catch(() => {
-        if (alive) setPlayReferer(undefined);
+        if (!alive) return;
+        setPlayReferer(undefined);
+        setPlayFormat(undefined);
       });
     return () => {
       alive = false;
@@ -562,6 +569,7 @@ export default function Library() {
         <div className="player-box">
           <Player
             stream={stream}
+            streamFormat={playFormat}
             urn={playing.urn}
             title={playing.title}
             demo={!stream}

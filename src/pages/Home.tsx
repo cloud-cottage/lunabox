@@ -558,6 +558,7 @@ export default function Home() {
         <Player
           ref={playerRef}
           stream={stream}
+          streamFormat={runtimeMode ? rtStreams[0]?.format : undefined}
           urn={urn}
           title={item.title}
           demo={demo}
