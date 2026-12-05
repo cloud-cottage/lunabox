@@ -23,7 +23,8 @@
  *  - 深链不携带任何凭据；`src` 只接受 https（拒绝 http/file/data、userinfo、字面 IP、回环/内网）。
  */
 import { invoke } from "@tauri-apps/api/core";
-import { assertFetchableUrl, buildUrn, parseUrn } from "@ppp/core";
+import { assertFetchableUrl } from "@ppp/core";
+import { entryUri, isAdultUri, letterKind, parseEntryUri } from "./ppp-addr";
 import {
   createStaticPeer,
   isStaticDoc,
@@ -153,9 +154,9 @@ const REJECTED_HOSTS = ["add", "import"];
  *   ① 整串 ≤4096 且 `src` 1–5 → ② 每个 `src` 只 `decodeURIComponent` 一次且不抛
  *   → ③ 必须 https（拒 http/file/data、userinfo、字面 IP、回环/内网）→ ⑥⑦ 抓取期再判（2 MiB / UTF-8）。
  *
- * 播放形态（v1 §三）：
- *   ① `new URL()` 可解析 → ② `ppp:` → ③ host / itemId 非空且无多余段
- *   → ④ 百分号解码不抛 → ⑤ `parseUrn()` 复核 → ⑥ peer 存在 → ⑦ 长度上限。
+ * 播放形态（ppp v1.0 §三）：
+ *   ① `new URL()` 可解析 → ② `ppp:` → ③ 首段为条目字母且其后恰两段
+ *   → ④ 百分号解码不抛 → ⑤ `parseEntryUri()`（core 复核字母/语法/参数）→ ⑥ peer 存在 → ⑦ 长度上限。
  */
 export function parseDeepLink(
   input: string,
@@ -184,67 +185,20 @@ export function parseDeepLink(
   // 否则 `ppp://bilibili.vod/BV1xx` 会被当成 `https://bilibili.vod/BV1xx` 去抓，
   // 条目分享与定点播放全部失效。
   // 裁决二（v0.7.1 废除，2026-12-05，无历史数据故不做兼容）：`add` / `import` 不再接受。
-  if (host === "x") return parseAdultLink(input, url, hasPeer);
-  if (host === "i") return parseImportUri(input, url);
-  if (host === "a") return parseImport(input, url);
   if (REJECTED_HOSTS.includes(host)) return { ok: false, reason: "malformed" };
-  // 单字母 host 一律属保留路由空间（防抢注与路由歧义）：非 `i`/`a` ⇒ malformed
-  if (/^[a-z]$/.test(host)) return { ok: false, reason: "malformed" };
-  // 其余（单标签或带点号的 host）一律按条目寻址：peerId + itemId
-  return parsePlay(input, url, hasPeer);
-}
-
-/**
- * ppp v0.8 `ppp://x…`：`x` 作为 authority 承担两种角色，**靠 path 有无区分**
- * （Kevin 2026-12-05：`x/i/` 冗余；`x/<host>/<path>` 会和成人条目地址撞车，故导入走 query）：
- *  - **无 path**（`pathname` 为 `""` / `"/"`）⇒ 成人导入：
- *    `ppp://x?src=…[&src=…][&sha256=…][&label=…]` —— 校验口径与 `ppp://a?src=…`
- *    **完全一致**（同一段 `parseImport`），结果多一个 `adult:true`；
- *  - **有 path** ⇒ 成人条目：`ppp://x/<peerId>/<itemId>[#ep]` —— **只剥一层**，
- *    剥后必须是合法**条目**地址（`kind === "play"`）。
- * 拒绝（无历史数据，一律 `malformed`，不做兼容）：
- *  - `ppp://x/a?src=…`、`ppp://x/i/…`：旧写法已废 —— `a` / `i` 现在只是普通 path 段，
- *    剥后属单字母保留路由 / 非条目地址 ⇒ `malformed`；
- *  - `ppp://x`、`ppp://x/`（无 path 又没有 `src`）、`ppp://x/x/…`（等于剥两层）、
- *    `ppp://x//…`（剥后空 host）⇒ `malformed`；
- *  - 剥后交给内层条目校验失败（`unknown-peer` 等）⇒ 原样透传。
- * 刻意**不认** `?mature=1`：成人判定只看这一层前缀，query 进内层后按未知参数忽略。
- */
-function parseAdultLink(
-  input: string,
-  url: URL,
-  hasPeer: HasPeer,
-): ParsedDeepLink {
-  if (input.length > MAX_IMPORT_URL) return { ok: false, reason: "malformed" };
-  const path = url.pathname;
-  // ① 无 path ⇒ 成人导入：与 `ppp://a?src=…` 同一套校验（长度 / src 个数 / 出口策略 / sha256）
-  if (path === "" || path === "/") {
-    // v0.8.1：成人导入**不得**带 fragment（规范给 INVALID_URI；客户端统一归 malformed）
-    if (url.hash) return { ok: false, reason: "malformed" };
-    const parsed = parseImport(input, url);
-    return parsed.ok ? { ...parsed, adult: true } : parsed;
+  // ---- ppp v1.0：`ppp://` 之后的第一段**恒为评级字母**（条目 12 / 导入 12，§3.1）----
+  // 字母同时给出两件事：这串是「条目」还是「导入」，以及评级（NC-17 的 u/v/w/x 即成人）。
+  // 裸地址 `ppp://<peerId>/<itemId>` 已废除 ⇒ 首段不是合法字母一律 malformed。
+  const kind = letterKind(input);
+  if (kind === "import") {
+    const adult = isAdultUri(input);
+    const path = url.pathname;
+    const noPath = path === "" || path === "/";
+    const parsed = noPath ? parseImport(input, url) : parseImportUri(input, url);
+    return parsed.ok && adult ? { ...parsed, adult: true } : parsed;
   }
-  // ② 有 path ⇒ 成人条目：只去掉一个前导 `/`（`ppp://x//…` 剩下的前导 `/` ⇒ 空 host ⇒ 内层拒绝）
-  const rest = path.startsWith("/") ? path.slice(1) : path;
-  if (!rest) return { ok: false, reason: "malformed" };
-  // query / fragment 随内层地址走（条目地址的 `#ep` 是分集）
-  const inner = `ppp://${rest}${url.search}${url.hash}`;
-  let innerUrl: URL;
-  try {
-    innerUrl = new URL(inner);
-  } catch {
-    return { ok: false, reason: "malformed" };
-  }
-  const innerHost = innerUrl.hostname.toLowerCase();
-  // 只剥一层：内层再是 `x` 就是 `ppp://x/x/…` ⇒ 拒绝（防「剥到能解析为止」的递归放行）
-  if (innerHost === "x") return { ok: false, reason: "malformed" };
-  // 旧导入写法（`x/a?…` / `x/i/…`）已废：单字母 host 属保留路由 ⇒ 一律 malformed，不当导入放行
-  if (/^[a-z]$/.test(innerHost)) return { ok: false, reason: "malformed" };
-  const parsed = parseDeepLink(inner, hasPeer);
-  if (!parsed.ok) return parsed; // 内层拒绝码原样透传（unknown-peer 等）
-  // 路径形态只认条目地址：剥后成了别的形态（不该走到）⇒ malformed，绝不悄悄变成导入
-  if (parsed.kind !== "play") return { ok: false, reason: "malformed" };
-  return { ...parsed, adult: true };
+  if (kind === "item") return parsePlay(input, url, hasPeer, isAdultUri(input));
+  return { ok: false, reason: "malformed" };
 }
 
 /** 目标唯一化：把 `ppp://i/<host>/<path>` 还原成等价的 https 地址 */
@@ -285,6 +239,8 @@ function parseImportUri(input: string, url: URL): ParsedDeepLink {
 function parseImport(input: string, url: URL): ParsedDeepLink {
   // ① 整串长度 + src 个数
   if (input.length > MAX_IMPORT_URL) return { ok: false, reason: "malformed" };
+  // 导入 query 形态不带 fragment（fragment 属条目分集语义；规范给 INVALID_URI）
+  if (url.hash) return { ok: false, reason: "malformed" };
   const raws = rawValues(url.search, "src");
   if (raws.length === 0) return { ok: false, reason: "malformed" };
   if (raws.length > MAX_SOURCES) return { ok: false, reason: "too-many" };
@@ -365,14 +321,20 @@ function rawValues(search: string, key: string): string[] {
   return out;
 }
 
-/** 播放形态校验（v1 §三 七条，顺序固定） */
-function parsePlay(input: string, url: URL, hasPeer: HasPeer): ParsedDeepLink {
-  // ③ 结构：host（peerId）非空、pathname 只去掉**一个**前导 `/` 后非空且不含额外 `/`
-  //    （`ppp://peer//item` 的第二个斜杠必须留下 ⇒ 多余段判 malformed）
-  const host = url.host;
+/**
+ * 播放形态校验（v1.0 §三：首段是评级字母，peerId 下移到 path 第一段）。
+ * `ppp://<条目字母>/<peerId>/<itemId>[#<episodeId>][?params]`
+ */
+function parsePlay(
+  input: string,
+  url: URL,
+  hasPeer: HasPeer,
+  adult: boolean,
+): ParsedDeepLink {
+  // ③ 结构：字母之后必须恰是两段（`ppp://b/peer` 与 `ppp://b/peer/item/x` 都算多余 / 缺段）
   const path = url.pathname.startsWith("/") ? url.pathname.slice(1) : url.pathname;
-  const itemRaw = path;
-  if (!host || !itemRaw || itemRaw.includes("/")) {
+  const segs = path.split("/");
+  if (segs.length !== 2 || !segs[0] || !segs[1]) {
     return { ok: false, reason: "malformed" };
   }
   // ④ 百分号解码必须成功（整串，含 hash 里的 `%ZZ`）
@@ -381,11 +343,8 @@ function parsePlay(input: string, url: URL, hasPeer: HasPeer): ParsedDeepLink {
   } catch {
     return { ok: false, reason: "malformed" };
   }
-  // ⑤ 交给 @ppp/core 的 parseUrn 复核
-  const hash = url.hash;
-  const episodeRaw = hash.length > 1 ? hash.slice(1) : "";
-  const rawUrn = `ppp://${host}/${itemRaw}${episodeRaw ? `#${episodeRaw}` : ""}`;
-  const parsed = parseUrn(rawUrn);
+  // ⑤ 交给地址层复核（core 判字母 / 语法 / 参数）
+  const parsed = parseEntryUri(input);
   if (!parsed) return { ok: false, reason: "malformed" };
   // ⑥ peer 必须存在（调用方注入，便于单测）
   if (!hasPeer(parsed.peerId)) return { ok: false, reason: "unknown-peer" };
@@ -397,7 +356,10 @@ function parsePlay(input: string, url: URL, hasPeer: HasPeer): ParsedDeepLink {
   ) {
     return { ok: false, reason: "malformed" };
   }
-  const urn = buildUrn(parsed.peerId, parsed.itemId, parsed.episodeId);
+  const urn = entryUri(parsed.peerId, parsed.itemId, {
+    episodeId: parsed.episodeId,
+    letter: parsed.letter,
+  });
   const out: ParsedPlay = {
     ok: true,
     kind: "play",
@@ -406,6 +368,7 @@ function parsePlay(input: string, url: URL, hasPeer: HasPeer): ParsedDeepLink {
     itemId: parsed.itemId,
   };
   if (parsed.episodeId !== undefined) out.episodeId = parsed.episodeId;
+  if (adult) out.adult = true;
   return out;
 }
 
@@ -477,6 +440,11 @@ function messageOf(err: unknown): string {
 
 /** host 展示（汇总文案 / 预览警示用）；解析不了就回退原文 */
 export function hostOf(raw: string): string {
+  // v1.0：`ppp://<字母>/<peerId>/<itemId>` 的 authority 是评级字母，来源应展示 peerId
+  if (typeof raw === "string" && raw.startsWith("ppp://")) {
+    const entry = parseEntryUri(raw);
+    if (entry) return entry.peerId;
+  }
   try {
     return new URL(raw).host || raw;
   } catch {

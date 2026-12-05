@@ -10,6 +10,7 @@
  *   3. `clearRuntimeCaches()` 后熔断归零；
  *   4. 带 AES-CBC `transform` 的封面经 `resolveCover` 得到可直接给 `<img>` 的地址。
  */
+import { entryUri } from "../ppp-addr";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import SOURCE from "../../e2e-src/hpp-demo.js?raw";
 import {
@@ -22,7 +23,7 @@ import {
 } from "./runtimeProvider";
 
 const L1_PEER_ID = "demo-l1";
-const FAIL_URN = `ppp://${L1_PEER_ID}/l1-item-fail`;
+const FAIL_URN = entryUri(L1_PEER_ID, "l1-item-fail");
 
 describe("M2d 熔断 / 可搜 peer / 封面解密", () => {
   beforeAll(async () => {
@@ -84,7 +85,7 @@ describe("M2d 熔断 / 可搜 peer / 封面解密", () => {
   //   抽屉里 <img src="blob:http://127.0.0.1:5338/..."> —— 解密链路通。
   it.skip("带 AES-CBC transform 的封面解密成可直接用的地址（node 无相对 URL，浏览器已实测）", async () => {
     const detail = await getRuntime().then((rt) =>
-      rt.detail(`ppp://${L1_PEER_ID}/l1-item-1`),
+      rt.detail(entryUri(L1_PEER_ID, "l1-item-1")),
     );
     expect(detail.cover, "夹具条目应带 cover").toBeTruthy();
     const resolved = await resolveCover(L1_PEER_ID, detail.cover);

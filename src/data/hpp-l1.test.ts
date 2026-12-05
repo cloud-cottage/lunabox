@@ -10,6 +10,7 @@
  * 红线：不连网 —— 插件里的 `hg.http.fetch` 打的是**必被拒绝**的本机地址
  * `127.0.0.1:59999`，断言的是「优雅降级」而不是成功；夹具全自造、零 import、无真实内容。
  */
+import { entryUri } from "../ppp-addr";
 import { describe, expect, it } from "vitest";
 import {
   createHgHost,
@@ -189,7 +190,7 @@ describe("M2c L0 + L1 双源共存（runtime 分支全链路）", () => {
   });
 
   it("详情 / 播放：线路与分集来自插件，播放地址来自插件声明的 STREAM_URL", async () => {
-    const detail = await getDetail(`ppp://${L1_PEER_ID}/l1-item-1`);
+    const detail = await getDetail(entryUri(L1_PEER_ID, "l1-item-1"));
     expect(detail.peerId).toBe(L1_PEER_ID);
     expect(detail.title).toBe("示例 L1 条目 1");
     expect(detail.playlists).toHaveLength(2);
@@ -197,7 +198,7 @@ describe("M2c L0 + L1 双源共存（runtime 分支全链路）", () => {
     expect(detail.playlists[0].episodes).toHaveLength(3);
     expect(detail.playlists[1].episodes).toHaveLength(2);
 
-    const pb = await getPlayback(`ppp://${L1_PEER_ID}/l1-item-1#l1-line-a-1`);
+    const pb = await getPlayback(`${entryUri(L1_PEER_ID, "l1-item-1")}#l1-line-a-1`);
     expect(pb.streams).toHaveLength(1);
     // 夹具的 STREAM_URL 指向本机真 HLS（e2e 用），断言「是插件给的那个 m3u8」而不是写死文件名
     expect(pb.streams[0].url).toMatch(/127\.0\.0\.1:\d+\/index\.m3u8$/);

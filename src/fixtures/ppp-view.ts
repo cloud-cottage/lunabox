@@ -1,3 +1,4 @@
+import { entryUri } from "../ppp-addr";
 /**
  * PPP View 样本（fixture，纯占位数据）。
  *
@@ -96,7 +97,7 @@ const PEER = "demo-peer-local";
 
 function makeItem(n: number, type: string): PppItem {
   return {
-    urn: `ppp://${PEER}/item-${n}`,
+    urn: entryUri(PEER, `item-${n}`),
     peerId: PEER,
     id: `item-${n}`,
     title: `示例条目 ${n}`,

@@ -1,11 +1,11 @@
 /**
- * ppp v0.8 `ppp://x/` 成人标记前缀 + **用时同意**门禁（单测）。
+ * ppp v0.8 `ppp://u/` 成人标记前缀 + **用时同意**门禁（单测）。
  *
  * 钉死的行为（每一组都对应验收项，不是「跑通就行」）：
  *  1. **解析**：`x` 作 authority，**无 path ⇒ query 导入**（`ppp://x?src=…`，校验口径与
- *     `ppp://a?src=…` 完全一致，结果多一个 `adult:true`）；**有 path ⇒ 只剥一层、只认条目地址**
- *     （`x/<peerId>/<itemId>[#ep]`）；`ppp://x`、`ppp://x/`、`ppp://x/x/…` 与**已废除**的
- *     `ppp://x/a?…`、`ppp://x/i/…` ⇒ `malformed`；校验 / 内层自身被拒不吞码
+ *     `ppp://c?src=…` 完全一致，结果多一个 `adult:true`）；**有 path ⇒ 只剥一层、只认条目地址**
+ *     （`x/<peerId>/<itemId>[#ep]`）；`ppp://b/x`、`ppp://u/`、`ppp://u/x/…` 与**已废除**的
+ *     `ppp://u/a?…`、`ppp://u/i/…` ⇒ `malformed`；校验 / 内层自身被拒不吞码
  *     （`insecure`、`unknown-peer` 等原样透传）。
  *  2. **门禁（触发点 ①）**：未同意 ⇒ 先弹**用时同意对话框**（标题 + 来源域名 + 「我已知晓…」/「取消」），
  *     **fetch spy 零调用**、不弹预览、不导航；确认 ⇒ 写 `flow.settings.adultEnabled="1"` 后才继续抓取 / 播放；
@@ -135,12 +135,12 @@ afterEach(() => {
 
 /* ---------------- 1. 解析：x/ 只剥一层 ---------------- */
 
-describe("ppp://x 解析（无 path ⇒ query 导入 / 有 path ⇒ 剥一层只认条目，结果带 adult:true）", () => {
-  it("条目分享：ppp://x/bilibili.vod/BV1 ⇒ play + adult，不被当成导入", () => {
-    expect(parseDeepLink("ppp://x/bilibili.vod/BV1", always)).toEqual({
+describe("ppp://x / ppp://u 解析（v1.0 评级字母：导入字母 x ⇒ 成人导入；条目字母 u ⇒ 成人条目）", () => {
+  it("条目分享：ppp://u/bilibili.vod/BV1 ⇒ play + adult，不被当成导入", () => {
+    expect(parseDeepLink("ppp://u/bilibili.vod/BV1", always)).toEqual({
       ok: true,
       kind: "play",
-      urn: "ppp://bilibili.vod/BV1",
+      urn: "ppp://u/bilibili.vod/BV1",
       peerId: "bilibili.vod",
       itemId: "BV1",
       adult: true,
@@ -148,10 +148,10 @@ describe("ppp://x 解析（无 path ⇒ query 导入 / 有 path ⇒ 剥一层只
   });
 
   it("条目分享保留分集：#ep 进 episodeId", () => {
-    expect(parseDeepLink("ppp://x/bilibili.vod/BV1#2-3", always)).toEqual({
+    expect(parseDeepLink("ppp://u/bilibili.vod/BV1#2-3", always)).toEqual({
       ok: true,
       kind: "play",
-      urn: "ppp://bilibili.vod/BV1#2-3",
+      urn: "ppp://u/bilibili.vod/BV1#2-3",
       peerId: "bilibili.vod",
       itemId: "BV1",
       episodeId: "2-3",
@@ -189,7 +189,7 @@ describe("ppp://x 解析（无 path ⇒ query 导入 / 有 path ⇒ 剥一层只
   });
 
   it("校验 / 内层被拒不吞码 ⇒ 拒绝码原样透传（不吞成 adult）", () => {
-    // src 是 http ⇒ 出口策略拒（与 `ppp://a?` 同一口径）
+    // src 是 http ⇒ 出口策略拒（与 `ppp://b/c?` 同一口径）
     expect(
       parseDeepLink("ppp://x?src=http%3A%2F%2Fa.com%2Fm.json", always),
     ).toEqual({ ok: false, reason: "insecure" });
@@ -199,21 +199,21 @@ describe("ppp://x 解析（无 path ⇒ query 导入 / 有 path ⇒ 剥一层只
       reason: "malformed",
     });
     // 条目形态：内层 peer 不存在 ⇒ unknown-peer（剥一层后原样透传）
-    expect(parseDeepLink("ppp://x/nope.vod/item", () => false)).toEqual({
+    expect(parseDeepLink("ppp://u/nope.vod/item", () => false)).toEqual({
       ok: false,
       reason: "unknown-peer",
     });
   });
 
-  it("ppp://x、ppp://x/、ppp://x/x/… 一律 malformed（只剥一层）", () => {
+  it("ppp://b/x、ppp://u/、ppp://u/x/… 一律 malformed（只剥一层）", () => {
     const bad = [
-      "ppp://x",
-      "ppp://x/",
-      "ppp://x/?src=x",
-      "ppp://x/x/abc",
-      "ppp://x/x/i/example.com/s.json",
-      `ppp://x/x/a?src=${SRC_A}`,
-      "ppp://x//i/example.com/s.json",
+      "ppp://b/x",
+      "ppp://u/",
+      "ppp://u/?src=x",
+      "ppp://u/x/abc",
+      "ppp://u/x/i/example.com/s.json",
+      `ppp://u/x/a?src=${SRC_A}`,
+      "ppp://u//i/example.com/s.json",
     ];
     for (const input of bad) {
       expect(parseDeepLink(input, always)).toEqual({
@@ -223,12 +223,12 @@ describe("ppp://x 解析（无 path ⇒ query 导入 / 有 path ⇒ 剥一层只
     }
   });
 
-  it("已废除的旧写法一律 malformed：ppp://x/a?src=… 与 ppp://x/i/<host>/<path>", () => {
+  it("已废除的旧写法一律 malformed：ppp://u/a?src=… 与 ppp://u/i/<host>/<path>", () => {
     // 2026-12-05 口径：导入只走 `x?src=`（无 path）；`a` / `i` 在 x 下只是普通 path 段，
     // 剥一层后属单字母保留路由 / 非条目地址 ⇒ 一律 malformed，绝不当导入放行。
     const obsolete = [
-      `ppp://x/a?src=${SRC_A}`,
-      "ppp://x/i/cdn.jsdelivr.net/gh/a@main/m.json",
+      `ppp://u/a?src=${SRC_A}`,
+      "ppp://u/i/cdn.jsdelivr.net/gh/a@main/m.json",
     ];
     for (const input of obsolete) {
       expect(parseDeepLink(input, always)).toEqual({
@@ -238,7 +238,7 @@ describe("ppp://x 解析（无 path ⇒ query 导入 / 有 path ⇒ 剥一层只
     }
   });
 
-  it("v0.8.1：成人导入不得带 fragment（规范 INVALID_URI ⇒ 客户端 malformed）", () => {
+  it("成人导入不得带 fragment（规范 INVALID_URI ⇒ 客户端 malformed）", () => {
     const r = parseDeepLink(
       "ppp://x?src=https%3A%2F%2Fexample.com%2Fa.json#frag",
       () => true,
@@ -246,30 +246,31 @@ describe("ppp://x 解析（无 path ⇒ query 导入 / 有 path ⇒ 剥一层只
     expect(r.ok).toBe(false);
   });
 
-  it("v0.8.1：大写 X 与 `ppp://x/?src=` 等价于 ppp://x?src=（authority 小写化、path 仅 `/`）", () => {
-    for (const u of [
-      "PPP://X?src=https%3A%2F%2Fexample.com%2Fa.json",
-      "ppp://x/?src=https%3A%2F%2Fexample.com%2Fa.json",
-    ]) {
-      const r = parseDeepLink(u, () => true);
-      expect(r.ok && r.kind === "import" && r.adult).toBeTruthy();
-    }
+  it("v1.0：大写字母一律 malformed（首段字母必须小写，不折叠不猜测）；`/` 只是 path 空段", () => {
+    // 大写字母：core 明确 INVALID_URI
+    expect(parseDeepLink("PPP://X?src=https%3A%2F%2Fexample.com%2Fa.json", () => true)).toEqual({
+      ok: false,
+      reason: "malformed",
+    });
+    // 小写 x（NC-17·严导入）+ 仅 `/` 的 path ⇒ 同 query 形态
+    const r = parseDeepLink("ppp://x/?src=https%3A%2F%2Fexample.com%2Fa.json", () => true);
+    expect(r.ok && r.kind === "import" && r.adult).toBeTruthy();
   });
 
-  it("不带 x 的同类链接解析结果里没有 adult 字段（x 不是普通 peerId）", () => {
-    const plain = parseDeepLink("ppp://bilibili.vod/BV1", always);
+  it("未分级字母的同类链接没有 adult 字段（成人只看 NC-17 字母 u/v/w/x）", () => {
+    const plain = parseDeepLink("ppp://b/bilibili.vod/BV1", always);
     expect(plain).toEqual({
       ok: true,
       kind: "play",
-      urn: "ppp://bilibili.vod/BV1",
+      urn: "ppp://b/bilibili.vod/BV1",
       peerId: "bilibili.vod",
       itemId: "BV1",
     });
     expect(plain).not.toHaveProperty("adult");
   });
 
-  it("回归：ppp://a?src=…&sha256=… 无 adult 字段、不触发同意对话框（成人判定只认 x）", async () => {
-    const link = `ppp://a?src=${SRC_A}&sha256=${SHA_OK}`;
+  it("回归：ppp://c?src=…&sha256=… 无 adult 字段、不触发同意对话框（成人判定只认 NC-17 字母）", async () => {
+    const link = `ppp://c?src=${SRC_A}&sha256=${SHA_OK}`;
     const parsed = parseDeepLink(link, always);
     expect(parsed).toEqual({
       ok: true,
@@ -296,8 +297,8 @@ describe("ppp://x 解析（无 path ⇒ query 导入 / 有 path ⇒ 剥一层只
 /* ---------------- 2. ?mature=1 不是成人信号 ---------------- */
 
 describe("?mature=1 不得判成人（未知参数，忽略）", () => {
-  it("解析：ppp://bilibili.vod/BV1?mature=1 ⇒ 普通播放，无 adult 字段", () => {
-    const res = parseDeepLink("ppp://bilibili.vod/BV1?mature=1", always);
+  it("解析：ppp://b/bilibili.vod/BV1?mature=1 ⇒ 普通播放，无 adult 字段", () => {
+    const res = parseDeepLink("ppp://b/bilibili.vod/BV1?mature=1", always);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.kind).toBe("play");
@@ -312,7 +313,7 @@ describe("?mature=1 不得判成人（未知参数，忽略）", () => {
     const notify = vi.fn();
     const log = vi.fn();
     const ask = stubConsent(false);
-    const res = await handleDeepLink("ppp://bilibili.vod/BV1?mature=1", {
+    const res = await handleDeepLink("ppp://b/bilibili.vod/BV1?mature=1", {
       hasPeer: always,
       navigate,
       notify,
@@ -333,7 +334,7 @@ describe("?mature=1 不得判成人（未知参数，忽略）", () => {
     const notify = vi.fn();
     const log = vi.fn();
     const ask = stubConsent(false);
-    const res = await handleDeepLink("ppp://x/bilibili.vod/BV1", {
+    const res = await handleDeepLink("ppp://u/bilibili.vod/BV1", {
       hasPeer: always,
       navigate,
       notify,
@@ -419,7 +420,7 @@ describe("用时同意（未同意 ⇒ 弹框 + 零抓取；确认 ⇒ 写标记
   it("取消：播放形态不导航（prompt 给来源域名 + 「继续播放」文案）", async () => {
     const navigate = vi.fn();
     const ask = stubConsent(false);
-    const res = await handleDeepLink("ppp://x/bilibili.vod/BV1", {
+    const res = await handleDeepLink("ppp://u/bilibili.vod/BV1", {
       hasPeer: always,
       navigate,
       notify: vi.fn(),
@@ -489,7 +490,7 @@ describe("用时同意（未同意 ⇒ 弹框 + 零抓取；确认 ⇒ 写标记
     const fetchSpy = forbiddenFetch();
     const navigate = vi.fn();
     const ask = stubConsent(true);
-    const res = await handleDeepLink("ppp://x/bilibili.vod/BV1", {
+    const res = await handleDeepLink("ppp://u/bilibili.vod/BV1", {
       hasPeer: always,
       navigate,
       notify: vi.fn(),
@@ -533,12 +534,12 @@ describe("用时同意（未同意 ⇒ 弹框 + 零抓取；确认 ⇒ 写标记
     expect(plan.rows.map((r) => r.entry?.mature)).toEqual([true, true]);
   });
 
-  it("不带 x 的导入不受门禁影响（不弹框、照常抓取，但无 adult 标记）", async () => {
+  it("非成人导入不受门禁影响（不弹框、照常抓取，但无 adult 标记）", async () => {
     setAdultEnabled(false);
     const fetchSpy = stubFetch({ [URL_A]: doc("plain") });
     const openPreview = vi.fn<(plan: ImportPlan) => void>();
     const ask = stubConsent(true);
-    const res = await handleDeepLink(`ppp://a?src=${SRC_A}`, {
+    const res = await handleDeepLink(`ppp://c?src=${SRC_A}`, {
       notify: vi.fn(),
       log: vi.fn(),
       openPreview,

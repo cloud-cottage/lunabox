@@ -1,5 +1,5 @@
 /**
- * `ppp://` 深链单测（docs/深链协议ppp.md §六 D-7 / 原 v1 七条校验规则 + 边界）。
+ * `ppp://b/` 深链单测（docs/深链协议ppp.md §六 D-7 / 原 v1 七条校验规则 + 边界）。
  *
  * 红线：**零网络、零存储** —— 全部走纯函数 `parseDeepLink`；`handleDeepLink` 只测
  * 「拒绝分级反馈」分支（这些分支在取到 URL 之后立刻返回，本来就不会发请求），
@@ -56,7 +56,7 @@ describe("播放形态（v1 §三 七条，顺序固定）", () => {
   });
 
   it("② 空 host（ppp:// 与 ppp:///item）⇒ malformed", () => {
-    expect(ok("ppp://")).toEqual({ ok: false, reason: "malformed" });
+    expect(ok("ppp://b/")).toEqual({ ok: false, reason: "malformed" });
     expect(ok("ppp:///item")).toEqual({ ok: false, reason: "malformed" });
   });
 
@@ -73,59 +73,59 @@ describe("播放形态（v1 §三 七条，顺序固定）", () => {
   });
 
   it("③ peerId / itemId 任一为空 ⇒ malformed", () => {
-    expect(ok("ppp://peer")).toEqual({ ok: false, reason: "malformed" });
-    expect(ok("ppp://demo-a/")).toEqual({ ok: false, reason: "malformed" });
-    expect(ok(`ppp://${KNOWN}`)).toEqual({ ok: false, reason: "malformed" });
+    expect(ok("ppp://b/peer")).toEqual({ ok: false, reason: "malformed" });
+    expect(ok("ppp://b/demo-a/")).toEqual({ ok: false, reason: "malformed" });
+    expect(ok(`ppp://b/${KNOWN}`)).toEqual({ ok: false, reason: "malformed" });
   });
 
-  it("③ 多余段（ppp://a/b/c）⇒ malformed", () => {
-    expect(ok("ppp://a/b/c")).toEqual({ ok: false, reason: "malformed" });
-    expect(ok(`ppp://${KNOWN}/x/y/z`)).toEqual({
+  it("③ 多余段（ppp://b/a/b/c）⇒ malformed", () => {
+    expect(ok("ppp://b/a/b/c")).toEqual({ ok: false, reason: "malformed" });
+    expect(ok(`ppp://b/${KNOWN}/x/y/z`)).toEqual({
       ok: false,
       reason: "malformed",
     });
   });
 
   it("④ 百分号解码抛错（%ZZ）⇒ malformed", () => {
-    expect(ok(`ppp://${KNOWN}/${KNOWN_ITEM}#%ZZ`)).toEqual({
+    expect(ok(`ppp://b/${KNOWN}/${KNOWN_ITEM}#%ZZ`)).toEqual({
       ok: false,
       reason: "malformed",
     });
-    expect(ok(`ppp://${KNOWN}/it%em`)).toEqual({
+    expect(ok(`ppp://b/${KNOWN}/it%em`)).toEqual({
       ok: false,
       reason: "malformed",
     });
   });
 
-  it("③⑤ `//` 形态（ppp:///item、ppp://peer//item）⇒ malformed", () => {
+  it("③⑤ `//` 形态（ppp:///item、ppp://b/peer//item）⇒ malformed", () => {
     expect(ok(`ppp:///${KNOWN_ITEM}`)).toEqual({
       ok: false,
       reason: "malformed",
     });
-    expect(ok(`ppp://${KNOWN}//item`)).toEqual({
+    expect(ok(`ppp://b/${KNOWN}//item`)).toEqual({
       ok: false,
       reason: "malformed",
     });
   });
 
   it("⑥ peer 不存在 ⇒ unknown-peer（hasPeer 由调用方注入）", () => {
-    expect(parseDeepLink(`ppp://nope/${KNOWN_ITEM}`, (id) => id === KNOWN)).toEqual({
+    expect(parseDeepLink(`ppp://b/nope/${KNOWN_ITEM}`, (id) => id === KNOWN)).toEqual({
       ok: false,
       reason: "unknown-peer",
     });
-    expect(parseDeepLink(`ppp://nope/${KNOWN_ITEM}`, never)).toEqual({
+    expect(parseDeepLink(`ppp://b/nope/${KNOWN_ITEM}`, never)).toEqual({
       ok: false,
       reason: "unknown-peer",
     });
     // 缺省 hasPeer = fixture 档 BROWSE_PEERS（demo-a / demo-b）
-    expect(parseDeepLink(`ppp://nope/${KNOWN_ITEM}`)).toEqual({
+    expect(parseDeepLink(`ppp://b/nope/${KNOWN_ITEM}`)).toEqual({
       ok: false,
       reason: "unknown-peer",
     });
   });
 
   it("⑦ 整串 2048 通过 / 2049 拒绝（其余规则都满足，只越长度线）", () => {
-    const base = `ppp://${KNOWN}/${KNOWN_ITEM}`;
+    const base = `ppp://b/${KNOWN}/${KNOWN_ITEM}`;
     const at2048 = pad(base, MAX_PLAY_URL);
     const at2049 = pad(base, MAX_PLAY_URL + 1);
     expect(at2048).toHaveLength(2048);
@@ -133,21 +133,21 @@ describe("播放形态（v1 §三 七条，顺序固定）", () => {
     expect(parseDeepLink(at2048)).toEqual({
       ok: true,
       kind: "play",
-      urn: `ppp://${KNOWN}/${KNOWN_ITEM}`,
+      urn: `ppp://b/${KNOWN}/${KNOWN_ITEM}`,
       peerId: KNOWN,
       itemId: KNOWN_ITEM,
     });
     expect(parseDeepLink(at2049)).toEqual({ ok: false, reason: "malformed" });
   });
 
-  it("⑦ peerId 256 通过 / 257 拒绝", () => {
-    const at256 = `ppp://${"p".repeat(MAX_SEGMENT)}/x`;
-    const at257 = `ppp://${"p".repeat(MAX_SEGMENT + 1)}/x`;
+  it("⑦ peerId 64 通过 / 65 拒绝（v1.0 core 的 PEER_ID_RE 口径）", () => {
+    const at256 = `ppp://b/${"p".repeat(64)}/x`;
+    const at257 = `ppp://b/${"p".repeat(65)}/x`;
     expect(parseDeepLink(at256, always)).toEqual({
       ok: true,
       kind: "play",
-      urn: `ppp://${"p".repeat(MAX_SEGMENT)}/x`,
-      peerId: "p".repeat(MAX_SEGMENT),
+      urn: `ppp://b/${"p".repeat(64)}/x`,
+      peerId: "p".repeat(64),
       itemId: "x",
     });
     expect(parseDeepLink(at257, always)).toEqual({
@@ -157,12 +157,12 @@ describe("播放形态（v1 §三 七条，顺序固定）", () => {
   });
 
   it("⑦ itemId 256 通过 / 257 拒绝", () => {
-    const at256 = `ppp://peer/${"i".repeat(MAX_SEGMENT)}`;
-    const at257 = `ppp://peer/${"i".repeat(MAX_SEGMENT + 1)}`;
+    const at256 = `ppp://b/peer/${"i".repeat(MAX_SEGMENT)}`;
+    const at257 = `ppp://b/peer/${"i".repeat(MAX_SEGMENT + 1)}`;
     expect(parseDeepLink(at256, always)).toEqual({
       ok: true,
       kind: "play",
-      urn: `ppp://peer/${"i".repeat(MAX_SEGMENT)}`,
+      urn: `ppp://b/peer/${"i".repeat(MAX_SEGMENT)}`,
       peerId: "peer",
       itemId: "i".repeat(MAX_SEGMENT),
     });
@@ -173,17 +173,17 @@ describe("播放形态（v1 §三 七条，顺序固定）", () => {
   });
 
   it("合法链接：urn / peerId / itemId / episodeId 都取得到", () => {
-    expect(parseDeepLink(`ppp://${KNOWN}/${KNOWN_ITEM}`, always)).toEqual({
+    expect(parseDeepLink(`ppp://b/${KNOWN}/${KNOWN_ITEM}`, always)).toEqual({
       ok: true,
       kind: "play",
-      urn: `ppp://${KNOWN}/${KNOWN_ITEM}`,
+      urn: `ppp://b/${KNOWN}/${KNOWN_ITEM}`,
       peerId: KNOWN,
       itemId: KNOWN_ITEM,
     });
-    expect(parseDeepLink(`ppp://${KNOWN}/${KNOWN_ITEM}#1-2`, always)).toEqual({
+    expect(parseDeepLink(`ppp://b/${KNOWN}/${KNOWN_ITEM}#1-2`, always)).toEqual({
       ok: true,
       kind: "play",
-      urn: `ppp://${KNOWN}/${KNOWN_ITEM}#1-2`,
+      urn: `ppp://b/${KNOWN}/${KNOWN_ITEM}#1-2`,
       peerId: KNOWN,
       itemId: KNOWN_ITEM,
       episodeId: "1-2",
@@ -209,23 +209,23 @@ describe("导入形态（§三 七条）", () => {
     "https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2Fco-drink%2Fppp_bilibili%40main%2Fmanifest.json";
 
   it("① 没有 src ⇒ malformed；>5 个 ⇒ too-many；恰好 5 个 ⇒ 通过", () => {
-    expect(parseDeepLink("ppp://a")).toEqual({
+    expect(parseDeepLink("ppp://b/a")).toEqual({
       ok: false,
       reason: "malformed",
     });
-    expect(parseDeepLink("ppp://a?foo=1&v=2")).toEqual({
+    expect(parseDeepLink("ppp://c?foo=1&v=2")).toEqual({
       ok: false,
       reason: "malformed",
     });
     const six = Array.from({ length: MAX_SOURCES + 1 }, () => `src=${L0}`).join("&");
-    expect(parseDeepLink(`ppp://a?${six}`)).toEqual({
+    expect(parseDeepLink(`ppp://c?${six}`)).toEqual({
       ok: false,
       reason: "too-many",
     });
     const five = Array.from({ length: MAX_SOURCES }, (_, i) =>
       i === 1 ? `src=${L1}` : `src=${L0}`,
     ).join("&");
-    const fiveRes = parseDeepLink(`ppp://a?${five}`);
+    const fiveRes = parseDeepLink(`ppp://c?${five}`);
     expect(fiveRes.ok).toBe(true);
     if (fiveRes.ok && fiveRes.kind === "import") {
       expect(fiveRes.urls).toHaveLength(MAX_SOURCES);
@@ -234,7 +234,7 @@ describe("导入形态（§三 七条）", () => {
   });
 
   it("① 整串 4096 通过 / 4097 拒绝", () => {
-    const base = `ppp://a?src=${L0}`;
+    const base = `ppp://c?src=${L0}`;
     expect(parseDeepLink(pad(base, MAX_IMPORT_URL)).ok).toBe(true);
     expect(parseDeepLink(pad(base, MAX_IMPORT_URL + 1))).toEqual({
       ok: false,
@@ -275,7 +275,7 @@ describe("导入形态（§三 七条）", () => {
       "ws%3A%2F%2Fexample.com%2Fa",
     ];
     for (const src of cases) {
-      expect(parseDeepLink(`ppp://a?src=${src}`)).toEqual({
+      expect(parseDeepLink(`ppp://c?src=${src}`)).toEqual({
         ok: false,
         reason: "insecure",
       });
@@ -295,7 +295,7 @@ describe("导入形态（§三 七条）", () => {
       "https%3A%2F%2Frouter%2Fa.json", // 单标签主机
     ];
     for (const src of cases) {
-      expect(parseDeepLink(`ppp://a?src=${src}`)).toEqual({
+      expect(parseDeepLink(`ppp://c?src=${src}`)).toEqual({
         ok: false,
         reason: "insecure",
       });
@@ -303,7 +303,7 @@ describe("导入形态（§三 七条）", () => {
   });
 
   it("真实样例（D-4 的两条 src）解析通过且只解一次", () => {
-    const res = parseDeepLink(`ppp://a?src=${L0}&src=${L1}`);
+    const res = parseDeepLink(`ppp://c?src=${L0}&src=${L1}`);
     expect(res.ok).toBe(true);
     if (res.ok && res.kind === "import") {
       expect(res.urls).toEqual([
@@ -324,7 +324,7 @@ describe("导入形态（§三 七条）", () => {
       reason: "malformed",
     });
     // 覆盖点保留（换 `a` 形式）：未知参数（label / v）忽略
-    const res = parseDeepLink(`ppp://a?label=x&v=1&src=${L0}`);
+    const res = parseDeepLink(`ppp://c?label=x&v=1&src=${L0}`);
     expect(res).toEqual({
       ok: true,
       kind: "import",
@@ -333,7 +333,9 @@ describe("导入形态（§三 七条）", () => {
       ],
     });
     // query 之外的段（path / fragment）不参与 src 提取
-    expect(parseDeepLink(`ppp://a/x?src=${L0}#frag`).ok).toBe(true);
+    // v1.0：fragment 必须在 query **之前**（`…#ep?params`），`?src=…#frag` 属语法非法
+    expect(parseDeepLink(`ppp://b/peer/x#frag?src=${L0}`, always).ok).toBe(true);
+    expect(parseDeepLink(`ppp://b/peer/x?src=${L0}#frag`).ok).toBe(false);
   });
 });
 
@@ -372,7 +374,7 @@ describe("handleDeepLink 分级反馈（D-6 / D-7）", () => {
 
   it("malformed ⇒ 弹一次「链接格式不正确」，零请求", async () => {
     const { notify, log } = harness();
-    const res = await handleDeepLink("ppp://", { notify, log });
+    const res = await handleDeepLink("ppp://b/", { notify, log });
     expect(res).toEqual({ ok: false, reason: "malformed" });
     expect(notify).toHaveBeenCalledTimes(1);
     expect(notify).toHaveBeenCalledWith(FAIL_TEXT.malformed);
@@ -381,7 +383,7 @@ describe("handleDeepLink 分级反馈（D-6 / D-7）", () => {
 
   it("unknown-peer ⇒ 弹一次「未导入该源」，零请求", async () => {
     const { notify, log } = harness();
-    const res = await handleDeepLink("ppp://nope/some-item", {
+    const res = await handleDeepLink("ppp://b/nope/some-item", {
       notify,
       log,
       hasPeer: () => false,
@@ -395,7 +397,7 @@ describe("handleDeepLink 分级反馈（D-6 / D-7）", () => {
   it("导入形态没有预览宿主 ⇒ 不抓取（绝不静默安装的前提）", async () => {
     const { notify, log, navigate } = harness();
     const res = await handleDeepLink(
-      "ppp://a?src=https%3A%2F%2Fcdn.jsdelivr.net%2Fa.json",
+      "ppp://c?src=https%3A%2F%2Fcdn.jsdelivr.net%2Fa.json",
       { notify, log, navigate },
     );
     expect(res.ok).toBe(true);
@@ -406,7 +408,7 @@ describe("handleDeepLink 分级反馈（D-6 / D-7）", () => {
 
   it("合法播放形态 ⇒ 切到既有路由 /?urn=…", async () => {
     const { notify, log, navigate } = harness();
-    const res = await handleDeepLink(`ppp://${KNOWN}/${KNOWN_ITEM}#1-2`, {
+    const res = await handleDeepLink(`ppp://b/${KNOWN}/${KNOWN_ITEM}#1-2`, {
       notify,
       log,
       navigate,
@@ -414,7 +416,7 @@ describe("handleDeepLink 分级反馈（D-6 / D-7）", () => {
     });
     expect(res.ok).toBe(true);
     expect(navigate).toHaveBeenCalledWith(
-      `/?urn=${encodeURIComponent(`ppp://${KNOWN}/${KNOWN_ITEM}#1-2`)}`,
+      `/?urn=${encodeURIComponent(`ppp://b/${KNOWN}/${KNOWN_ITEM}#1-2`)}`,
     );
     expect(notify).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -422,17 +424,17 @@ describe("handleDeepLink 分级反馈（D-6 / D-7）", () => {
 });
 
 /**
- * `ppp://` 的两种职责（Zang 2026-12-05 裁决后）：
- *   - `ppp://i/<host>/<path>`：导入（`i` 标记，Kevin 给的形态，无哈希）；
- *   - `ppp://a?src=…[&sha256=…]`：导入主形态（可带内容哈希）；
+ * `ppp://b/` 的两种职责（Zang 2026-12-05 裁决后）：
+ *   - `ppp://c/<host>/<path>`：导入（`i` 标记，Kevin 给的形态，无哈希）；
+ *   - `ppp://c?src=…[&sha256=…]`：导入主形态（可带内容哈希）；
  *   - **其余（含带点号的 host）一律是条目分享** —— 「host 含 `.` 即导入」的
  *     scheme-swap 分支已删除（`bilibili.vod` / `hghub.huangguo` 都是现役 peerId）。
  */
 describe("ppp v0.4 导入形态", () => {
-  it("i 标记：ppp://i/<host>/<path> 还原成 https", () => {
+  it("i 标记：ppp://c/<host>/<path> 还原成 https", () => {
     expect(
       parseDeepLink(
-        "ppp://i/cdn.jsdelivr.net/gh/co-drink/ppp_bilibili@main/manifest.json",
+        "ppp://c/cdn.jsdelivr.net/gh/co-drink/ppp_bilibili@main/manifest.json",
       ),
     ).toEqual({
       ok: true,
@@ -445,31 +447,31 @@ describe("ppp v0.4 导入形态", () => {
 
   it("带点号的 host 是 peerId，不是导入（scheme-swap 分支已删除）", () => {
     // ① 条目分享：itemId 大小写保真
-    expect(parseDeepLink("ppp://bilibili.vod/BV1Mr1ezGEva", always)).toEqual({
+    expect(parseDeepLink("ppp://b/bilibili.vod/BV1Mr1ezGEva", always)).toEqual({
       ok: true,
       kind: "play",
-      urn: "ppp://bilibili.vod/BV1Mr1ezGEva",
+      urn: "ppp://b/bilibili.vod/BV1Mr1ezGEva",
       peerId: "bilibili.vod",
       itemId: "BV1Mr1ezGEva",
     });
     // ② 条目分享带 episodeId
-    expect(parseDeepLink("ppp://hghub.huangguo/42#1", always)).toEqual({
+    expect(parseDeepLink("ppp://b/hghub.huangguo/42#1", always)).toEqual({
       ok: true,
       kind: "play",
-      urn: "ppp://hghub.huangguo/42#1",
+      urn: "ppp://b/hghub.huangguo/42#1",
       peerId: "hghub.huangguo",
       itemId: "42",
       episodeId: "1",
     });
     // ③ 带点 host 但 peer 不存在 ⇒ unknown-peer（而不是当成 https 去抓）
-    expect(parseDeepLink("ppp://nope.vod/x", never)).toEqual({
+    expect(parseDeepLink("ppp://b/nope.vod/x", never)).toEqual({
       ok: false,
       reason: "unknown-peer",
     });
   });
 
   it("query 原样透传", () => {
-    expect(parseDeepLink("ppp://i/example.com/s.json?v=1")).toEqual({
+    expect(parseDeepLink("ppp://c/example.com/s.json?v=1")).toEqual({
       ok: true,
       kind: "import",
       urls: ["https://example.com/s.json?v=1"],
@@ -477,19 +479,19 @@ describe("ppp v0.4 导入形态", () => {
   });
 
   it("i 标记缺 path ⇒ malformed", () => {
-    expect(parseDeepLink("ppp://i/").ok).toBe(false);
-    expect(parseDeepLink("ppp://i")).toEqual({ ok: false, reason: "malformed" });
+    expect(parseDeepLink("ppp://c/").ok).toBe(false);
+    expect(parseDeepLink("ppp://b/i")).toEqual({ ok: false, reason: "malformed" });
   });
 
   it("回环 / 字面 IP ⇒ insecure", () => {
-    expect(parseDeepLink("ppp://i/127.0.0.1/x.json")).toEqual({
+    expect(parseDeepLink("ppp://c/127.0.0.1/x.json")).toEqual({
       ok: false,
       reason: "insecure",
     });
   });
 
   it("fragment 不得携带 ⇒ malformed", () => {
-    expect(parseDeepLink("ppp://i/example.com/x.json#frag")).toEqual({
+    expect(parseDeepLink("ppp://c/example.com/x.json#frag")).toEqual({
       ok: false,
       reason: "malformed",
     });
@@ -508,7 +510,7 @@ describe("ppp v0.4 导入形态", () => {
 });
 
 /**
- * ppp v0.5 §3.8 规则 4（联调 J-6）：`ppp://a?src=…&sha256=<64HEX>` 的**内容哈希**门。
+ * ppp v0.5 §3.8 规则 4（联调 J-6）：`ppp://c?src=…&sha256=<64HEX>` 的**内容哈希**门。
  *  - 解析期：格式不符 ⇒ `sha256-invalid`，整条拒绝且**零网络**；
  *  - 抓取期：先过「响应可用性」三门（非 2xx / 非 JSON ct / 0B 或 >1MiB ⇒ `upstream-error`，
  *    **不进哈希比对**），三门都过才对**原始字节**算 SHA-256；
@@ -570,7 +572,7 @@ describe("§3.8 a 形式 sha256 内容哈希（J-6）", () => {
 
   it("解析：合法 64 位 hex 通过并归一为小写；不带 sha256 则不声明", () => {
     expect(
-      parseDeepLink(`ppp://a?src=${SRC_A}&sha256=${LOWER64.toUpperCase()}`),
+      parseDeepLink(`ppp://c?src=${SRC_A}&sha256=${LOWER64.toUpperCase()}`),
     ).toEqual({
       ok: true,
       kind: "import",
@@ -578,7 +580,7 @@ describe("§3.8 a 形式 sha256 内容哈希（J-6）", () => {
       sha256: LOWER64,
     });
     // 不带 sha256 ⇒ 没有该字段（不校验）
-    expect(parseDeepLink(`ppp://a?src=${SRC_A}`)).toEqual({
+    expect(parseDeepLink(`ppp://c?src=${SRC_A}`)).toEqual({
       ok: true,
       kind: "import",
       urls: [URL_A],
@@ -603,26 +605,26 @@ describe("§3.8 a 形式 sha256 内容哈希（J-6）", () => {
       `${LOWER64.slice(0, 63)}`, // 恰好 63
     ];
     for (const v of bad) {
-      expect(parseDeepLink(`ppp://a?src=${SRC_A}&sha256=${v}`)).toEqual({
+      expect(parseDeepLink(`ppp://c?src=${SRC_A}&sha256=${v}`)).toEqual({
         ok: false,
         reason: "sha256-invalid",
       });
     }
     // 只给参数名不给值
-    expect(parseDeepLink(`ppp://a?src=${SRC_A}&sha256`)).toEqual({
+    expect(parseDeepLink(`ppp://c?src=${SRC_A}&sha256`)).toEqual({
       ok: false,
       reason: "sha256-invalid",
     });
     // 同名参数给两个互相矛盾的哈希 ⇒ 不可判定，拒绝
     expect(
       parseDeepLink(
-        `ppp://a?src=${SRC_A}&sha256=${"0".repeat(64)}&sha256=${"1".repeat(64)}`,
+        `ppp://c?src=${SRC_A}&sha256=${"0".repeat(64)}&sha256=${"1".repeat(64)}`,
       ),
     ).toEqual({ ok: false, reason: "sha256-invalid" });
     // 重复但相同 ⇒ 合法
     expect(
       parseDeepLink(
-        `ppp://a?src=${SRC_A}&sha256=${LOWER64}&sha256=${LOWER64.toUpperCase()}`,
+        `ppp://c?src=${SRC_A}&sha256=${LOWER64}&sha256=${LOWER64.toUpperCase()}`,
       ),
     ).toEqual({ ok: true, kind: "import", urls: [URL_A], sha256: LOWER64 });
   });
@@ -635,7 +637,7 @@ describe("§3.8 a 形式 sha256 内容哈希（J-6）", () => {
     const notify = vi.fn();
     const log = vi.fn();
     const res = await handleDeepLink(
-      `ppp://a?src=${SRC_A}&sha256=${"0".repeat(63)}`,
+      `ppp://c?src=${SRC_A}&sha256=${"0".repeat(63)}`,
       { notify, log },
     );
     expect(res).toEqual({ ok: false, reason: "sha256-invalid" });
@@ -650,7 +652,7 @@ describe("§3.8 a 形式 sha256 内容哈希（J-6）", () => {
     const body = doc("hash-ok");
     const fetchSpy = stubFetch({ [URL_A]: body });
     const log = vi.fn();
-    const plan = await fetchAndPlan([URL_A], "ppp://a?src=…", {
+    const plan = await fetchAndPlan([URL_A], "ppp://c?src=…", {
       sha256: await digest(body),
       log,
     });
@@ -670,7 +672,7 @@ describe("§3.8 a 形式 sha256 内容哈希（J-6）", () => {
     const body = doc("hash-bad");
     const fetchSpy = stubFetch({ [URL_A]: body });
     const log = vi.fn();
-    const plan = await fetchAndPlan([URL_A], `ppp://a?src=${SRC_A}`, {
+    const plan = await fetchAndPlan([URL_A], `ppp://c?src=${SRC_A}`, {
       sha256: ZERO64,
       log,
     });
@@ -712,7 +714,7 @@ describe("§3.8 a 形式 sha256 内容哈希（J-6）", () => {
     const log = vi.fn();
     const openPreview = vi.fn<(plan: ImportPlan) => void>();
     const res = await handleDeepLink(
-      `ppp://a?src=${SRC_A}&sha256=${ZERO64}`,
+      `ppp://c?src=${SRC_A}&sha256=${ZERO64}`,
       { notify, log, openPreview },
     );
     expect(res.ok).toBe(true);
@@ -741,7 +743,7 @@ describe("§3.8 a 形式 sha256 内容哈希（J-6）", () => {
     stubFetch({ [URL_A]: bodyA, [URL_B]: bodyB });
     const log = vi.fn();
     // 规范只允许一个 sha256 ⇒ 同一声明值逐条套用：只有与它一致的那条通过
-    const plan = await fetchAndPlan([URL_A, URL_B], "ppp://a?src=…", {
+    const plan = await fetchAndPlan([URL_A, URL_B], "ppp://c?src=…", {
       sha256: await digest(bodyB),
       log,
     });
@@ -759,7 +761,7 @@ describe("§3.8 a 形式 sha256 内容哈希（J-6）", () => {
   it("i 形式：query 里的 sha256 属源地址，不当协议参数", () => {
     // 非法哈希值也不拒绝——它是源地址 query 的一部分，协议层原样透传
     expect(
-      parseDeepLink(`ppp://i/example.com/a.json?sha256=not-a-hash`),
+      parseDeepLink(`ppp://c/example.com/a.json?sha256=not-a-hash`),
     ).toEqual({
       ok: true,
       kind: "import",
@@ -767,7 +769,7 @@ describe("§3.8 a 形式 sha256 内容哈希（J-6）", () => {
     });
     // 即使长得像合法 64 hex，也不当协议参数（不做格式门、不进校验）
     expect(
-      parseDeepLink(`ppp://i/example.com/a.json?sha256=${ZERO64}`),
+      parseDeepLink(`ppp://c/example.com/a.json?sha256=${ZERO64}`),
     ).toEqual({
       ok: true,
       kind: "import",
@@ -828,34 +830,34 @@ describe("v0.7.1 关键契约（新增 8 条）", () => {
     vi.restoreAllMocks();
   });
 
-  it("① ppp://bilibili.vod/BV1Mr1ezGEva ⇒ play（peerId 带点、itemId 大小写保真）", () => {
-    expect(parseDeepLink("ppp://bilibili.vod/BV1Mr1ezGEva", always)).toEqual({
+  it("① ppp://b/bilibili.vod/BV1Mr1ezGEva ⇒ play（peerId 带点、itemId 大小写保真）", () => {
+    expect(parseDeepLink("ppp://b/bilibili.vod/BV1Mr1ezGEva", always)).toEqual({
       ok: true,
       kind: "play",
-      urn: "ppp://bilibili.vod/BV1Mr1ezGEva",
+      urn: "ppp://b/bilibili.vod/BV1Mr1ezGEva",
       peerId: "bilibili.vod",
       itemId: "BV1Mr1ezGEva",
     });
   });
 
-  it("② ppp://hghub.huangguo/42#1 ⇒ play 且 episodeId=1", () => {
-    expect(parseDeepLink("ppp://hghub.huangguo/42#1", always)).toEqual({
+  it("② ppp://b/hghub.huangguo/42#1 ⇒ play 且 episodeId=1", () => {
+    expect(parseDeepLink("ppp://b/hghub.huangguo/42#1", always)).toEqual({
       ok: true,
       kind: "play",
-      urn: "ppp://hghub.huangguo/42#1",
+      urn: "ppp://b/hghub.huangguo/42#1",
       peerId: "hghub.huangguo",
       itemId: "42",
       episodeId: "1",
     });
   });
 
-  it("③ 单字母非保留 host（ppp://x/abc）⇒ malformed（保留路由空间，不进条目寻址）", () => {
-    expect(parseDeepLink("ppp://x/abc")).toEqual({
+  it("③ 单字母非保留 host（ppp://y/demo-a/item）⇒ malformed（保留路由空间，不进条目寻址）", () => {
+    expect(parseDeepLink("ppp://y/demo-a/item")).toEqual({
       ok: false,
       reason: "malformed",
     });
     // 注入 hasPeer 也不放行 —— 单字母 host 一律不解析成 play
-    expect(parseDeepLink("ppp://x/abc", always)).toEqual({
+    expect(parseDeepLink("ppp://y/demo-a/item", always)).toEqual({
       ok: false,
       reason: "malformed",
     });
@@ -874,7 +876,7 @@ describe("v0.7.1 关键契约（新增 8 条）", () => {
     );
     const digestSpy = spyDigest();
     const log = vi.fn();
-    const plan = await fetchAndPlan([URL_A], "ppp://a?src=…", {
+    const plan = await fetchAndPlan([URL_A], "ppp://c?src=…", {
       sha256: ZERO64,
       log,
     });
@@ -904,7 +906,7 @@ describe("v0.7.1 关键契约（新增 8 条）", () => {
     );
     const digestSpy = spyDigest();
     const log = vi.fn();
-    const plan = await fetchAndPlan([URL_A], "ppp://a?src=…", {
+    const plan = await fetchAndPlan([URL_A], "ppp://c?src=…", {
       sha256: ZERO64,
       log,
     });
@@ -930,7 +932,7 @@ describe("v0.7.1 关键契约（新增 8 条）", () => {
       ),
     );
     const logA = vi.fn();
-    const planA = await fetchAndPlan([URL_A], "ppp://a?src=…", {
+    const planA = await fetchAndPlan([URL_A], "ppp://c?src=…", {
       sha256: ZERO64,
       log: logA,
     });
@@ -952,7 +954,7 @@ describe("v0.7.1 关键契约（新增 8 条）", () => {
       ),
     );
     const logB = vi.fn();
-    const planB = await fetchAndPlan([URL_A], "ppp://a?src=…", {
+    const planB = await fetchAndPlan([URL_A], "ppp://c?src=…", {
       sha256: ZERO64,
       log: logB,
     });
@@ -979,7 +981,7 @@ describe("v0.7.1 关键契约（新增 8 条）", () => {
     );
     const digestSpy = spyDigest();
     const log = vi.fn();
-    const plan = await fetchAndPlan([URL_A], "ppp://a?src=…", {
+    const plan = await fetchAndPlan([URL_A], "ppp://c?src=…", {
       sha256: ZERO64,
       log,
     });
@@ -1005,7 +1007,7 @@ describe("v0.7.1 关键契约（新增 8 条）", () => {
       ),
     );
     const log = vi.fn();
-    const plan = await fetchAndPlan([URL_A], "ppp://a?src=…", {
+    const plan = await fetchAndPlan([URL_A], "ppp://c?src=…", {
       sha256: ZERO64,
       log,
     });

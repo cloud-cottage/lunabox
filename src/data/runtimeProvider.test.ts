@@ -4,6 +4,7 @@
  * 红线：不连网、不碰真实站点 —— `e2e-src/l0-demo.json` 是自造夹具，
  * 播放地址是本地占位 `http://127.0.0.1:5316/demo.m3u8`。
  */
+import { entryUri } from "../ppp-addr";
 import { describe, expect, it } from "vitest";
 import { PppError, type PppCategory, type PppItem } from "@ppp/core";
 import {
@@ -25,7 +26,7 @@ import {
 const DEMO_URL = "http://127.0.0.1:5316/demo.m3u8";
 
 const sampleItem: PppItem = {
-  urn: `ppp://${RUNTIME_PEER_ID}/s01`,
+  urn: entryUri(RUNTIME_PEER_ID, "s01"),
   peerId: RUNTIME_PEER_ID,
   id: "s01",
   title: "示例剧集 01",
@@ -75,7 +76,7 @@ describe("转换函数：PPP 视图 → UI 数据结构", () => {
   it("toStageItem：舞台条目先不带播放地址（等 runtime.playback 回填）", () => {
     const stage = toStageItem(sampleItem);
     expect(stage.streamUrl).toBe("");
-    expect(stage.urn).toBe(`ppp://${RUNTIME_PEER_ID}/s01`);
+    expect(stage.urn).toBe(entryUri(RUNTIME_PEER_ID, "s01"));
     expect(stage.title).toBe("示例剧集 01");
   });
 });
@@ -173,23 +174,24 @@ describe("自造 L0 夹具 → @ppp/runtime 真数据链", () => {
   });
 
   it("getDetail()：带分集条目 2 条线路 × 3 集", async () => {
-    const detail = await getDetail(`ppp://${RUNTIME_PEER_ID}/s01`);
+    const detail = await getDetail(entryUri(RUNTIME_PEER_ID, "s01"));
     expect(detail.playlists).toHaveLength(2);
     expect(detail.playlists[0].episodes).toHaveLength(3);
     expect(detail.playlists[1].episodes).toHaveLength(3);
   });
 
   it("getPlayback()：播放地址来自 runtime（本地占位 demo.m3u8）", async () => {
-    const pb = await getPlayback(`ppp://${RUNTIME_PEER_ID}/s01#pl-a-1`);
+    const pb = await getPlayback(`${entryUri(RUNTIME_PEER_ID, "s01")}#pl-a-1`);
     expect(pb.streams).toHaveLength(1);
     expect(pb.streams[0].url).toBe(DEMO_URL);
     expect(pb.durationSec).toBe(1260);
   });
 
   it("非法 urn：getDetail 拒绝且 message 可见", async () => {
-    await expect(getDetail("ppp://demo-l0/does-not-exist")).rejects.toThrow(
+    await expect(getDetail(entryUri("demo-l0", "does-not-exist"))).rejects.toThrow(
       /does-not-exist/,
     );
-    await expect(getDetail("ppp://bad")).rejects.toThrow(/PPP 地址/);
+    // v1.0：首段必须是评级字母，`ppp://bad` 属裸/非法形态 ⇒ core 直接 INVALID_URI
+    await expect(getDetail("ppp://bad")).rejects.toThrow(/地址语法非法|INVALID_URI/);
   });
 });

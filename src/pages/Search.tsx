@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { entryUri } from "../ppp-addr";
 import { invoke } from "@tauri-apps/api/core";
 import { useRouter } from "../router";
 import {
@@ -457,7 +458,7 @@ export default function Search() {
   /** 进播放器前记一条历史（同 urn 置顶去重；位置与进度键 flow.progress:<urn> 取齐） */
   const startPlay = (item: BrowseItem) => {
     const urn = runtimeMode
-      ? `ppp://${item.peerId}/${item.id}`
+      ? entryUri(item.peerId, item.id)
       : `search:${item.peerId}/${item.id}#1-1`;
     recordHistory({
       urn,
@@ -550,7 +551,7 @@ export default function Search() {
         ? ipv6DirectHint(playing.streamUrl)
         : undefined;
     const playUrn = runtimeMode
-      ? pb.urn || `ppp://${playing.peerId}/${playing.id}`
+      ? pb.urn || entryUri(playing.peerId, playing.id)
       : `search:${playing.peerId}/${playing.id}#1-1`;
     return (
       <div className="page page-search" data-testid="search-player">

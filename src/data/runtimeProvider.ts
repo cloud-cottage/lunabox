@@ -30,6 +30,7 @@
  *  - 本文件**不 import `src/state/sources`**（那边反向 import 了 `src/data`，会成环），
  *    需要注册表状态时直接读 localStorage 同名键。
  */
+import { entryUri } from "../ppp-addr";
 import { invoke } from "@tauri-apps/api/core";
 import {
   PppError,
@@ -1526,7 +1527,7 @@ export const docDetail: PppDetail = (() => {
     : ALL_ITEMS[0];
   if (!item) {
     return {
-      urn: `ppp://${RUNTIME_PEER_ID}/`,
+      urn: entryUri(RUNTIME_PEER_ID, ""),
       peerId: RUNTIME_PEER_ID,
       id: "",
       title: "",

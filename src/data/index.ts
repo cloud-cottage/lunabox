@@ -9,6 +9,7 @@
  *
  * 分档在模块加载时定（`RUNTIME`）：设置页切档后刷新页面生效。
  */
+import { entryUri } from "../ppp-addr";
 import * as browseFixture from "../fixtures/browse";
 import * as pppViewFixture from "../fixtures/ppp-view";
 import { FIXTURES } from "../flags";
@@ -366,7 +367,7 @@ function asSortKey(sort: string | undefined): SortKey {
 /** fixture 浏览条目 → PPP 视图条目（fixture 浏览条目不带 PPP 视图的可选字段） */
 function browseToPppItem(item: BrowseItem): PppItem {
   return {
-    urn: `ppp://${item.peerId}/${item.id}`,
+    urn: entryUri(item.peerId, item.id),
     peerId: item.peerId,
     id: item.id,
     title: item.title,
