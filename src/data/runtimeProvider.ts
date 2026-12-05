@@ -394,7 +394,9 @@ function resolveProxyBase(): Promise<ProxyBase | undefined> {
  * 不标 `insecure`：per-source 的 insecure 只放宽 scheme、反而会禁掉回环。
  */
 function runtimeOptions() {
-  return { allowHttp: true, allowPrivateHosts: true };
+  // `fetchImpl`：所有上游请求都过一层失败留痕（见 netFetch），
+  // 成功零开销，失败写一行 `[net]` 到 LunaBox 日志，便于真机排查。
+  return { allowHttp: true, allowPrivateHosts: true, fetchImpl: netFetch() };
 }
 
 export async function createRuntime(): Promise<PppRuntime> {
@@ -425,6 +427,107 @@ export async function createRuntime(): Promise<PppRuntime> {
   // 导入的 L0 静态源同样要在启动时恢复，否则刷新后「导入完就不见了」
   await restoreL0Sources(runtime);
   return runtime;
+}
+
+/**
+ * 网络失败留痕（**只记失败**）：写进 `~/Library/Logs/LunaBox/deeplink.log`，
+ * 一行 `[net] <METHOD> <代理地址> → <错误名>: <消息>`。URL 里的 `t=<token>` 一律打码。
+ *
+ * 为什么要有：真机是 release 包，没有 devtools；源加载失败时界面只能显示
+ * 「NETWORK · Load failed」这类粗粒度文案，看不出「打到的到底是代理还是上游、
+ * 报的是 CORS 还是连接被拒」。有这一行，支持侧直接读日志就能定性。
+ */
+function logNetFailure(url: string, method: string, error?: unknown, status?: number): void {
+  const clean = url.replace(/([?&])t=[^&]*/g, "$1t=***");
+  const detail =
+    error === undefined
+      ? `HTTP ${status}`
+      : `${(error as Error)?.name ?? "Error"}: ${(error as Error)?.message ?? String(error)}`;
+  try {
+    void invoke("deeplink_log", { line: `[net] ${method} ${clean.slice(0, 300)} → ${detail}` }).catch(
+      () => undefined,
+    );
+  } catch {
+    /* 非 Tauri 环境：没有日志通道，忽略 */
+  }
+}
+
+/** 带留痕的 fetch：成功不记，非 2xx 与抛错都记一行 */
+/**
+ * 宿主代理的「Rust 侧通道」：`fetch('http://127.0.0.1:<port>/p?…')` 在 WKWebView 里
+ * 会被网络栈判成 `TypeError: Load failed`（媒体元素 / hls.js 的 XHR 却能过），
+ * 于是插件与 runtime 的**所有 JSON/文本上游请求**全挂 —— 表现就是「只有部分源能播」。
+ * 这里把这类请求原样交给 Rust 命令 `proxy_fetch` 代发，再合成一个 `Response` 返回，
+ * 调用方（runtime / hpp-bridge）完全无感。
+ */
+function netFetch(): typeof fetch {
+  const base: typeof fetch = (...args) => fetch(...args);
+
+  const viaHost = async (
+    proxyUrl: URL,
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response | null> => {
+    const upstream = proxyUrl.searchParams.get("u");
+    const token = proxyUrl.searchParams.get("t");
+    if (!upstream || !token) return null;
+    const request = typeof input === "object" && input !== null && "url" in (input as Request)
+      ? (input as Request)
+      : null;
+    const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+    const rawHeaders = init?.headers ?? request?.headers;
+    const headers: Record<string, string> = {};
+    new Headers(rawHeaders as HeadersInit | undefined).forEach((value, key) => {
+      headers[key] = value;
+    });
+    let body: string | undefined;
+    if (method !== "GET" && method !== "HEAD") {
+      const raw = init?.body;
+      if (typeof raw === "string") body = raw;
+      else if (raw === undefined || raw === null) body = "";
+      else if (request) body = await request.clone().text();
+      else body = String(raw);
+    }
+    const result = await invoke<{
+      status: number;
+      contentType: string | null;
+      bodyB64: string;
+      finalUrl: string;
+    }>("proxy_fetch", { url: upstream, token, method, headers, body });
+    if (result.status < 200 || result.status > 599) {
+      throw new TypeError(`proxy_fetch 返回异常状态：${result.status}`);
+    }
+    const binary = atob(result.bodyB64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return new Response(bytes, {
+      status: result.status,
+      headers: { "content-type": result.contentType ?? "application/octet-stream" },
+    });
+  };
+
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const raw =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : (input as Request)?.url ?? "";
+    const method = init?.method ?? "GET";
+    try {
+      const parsed = new URL(raw);
+      if (parsed.hostname === "127.0.0.1" && parsed.pathname === "/p") {
+        const synthesized = await viaHost(parsed, input, init);
+        if (synthesized) return synthesized;
+      }
+      const response = await base(input as RequestInfo, init);
+      if (!response.ok) logNetFailure(raw, method, undefined, response.status);
+      return response;
+    } catch (error) {
+      logNetFailure(raw, method, error);
+      throw error;
+    }
+  }) as typeof fetch;
 }
 
 /** 懒初始化单例：首次调用才建 runtime，之后复用同一个 Promise */
@@ -595,6 +698,8 @@ async function attachHppPeer(
     host: {
       // 自造夹具的播放 / 探测地址都是本机占位：出网策略与 L0 夹具同一口径
       policy: { allowHttp: true, allowPrivateHosts: true },
+      // 插件侧 HTTP 同样留痕（它走的是自有 fetch 链路，不吃 runtime 的 fetchImpl）
+      fetchImpl: netFetch(),
       storage: hppStorageBackend(),
       proxyBase,
     },

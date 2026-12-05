@@ -69,6 +69,95 @@ fn proxy_info(handle: tauri::State<'_, ProxyHandle>) -> ProxyInfo {
     }
 }
 
+/* ---------------- 前端 fetch 的 Rust 侧替代（proxy_fetch） ---------------- */
+
+/// `proxy_fetch` 的返回：状态码 / content-type / **base64 体** / 最终地址。
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyFetchResult {
+    pub status: u16,
+    pub content_type: Option<String>,
+    pub body_b64: String,
+    /// 上游跟随重定向后的最终地址（客户端据此解析相对路径）
+    pub final_url: String,
+}
+
+/// 前端 `fetch` 的 **Rust 侧替代**。
+///
+/// 为什么需要它：真机（WKWebView）里 JS `fetch('http://127.0.0.1:<port>/p?...')`
+/// 会被网络栈直接判 `TypeError: Load failed`（媒体元素与 hls.js 的 XHR 却能过），
+/// 于是所有经代理的 **JSON/文本** 上游请求（插件 catalog/detail/playback）全挂，
+/// 而播放（媒体流）看起来正常 —— 表现就是「只有部分源能播」。
+///
+/// 出口策略与反代保持一致：`check_url`（https-only / 拒私网 / allow_loopback 恒 false）、
+/// 默认 UA、`referer` 显式头。**token 必须与 `proxy_info` 下发的一致**，
+/// 避免本机其它程序借这个命令当开放代理用。
+#[tauri::command]
+async fn proxy_fetch(
+    url: String,
+    token: String,
+    method: Option<String>,
+    headers: Option<std::collections::HashMap<String, String>>,
+    body: Option<String>,
+    handle: tauri::State<'_, ProxyHandle>,
+) -> Result<ProxyFetchResult, String> {
+    use base64::Engine as _;
+    if token != handle.token {
+        return Err("invalid token".to_string());
+    }
+    let target = proxy::check_url(&url, false).map_err(|e| format!("出口拒绝：{e}"))?;
+    let verb = method.unwrap_or_else(|| "GET".to_string()).to_uppercase();
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut req = client.request(
+        reqwest::Method::from_bytes(verb.as_bytes()).map_err(|e| e.to_string())?,
+        target,
+    );
+    let mut ua = proxy::DEFAULT_UA.to_string();
+    let mut referer: Option<String> = None;
+    let mut content_type: Option<String> = None;
+    for (k, v) in headers.unwrap_or_default() {
+        match k.to_ascii_lowercase().as_str() {
+            "user-agent" => ua = v,
+            "referer" | "referrer" => referer = Some(v),
+            "content-type" => content_type = Some(v),
+            // 其它头一律丢弃（与反代白名单同口径，避免变成任意头注入通道）
+            _ => {}
+        }
+    }
+    req = req.header(reqwest::header::USER_AGENT, ua);
+    if let Some(r) = referer {
+        if let Ok(v) = reqwest::header::HeaderValue::from_str(&r) {
+            req = req.header(reqwest::header::REFERER, v);
+        }
+    }
+    if let Some(ct) = content_type {
+        if let Ok(v) = reqwest::header::HeaderValue::from_str(&ct) {
+            req = req.header(reqwest::header::CONTENT_TYPE, v);
+        }
+    }
+    if let Some(b) = body {
+        req = req.body(b);
+    }
+    let response = req.send().await.map_err(|e| format!("上游请求失败：{e}"))?;
+    let status = response.status().as_u16();
+    let ct = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+    let final_url = response.url().to_string();
+    let bytes = response.bytes().await.map_err(|e| e.to_string())?;
+    Ok(ProxyFetchResult {
+        status,
+        content_type: ct,
+        body_b64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+        final_url,
+    })
+}
+
 /// 全局热键按下后发给主窗口的事件载荷（事件名 `mode-action`）。
 /// `boss_hidden` = 老板键当前显示态：true = 窗口与 Dock 图标已隐藏。
 #[derive(Clone, Serialize)]
@@ -178,7 +267,7 @@ pub fn run() {
         // ppp:// 深链：macOS 由 tauri-cli 按 plugins.deep-link.desktop.schemes 写 Info.plist；
         // 这里挂插件本体（RunEvent::Opened → `current` + `deep-link://new-url` 事件）。
         .plugin(tauri_plugin_deep_link::init())
-        .invoke_handler(tauri::generate_handler![proxy_info, deeplink_log])
+        .invoke_handler(tauri::generate_handler![proxy_info, proxy_fetch, deeplink_log])
         .setup(|app| {
             // OS 侧投递（冷启动与热唤起都会走 RunEvent::Opened）：先在 Rust 侧落一行，
             // 保证 `open` 拉起的进程也有可读证据；前端校验结果另经 deeplink_log 回传。
