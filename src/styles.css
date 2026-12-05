@@ -1078,6 +1078,25 @@ button {
   }
 }
 
+/* 亮度 OSD（裸 ↑/↓ 调画面明暗，800ms 自动消隐）：与续播提示同位同样式，
+   只挂文案不带颜色字面量（G9：颜色一律走 token） */
+.player-osd {
+  position: absolute;
+  left: 50%;
+  top: 56px;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--stage-veil);
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: toast-in 160ms ease;
+}
+
 /* hidden 属性必须始终生效（画中画按钮在不支持的平台隐藏） */
 [hidden] {
   display: none !important;

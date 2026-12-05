@@ -13,6 +13,11 @@ type Props = {
   /** 演示占位文案（错误信息优先） */
   demoHint: string;
   playing: boolean;
+  /**
+   * 画面亮度（1 = 默认）：**只作用于媒体元素**（`<video>` 自身），
+   * 控制栏 / OSD / 占位层都是它的兄弟节点，一律不受影响。
+   */
+  brightness: number;
   /** 单击画面的播放/暂停（双击同义，见 docs §2.4） */
   onTogglePlay: () => void;
   onStart: () => void;
@@ -37,6 +42,7 @@ export default function VideoSurface({
   demo,
   demoHint,
   playing,
+  brightness,
   onTogglePlay,
   onStart,
   demoAction,
@@ -50,6 +56,8 @@ export default function VideoSurface({
         className="stage-media"
         data-testid="player-video"
         playsInline
+        // 亮度只挂在媒体元素上；1.0 时给 undefined（避免无谓的 filter 造出层叠上下文）
+        style={brightness === 1 ? undefined : { filter: `brightness(${brightness})` }}
         onDoubleClick={onTogglePlay}
       >
         {subtitles?.map((s) => (

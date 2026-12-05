@@ -356,7 +356,9 @@ export default function Home() {
     setEpIndex(ep);
   }, []);
 
-  // 上下键切换作品（输入框聚焦时不拦截；锁定时由 step 拦截）
+  // Ctrl+↑/↓ 切换作品（输入框聚焦时不拦截；锁定时由 step 拦截）。
+  // 必须显式判 `ctrlKey && !metaKey && !altKey`：裸 ↑/↓ 现在归播放器调亮度，
+  // ⌘/⌥+方向键是系统与浏览器的语义，一律不拿来切片。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = document.activeElement;
@@ -368,6 +370,7 @@ export default function Home() {
       ) {
         return;
       }
+      if (!e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
         step(1);
@@ -668,7 +671,7 @@ export default function Home() {
             >
               <IconChevronUp />
             </button>
-            <span>↑↓ / 滚轮切换作品</span>
+            <span>Ctrl+↑↓ / 滚轮切换作品</span>
             <button
               type="button"
               className="stage-step"

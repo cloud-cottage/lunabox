@@ -60,6 +60,45 @@ function hlsState(h: Hls): string {
   return typeof sc?.state === "string" ? sc.state : "n/a";
 }
 
+/* ============ 画面亮度（裸 ↑/↓）：纯函数，便于单测 ============ */
+
+/** 默认亮度（不持久化：只活在组件 state，换片 / 退出播放器即回 1.0） */
+export const DEFAULT_BRIGHTNESS = 1;
+/** 每按一次的步进（0.1 档） */
+export const BRIGHTNESS_STEP = 0.1;
+const BRIGHTNESS_MIN = 0.3;
+const BRIGHTNESS_MAX = 2;
+
+/**
+ * 夹取到 [0.3, 2.0]；NaN（或非 number）兜底回 1.0，
+ * ±Infinity 正常夹到上下界（Math.min/max 对 Infinity 有效）。
+ */
+export function clampBrightness(v: number): number {
+  if (typeof v !== "number" || Number.isNaN(v)) return DEFAULT_BRIGHTNESS;
+  return Math.min(BRIGHTNESS_MAX, Math.max(BRIGHTNESS_MIN, v));
+}
+
+/** OSD 文案（如「亮度 130%」）：先夹取再取整，边界不出现 29.99% 这类碎数 */
+export function brightnessLabel(v: number): string {
+  return `亮度 ${Math.round(clampBrightness(v) * 100)}%`;
+}
+
+/**
+ * 一次按键后的新亮度：`current + delta × 0.1`，再夹到 [0.3, 2.0]。
+ *
+ * **步进必须在这里乘**：`useShortcuts` 传过来的 `delta` 是「档数」（±1），
+ * 早前直接把 ±1 加到亮度上 ⇒ 一按就从 1.0 掉到 0.3（下限），手感完全不对。
+ * 浮点残留（1.9 + 0.1 = 2.0000000000000004）由 `clampBrightness` + 取整吸收。
+ */
+export function stepBrightness(current: number, delta: number): number {
+  const base = typeof current === "number" && !Number.isNaN(current) ? current : DEFAULT_BRIGHTNESS;
+  const steps = typeof delta === "number" && !Number.isNaN(delta) ? delta : 0;
+  return clampBrightness(base + steps * BRIGHTNESS_STEP);
+}
+
+/** 亮度 OSD 自动消隐时长（ms） */
+const BRIGHTNESS_OSD_MS = 800;
+
 /** Player 对外（宿主 Home）的内部 API */
 export type PlayerHandle = {
   play: () => void;
@@ -71,6 +110,8 @@ export type PlayerHandle = {
   seekBy: (delta: number) => void;
   prev: () => void;
   next: () => void;
+  /** 画面亮度 ±档（裸 ↑/↓；0.3–2.0 夹取、不持久化） */
+  brightnessBy: (delta: number) => void;
   getVideo: () => HTMLVideoElement | null;
   /** 内部全屏态（headless 读不到 document.fullscreenElement，故以内部状态为准） */
   isFullscreen: () => boolean;
@@ -142,6 +183,45 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   const [fullscreen, setFullscreen] = useState(false);
   const fsStateRef = useRef(false);
   const fsRequestedAt = useRef(0);
+
+  // ---- 画面亮度（裸 ↑/↓）：步进 0.1、夹在 0.3–2.0、不持久化（只在本组件 state） ----
+  const [brightness, setBrightness] = useState(DEFAULT_BRIGHTNESS);
+  /** 亮度 OSD 文案（800ms 自动消隐）；null = 隐藏 */
+  const [osd, setOsd] = useState<string | null>(null);
+  const osdTimerRef = useRef(0);
+  const brightnessRef = useRef(DEFAULT_BRIGHTNESS);
+
+  const hideOsd = useCallback(() => {
+    window.clearTimeout(osdTimerRef.current);
+    setOsd(null);
+  }, []);
+
+  const showOsd = useCallback((text: string) => {
+    setOsd(text);
+    window.clearTimeout(osdTimerRef.current);
+    osdTimerRef.current = window.setTimeout(() => setOsd(null), BRIGHTNESS_OSD_MS);
+  }, []);
+
+  /** 亮度 ±档：夹取后的下一档写进 state 并弹 OSD；不写 settings/localStorage */
+  const brightnessBy = useCallback(
+    (delta: number) => {
+      const next = stepBrightness(brightnessRef.current, delta);
+      brightnessRef.current = next;
+      setBrightness(next);
+      showOsd(brightnessLabel(next));
+    },
+    [showOsd],
+  );
+
+  // 换片（urn 变）→ 亮度回 1.0、OSD 收掉（不跨作品沿用）；退出播放器靠卸载自然回默认
+  useEffect(() => {
+    brightnessRef.current = DEFAULT_BRIGHTNESS;
+    setBrightness(DEFAULT_BRIGHTNESS);
+    hideOsd();
+  }, [urn, hideOsd]);
+
+  // OSD 计时器随卸载清理（否则 800ms 回调打在已卸载组件上）
+  useEffect(() => () => window.clearTimeout(osdTimerRef.current), []);
 
   // 宿主回调走 ref：避免内联箭头导致媒体事件反复重挂
   const cbRef = useRef({ onEnded, onMediaError, onProgress, onPrev, onNext });
@@ -299,6 +379,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     onSeekBy: seekBy,
     onToggleMute: toggleMute,
     onToggleFullscreen: toggleFullscreen,
+    onBrightnessBy: brightnessBy,
   });
 
   // 经本地媒体流播放：**只随 `stream` 变**。
@@ -577,10 +658,11 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       seekBy,
       prev: () => cbRef.current.onPrev?.(),
       next: () => cbRef.current.onNext?.(),
+      brightnessBy,
       getVideo: () => videoRef.current,
       isFullscreen: () => fsStateRef.current,
     }),
-    [togglePlay, seekTo, seekBy, hasMedia],
+    [togglePlay, seekTo, seekBy, hasMedia, brightnessBy],
   );
 
   return (
@@ -598,9 +680,16 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         demoAction={demoAction}
         playing={playing}
         subtitles={subtitles}
+        brightness={brightness}
         onTogglePlay={togglePlay}
         onStart={start}
       />
+      {/* 亮度 OSD（裸 ↑/↓）：与续播提示同位同样式，800ms 自动消隐；不随画面 filter */}
+      {osd && (
+        <div className="player-osd" data-testid="player-osd" role="status">
+          {osd}
+        </div>
+      )}
       {resume && (
         <div className="resume-toast" data-testid="resume-toast" role="status">
           已从上次位置继续
