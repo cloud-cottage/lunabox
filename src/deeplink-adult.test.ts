@@ -238,6 +238,24 @@ describe("ppp://x 解析（无 path ⇒ query 导入 / 有 path ⇒ 剥一层只
     }
   });
 
+  it("v0.8.1：成人导入不得带 fragment（规范 INVALID_URI ⇒ 客户端 malformed）", () => {
+    const r = parseDeepLink(
+      "ppp://x?src=https%3A%2F%2Fexample.com%2Fa.json#frag",
+      () => true,
+    );
+    expect(r.ok).toBe(false);
+  });
+
+  it("v0.8.1：大写 X 与 `ppp://x/?src=` 等价于 ppp://x?src=（authority 小写化、path 仅 `/`）", () => {
+    for (const u of [
+      "PPP://X?src=https%3A%2F%2Fexample.com%2Fa.json",
+      "ppp://x/?src=https%3A%2F%2Fexample.com%2Fa.json",
+    ]) {
+      const r = parseDeepLink(u, () => true);
+      expect(r.ok && r.kind === "import" && r.adult).toBeTruthy();
+    }
+  });
+
   it("不带 x 的同类链接解析结果里没有 adult 字段（x 不是普通 peerId）", () => {
     const plain = parseDeepLink("ppp://bilibili.vod/BV1", always);
     expect(plain).toEqual({

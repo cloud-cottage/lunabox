@@ -219,6 +219,8 @@ function parseAdultLink(
   const path = url.pathname;
   // ① 无 path ⇒ 成人导入：与 `ppp://a?src=…` 同一套校验（长度 / src 个数 / 出口策略 / sha256）
   if (path === "" || path === "/") {
+    // v0.8.1：成人导入**不得**带 fragment（规范给 INVALID_URI；客户端统一归 malformed）
+    if (url.hash) return { ok: false, reason: "malformed" };
     const parsed = parseImport(input, url);
     return parsed.ok ? { ...parsed, adult: true } : parsed;
   }
