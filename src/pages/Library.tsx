@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useRouter } from "../router";
 import {
@@ -14,11 +14,18 @@ import {
   unreachableStreamText,
 } from "../data";
 import {
+  isMatureLockedPeer,
   isSourceAvailable,
   listedSources,
   sourceName,
   type SourceEntry,
 } from "../state/sources";
+import {
+  isAdultEnabled,
+  requestAdultConsent,
+  setAdultEnabled,
+  subscribeAdult,
+} from "../state/adult";
 import { FIXTURES } from "../flags";
 import EmptySources from "../components/EmptySources";
 import {
@@ -181,6 +188,8 @@ function FavTab({
         const info = resolveUrn(urn);
         const peerId = info?.peerId ?? "";
         const available = info !== null && isSourceAvailable(peerId);
+        // 触发点 ②：唯一卡点是「成人源未确认同意」⇒ 卡片仍可点（点了先弹同意框，不静默播放）
+        const askConsent = info !== null && isMatureLockedPeer(peerId);
         const data: PosterData = {
           id: urn,
           title: info?.title ?? urn,
@@ -195,7 +204,7 @@ function FavTab({
               peerId={peerId}
               testId={`fav-card-${i}`}
               onClick={
-                available && info
+                (available || askConsent) && info
                   ? () =>
                       onPlay({
                         urn,
@@ -292,6 +301,8 @@ function HistTab({
         {records.map((r, i) => {
           const info = resolveUrn(r.urn);
           const available = isSourceAvailable(r.peerId);
+          // 触发点 ②：成人源未同意 ⇒ 行仍可点（点了先弹同意框），其余不可用照旧禁用
+          const askConsent = isMatureLockedPeer(r.peerId);
           const src = sourceName(r.peerId) ?? r.peerId;
           return (
             <li
@@ -303,7 +314,7 @@ function HistTab({
               <button
                 type="button"
                 className="lib-hist-main"
-                disabled={!available}
+                disabled={!available && !askConsent}
                 data-testid={`hist-play-${i}`}
                 onClick={() =>
                   onPlay({
@@ -422,6 +433,12 @@ export default function Library() {
   const [favs, setFavs] = useState<string[]>(() => readFavorites());
   const [hist, setHist] = useState<HistoryRecord[]>(() => readLibHistory());
   const [playing, setPlaying] = useState<Playing | null>(null);
+  /** 同意标记订阅：确认 / 关闭成人内容后整页重算「来源不可用」与可点性 */
+  const adultOn = useSyncExternalStore(
+    subscribeAdult,
+    isAdultEnabled,
+    () => false,
+  );
   const [proxy, setProxy] = useState<ProxyInfo | null>(null);
   /** P0-2 IPv6 直连关卡：本次地址是否已点过「仍然尝试」（换条目 → 重新关一次） */
   const [ipv6Acked, setIpv6Acked] = useState(false);
@@ -507,8 +524,24 @@ export default function Library() {
     notify("已清空全部观看历史");
   };
 
-  /** 点卡 / 点历史行 → 进播放器（历史同时置顶刷新，位置取进度键较大者） */
-  const play = (p: Playing) => {
+  /**
+   * 点卡 / 点历史行 → 进播放器（历史同时置顶刷新，位置取进度键较大者）。
+   * 触发点 ②：已装成人源在未确认时点击播放 ⇒ **先弹用时同意框**：
+   * 确认（写 `flow.settings.adultEnabled="1"`）才继续，取消则一行状态都不改、零请求。
+   */
+  const play = async (p: Playing) => {
+    if (isMatureLockedPeer(p.peerId)) {
+      const ok = await requestAdultConsent({
+        title: "该链接标记为成人内容",
+        source: sourceName(p.peerId) ?? p.peerId,
+        confirmLabel: "我已知晓，继续播放",
+      });
+      if (!ok) {
+        notify("已取消：成人内容未经确认，未播放");
+        return;
+      }
+      setAdultEnabled(true);
+    }
     const info = resolveUrn(p.urn);
     setHist(
       recordHistory({
@@ -601,7 +634,7 @@ export default function Library() {
   }
 
   return (
-    <div className="page page-library" data-testid="page-library">
+    <div className="page page-library" data-testid="page-library" data-adult={adultOn ? "1" : "0"}>
       <header className="lib-head">
         <h1 className="page-title">我的片库</h1>
         <div className="lib-tabs" role="tablist" aria-label="片库分栏">

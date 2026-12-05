@@ -2045,6 +2045,24 @@ button.card:hover {
   color: var(--text-dim);
 }
 
+/* 成人标记徽标（ppp://x/ 导入的源）：与风险/校验同形，走 err 系强调 */
+.src-mature {
+  border-color: var(--err);
+  background: transparent;
+  color: var(--err);
+  font-weight: 600;
+}
+
+/* 成人开关关闭时的锁行：整行降透明度 + 虚线边框，开关置灰（不可静默播放） */
+.src-row.is-locked {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
+.src-row.is-locked .src-switch {
+  cursor: not-allowed;
+}
+
 /* 风险徽标：gray ⇒ --warn 系 token（安全态走 accent） */
 .src-risk.is-gray {
   border-color: var(--warn);
@@ -2335,6 +2353,35 @@ button.card:hover {
   font-size: 12px;
   color: var(--text-dim);
   overflow-wrap: anywhere;
+}
+
+/* 成人预览首行警示（ppp://x/ 导入）：与哈希警告同色系但置顶 */
+.src-preview-adult {
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--err);
+  background: color-mix(in srgb, var(--err) 10%, transparent);
+  color: var(--err);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 用时同意对话框（触发点 ① 深链 / ② 播放）：复用 pick 弹层，只补说明行与按钮间距 */
+.adult-consent-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.adult-consent .scope-foot {
+  gap: 8px;
+}
+
+/* 成人徽标旁的「关闭成人内容」（触发点 ③）：清同意标记的同排小号动作 */
+.src-adult-off {
+  margin-left: 6px;
+  border-color: var(--err);
+  color: var(--err);
 }
 
 /* 哈希不一致行的显式覆盖块：默认阻断，只有点「仍要导入」才进安装队列 */

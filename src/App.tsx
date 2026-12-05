@@ -10,6 +10,8 @@ import SourcesPage, { PreviewModal } from "./pages/Sources";
 import SettingsPage from "./pages/Settings";
 import { applyStoredTheme, loadSettings } from "./state/settings";
 import { ensureSeeded, loadSources } from "./state/sources";
+import { requestAdultConsent } from "./state/adult";
+import AdultConsentHost from "./components/AdultConsent";
 import { FIXTURES } from "./flags";
 import { getRuntime } from "./data";
 import { useToast } from "./components/Toast";
@@ -18,6 +20,7 @@ import {
   HASH_MISMATCH_TITLE,
   handleDeepLink,
   hashHead12,
+  hostOf,
   installPlan,
   isPreviewable,
   previewNote,
@@ -141,7 +144,13 @@ function DeepLinkBridge() {
         recent.url = url;
         recent.at = now;
         try {
-          await handleDeepLink(url, { notify, navigate, openPreview });
+          await handleDeepLink(url, {
+            notify,
+            navigate,
+            openPreview,
+            // 触发点 ①：`ppp://x/…` 撞上未同意 ⇒ 弹用时同意框（确认才继续抓取 / 播放）
+            requestAdultConsent,
+          });
         } catch (err) {
           try {
             console.warn("[deeplink] 处理失败", err);
@@ -242,6 +251,18 @@ function DeepLinkBridge() {
             entries: draft.idx.map((i) => draft.plan.rows[i].entry!),
             checked: draft.checked,
             notes: draft.idx.map((i) => previewNote(draft.plan.rows[i])),
+            adultNote: (() => {
+              const hosts = Array.from(
+                new Set(
+                  draft.plan.rows
+                    .filter((r) => r.adult)
+                    .map((r) => hostOf(r.url)),
+                ),
+              );
+              return hosts.length > 0
+                ? `成人内容 · 来源 ${hosts.join("、")}`
+                : undefined;
+            })(),
             warnings: draft.idx.map((rowIdx, k) => {
               const m = draft.plan.rows[rowIdx].hashMismatch;
               if (!m) return null;
@@ -302,6 +323,8 @@ export default function App() {
       <Shell>
         <Routes />
       </Shell>
+      {/* 用时同意对话框：深链（触发点 ①）与片库播放（触发点 ②）共用的全局单例 */}
+      <AdultConsentHost />
       <DeepLinkBridge />
     </RouterProvider>
   );

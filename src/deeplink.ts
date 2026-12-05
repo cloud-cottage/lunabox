@@ -44,6 +44,7 @@ import {
   setPeerEnabled,
 } from "./data";
 import { loadSources, upsertSource, type SourceEntry } from "./state/sources";
+import { ADULT_DISABLED_TEXT, isAdultEnabled, setAdultEnabled, type AdultConsentPrompt } from "./state/adult";
 
 /* ---------------- 拒绝码 → 文案（§三） ---------------- */
 
@@ -62,7 +63,13 @@ export type DeepLinkFail =
    *  与 `hash-mismatch` 严格分开：响应本身不可用，**不进哈希比对**，绝不报成「内容被篡」 */
   | "upstream-error"
   /** §3.8 规则 4：声明哈希与抓到的内容不一致 ⇒ 该条默认阻断导入（预览中可显式覆盖） */
-  | "hash-mismatch";
+  | "hash-mismatch"
+  /**
+   * ppp v0.8：带 `x/` 前缀（成人标记）的链接，在用户未确认「用时同意」时被门禁拦下。
+   * 拒绝发生在**抓取之前**：零网络请求、零预览，也不注册任何源。
+   * 同意只在用时征询（设置页不提供开关，Zang 裁决 2026-12-05）。
+   */
+  | "adult-disabled";
 
 export const FAIL_TEXT: Record<DeepLinkFail, string> = {
   malformed: "链接格式不正确",
@@ -76,6 +83,7 @@ export const FAIL_TEXT: Record<DeepLinkFail, string> = {
   "sha256-invalid": "sha256 格式不正确",
   "upstream-error": "上游响应不可用（网络或代理故障），未做哈希校验",
   "hash-mismatch": "哈希校验不匹配（默认阻断，可在预览中显式覆盖）",
+  "adult-disabled": ADULT_DISABLED_TEXT,
 };
 
 /** `peer.id` 已存在 ⇒ 标记文案（不覆盖，由用户决定是否替换） */
@@ -114,6 +122,8 @@ export type ParsedImport = {
   urls: string[];
   /** §3.8 `a` 形式声明的内容哈希（已归一为小写 64 hex；缺省 = 不声明） */
   sha256?: string;
+  /** ppp v0.8：`ppp://x/` 前缀 ⇒ 成人内容（与文档自身 `mature` 标记无关） */
+  adult?: true;
 };
 export type ParsedPlay = {
   ok: true;
@@ -122,6 +132,8 @@ export type ParsedPlay = {
   peerId: string;
   itemId: string;
   episodeId?: string;
+  /** ppp v0.8：`ppp://x/` 前缀 ⇒ 成人内容 */
+  adult?: true;
 };
 export type ParsedReject = { ok: false; reason: DeepLinkFail };
 
@@ -172,6 +184,7 @@ export function parseDeepLink(
   // 否则 `ppp://bilibili.vod/BV1xx` 会被当成 `https://bilibili.vod/BV1xx` 去抓，
   // 条目分享与定点播放全部失效。
   // 裁决二（v0.7.1 废除，2026-12-05，无历史数据故不做兼容）：`add` / `import` 不再接受。
+  if (host === "x") return parseAdultLink(input, url, hasPeer);
   if (host === "i") return parseImportUri(input, url);
   if (host === "a") return parseImport(input, url);
   if (REJECTED_HOSTS.includes(host)) return { ok: false, reason: "malformed" };
@@ -179,6 +192,57 @@ export function parseDeepLink(
   if (/^[a-z]$/.test(host)) return { ok: false, reason: "malformed" };
   // 其余（单标签或带点号的 host）一律按条目寻址：peerId + itemId
   return parsePlay(input, url, hasPeer);
+}
+
+/**
+ * ppp v0.8 `ppp://x…`：`x` 作为 authority 承担两种角色，**靠 path 有无区分**
+ * （Kevin 2026-12-05：`x/i/` 冗余；`x/<host>/<path>` 会和成人条目地址撞车，故导入走 query）：
+ *  - **无 path**（`pathname` 为 `""` / `"/"`）⇒ 成人导入：
+ *    `ppp://x?src=…[&src=…][&sha256=…][&label=…]` —— 校验口径与 `ppp://a?src=…`
+ *    **完全一致**（同一段 `parseImport`），结果多一个 `adult:true`；
+ *  - **有 path** ⇒ 成人条目：`ppp://x/<peerId>/<itemId>[#ep]` —— **只剥一层**，
+ *    剥后必须是合法**条目**地址（`kind === "play"`）。
+ * 拒绝（无历史数据，一律 `malformed`，不做兼容）：
+ *  - `ppp://x/a?src=…`、`ppp://x/i/…`：旧写法已废 —— `a` / `i` 现在只是普通 path 段，
+ *    剥后属单字母保留路由 / 非条目地址 ⇒ `malformed`；
+ *  - `ppp://x`、`ppp://x/`（无 path 又没有 `src`）、`ppp://x/x/…`（等于剥两层）、
+ *    `ppp://x//…`（剥后空 host）⇒ `malformed`；
+ *  - 剥后交给内层条目校验失败（`unknown-peer` 等）⇒ 原样透传。
+ * 刻意**不认** `?mature=1`：成人判定只看这一层前缀，query 进内层后按未知参数忽略。
+ */
+function parseAdultLink(
+  input: string,
+  url: URL,
+  hasPeer: HasPeer,
+): ParsedDeepLink {
+  if (input.length > MAX_IMPORT_URL) return { ok: false, reason: "malformed" };
+  const path = url.pathname;
+  // ① 无 path ⇒ 成人导入：与 `ppp://a?src=…` 同一套校验（长度 / src 个数 / 出口策略 / sha256）
+  if (path === "" || path === "/") {
+    const parsed = parseImport(input, url);
+    return parsed.ok ? { ...parsed, adult: true } : parsed;
+  }
+  // ② 有 path ⇒ 成人条目：只去掉一个前导 `/`（`ppp://x//…` 剩下的前导 `/` ⇒ 空 host ⇒ 内层拒绝）
+  const rest = path.startsWith("/") ? path.slice(1) : path;
+  if (!rest) return { ok: false, reason: "malformed" };
+  // query / fragment 随内层地址走（条目地址的 `#ep` 是分集）
+  const inner = `ppp://${rest}${url.search}${url.hash}`;
+  let innerUrl: URL;
+  try {
+    innerUrl = new URL(inner);
+  } catch {
+    return { ok: false, reason: "malformed" };
+  }
+  const innerHost = innerUrl.hostname.toLowerCase();
+  // 只剥一层：内层再是 `x` 就是 `ppp://x/x/…` ⇒ 拒绝（防「剥到能解析为止」的递归放行）
+  if (innerHost === "x") return { ok: false, reason: "malformed" };
+  // 旧导入写法（`x/a?…` / `x/i/…`）已废：单字母 host 属保留路由 ⇒ 一律 malformed，不当导入放行
+  if (/^[a-z]$/.test(innerHost)) return { ok: false, reason: "malformed" };
+  const parsed = parseDeepLink(inner, hasPeer);
+  if (!parsed.ok) return parsed; // 内层拒绝码原样透传（unknown-peer 等）
+  // 路径形态只认条目地址：剥后成了别的形态（不该走到）⇒ malformed，绝不悄悄变成导入
+  if (parsed.kind !== "play") return { ok: false, reason: "malformed" };
+  return { ...parsed, adult: true };
 }
 
 /** 目标唯一化：把 `ppp://i/<host>/<path>` 还原成等价的 https 地址 */
@@ -368,6 +432,11 @@ export type ImportRow = {
   hashMismatch?: { declared: string; actual: string };
   /** 用户在预览中**显式**覆盖了哈希不一致（仅 `hashMismatch` 同在时才生效） */
   override?: boolean;
+  /**
+   * ppp v0.8：整条链接带 `x/` ⇒ 成人内容。预览首行出警示；装进源注册表时
+   * 写 `mature: true`（源列表「成人」徽标 + 开关关闭时不可播）。
+   */
+  adult?: true;
 };
 
 /** 能不能进预览：正常行 + 「哈希不符但可显式覆盖」的行（后者默认不勾选） */
@@ -404,8 +473,8 @@ function messageOf(err: unknown): string {
   return err instanceof Error && err.message ? err.message : String(err);
 }
 
-/** host 展示（汇总文案用）；解析不了就回退原文 */
-function hostOf(raw: string): string {
+/** host 展示（汇总文案 / 预览警示用）；解析不了就回退原文 */
+export function hostOf(raw: string): string {
   try {
     return new URL(raw).host || raw;
   } catch {
@@ -635,7 +704,11 @@ async function downloadFile(
 }
 
 /** L0 静态档 → 预览行 */
-function l0Entry(doc: StaticDocLike & { url: string }, origin: string): SourceEntry {
+function l0Entry(
+  doc: StaticDocLike & { url: string },
+  origin: string,
+  adult?: boolean,
+): SourceEntry {
   return {
     peerId: doc.peer.id,
     name: doc.peer.name,
@@ -648,6 +721,7 @@ function l0Entry(doc: StaticDocLike & { url: string }, origin: string): SourceEn
     verify: "ok",
     enabled: true,
     importedAt: Date.now(),
+    ...(adult ? { mature: true } : {}),
   };
 }
 
@@ -656,6 +730,7 @@ function l1Entry(
   plugin: ManifestPlugin,
   origin: string,
   manifest: ParsedManifest,
+  adult?: boolean,
 ): SourceEntry {
   return {
     peerId: plugin.id,
@@ -669,11 +744,19 @@ function l1Entry(
     verify: "pending",
     enabled: true,
     importedAt: Date.now(),
+    ...(adult ? { mature: true } : {}),
   };
 }
 
 /** 一条 src → 0..N 行（manifest 可含多个插件）；任何失败都只影响这一条 */
-async function inspectOne(url: string, gate?: HashGate): Promise<ImportRow[]> {
+async function inspectOne(
+  url: string,
+  gate?: HashGate,
+  adult?: boolean,
+): Promise<ImportRow[]> {
+  /** 成人标记落在每一行上（预览警示 + 装进注册表的 `mature: true`） */
+  const tagAdult = (rows: ImportRow[]): ImportRow[] =>
+    adult ? rows.map((r) => ({ ...r, adult: true as const })) : rows;
   try {
     const { text, mismatch } = await downloadFile(url, gate);
     let json: unknown;
@@ -698,16 +781,16 @@ async function inspectOne(url: string, gate?: HashGate): Promise<ImportRow[]> {
       } catch (err) {
         throw linkError("bad-payload", messageOf(err));
       }
-      return [
+      return tagAdult([
         stamp({
           url,
           ok: true,
           tier: "L0",
-          entry: l0Entry(doc, url),
+          entry: l0Entry(doc, url, adult),
           itemCount: doc.items.length,
           payload: { kind: "L0", doc },
         }),
-      ];
+      ]);
     }
     let manifest: ParsedManifest;
     try {
@@ -726,16 +809,18 @@ async function inspectOne(url: string, gate?: HashGate): Promise<ImportRow[]> {
           url,
           ok: true,
           tier: "L1",
-          entry: l1Entry(plugin, url, manifest),
+          entry: l1Entry(plugin, url, manifest, adult),
           itemCount: manifest.plugins.length,
           payload: { kind: "L1", plugin },
         }),
       );
     }
     if (rows.length === 0) throw linkError("bad-payload", "清单里没有可用的插件条目");
-    return rows;
+    return tagAdult(rows);
   } catch (err) {
-    return [{ url, ok: false, reason: codeOf(err, "bad-payload") }];
+    return tagAdult([
+      { url, ok: false, reason: codeOf(err, "bad-payload") },
+    ]);
   }
 }
 
@@ -748,6 +833,8 @@ export type FetchPlanOpts = {
   sha256?: string;
   /** 日志出口（缺省 `defaultLog`）：哈希校验行写这里 */
   log?: (line: string) => void;
+  /** ppp v0.8：整条链接带 `x/` ⇒ 每一行都打成人标记（预览警示 + 源元数据 `mature`） */
+  adult?: boolean;
 };
 
 /** ② 逐个抓取并识别类型：逐条独立，单条失败不中断其余（D-8） */
@@ -765,15 +852,19 @@ export async function fetchAndPlan(
     // 任务 3：可变分支引用在**日志**里也标注（预览那侧由 previewNote 出同一句）
     const notice = mutableRefNotice(url);
     if (notice) log(`${url} → ${notice}`);
-    rows.push(...(await inspectOne(url, gate)));
+    rows.push(...(await inspectOne(url, gate, opts.adult)));
   }
   return { origin, rows };
 }
+
+/** 成人标记在预览里的固定前缀（源域名由既有 note 文案给，不另起一套） */
+export const ADULT_PREVIEW_TAG = "成人内容";
 
 /**
  * 预览行的补充说明：条目数 + 「来源域名 → 下载并安装」警示（§二③ 必须显示）
  * + 可变引用提示（命中 `@main` / `/main/` … 时追加，与日志同一句原文）。
  * 哈希不一致的行（`ok:false` 但有 payload）也要出说明 —— 它们现在会出现在预览里。
+ * 成人行（`ppp://x/` 导入）在最前面加 `成人内容 · `（首行警示，域名沿用既有展示）。
  */
 export function previewNote(row: ImportRow): string {
   if (!row.payload || !row.entry) return "";
@@ -783,7 +874,8 @@ export function previewNote(row: ImportRow): string {
       ? `${n} 条内容 · 将从此域名下载并安装源数据（${hostOf(row.url)}）`
       : `${n} 个插件 · 将从此域名下载并安装脚本（${hostOf(row.payload.plugin.url)}）`;
   const notice = mutableRefNotice(row.url);
-  return notice ? `${base} · ${notice}` : base;
+  const text = notice ? `${base} · ${notice}` : base;
+  return row.adult ? `${ADULT_PREVIEW_TAG} · ${text}` : text;
 }
 
 /* ---------------- ④ 注册 + ⑤ 汇总 ---------------- */
@@ -908,9 +1000,17 @@ export async function installPlan(
       continue;
     }
     const base = row.entry as SourceEntry;
+    // 成人标记随源元数据落盘（`ppp://x/` 导入的唯一持久痕迹）：列表徽标 + 开关关闭时不可播
+    const tagged = row.adult ? { ...base, mature: true as const } : base;
     const entry = override
-      ? withOverrideMeta(base, row.hashMismatch as HashMismatch)
-      : base;
+      ? withOverrideMeta(tagged, row.hashMismatch as HashMismatch)
+      : tagged;
+    // 二次门禁：预览到确认之间用户可能刚把同意标记清掉 —— 装这一步也不放行
+    if (row.adult && !isAdultEnabled()) {
+      summary.failed += 1;
+      summary.reasons.push(`${entry.name}：${FAIL_TEXT["adult-disabled"]}`);
+      continue;
+    }
     if (known.has(entry.peerId)) {
       summary.duplicate += 1;
       summary.reasons.push(`${entry.name}：${DUPLICATE_TEXT}`);
@@ -978,6 +1078,13 @@ export type DeepLinkDeps = {
   navigate?: (to: string) => void;
   /** 导入形态落地：弹预览（缺省 = 无 UI 宿主 → **不抓取**，绝不静默安装） */
   openPreview?: (plan: ImportPlan) => void | Promise<void>;
+  /** 成人内容开关（缺省读 `flow.settings.adultEnabled`）：关闭时 `x/` 链接先征询同意 */
+  adultEnabled?: () => boolean;
+  /**
+   * 用时同意对话框（触发点 ①）：返回 `true` = 用户确认（此时标记已落盘，可继续抓取 / 播放），
+   * `false` = 取消 ⇒ 零抓取、零预览、零导航。缺省（无 UI 宿主 / 单测）= 直接拒绝。
+   */
+  requestAdultConsent?: (prompt: AdultConsentPrompt) => Promise<boolean>;
 };
 
 export type HandleResult =
@@ -1024,6 +1131,35 @@ export async function handleDeepLink(
     return parsed;
   }
 
+  /**
+   * ppp v0.8 成人门禁（触发点 ①）：`x/` 前缀 ⇒ 成人内容；**未经确认 ⇒ 零抓取、零预览、零导航**。
+   * 判定只看前缀（`?mature=1` 这类查询参数不再有任何效力，内层按未知参数忽略）。
+   * 未同意时不是直接失败，而是**用时征询**：确认 ⇒ 写 `flow.settings.adultEnabled="1"` 并继续，
+   * 取消 / 无对话框宿主 ⇒ 拒绝码 `adult-disabled` 原样返回。
+   */
+  if (parsed.adult && !(deps.adultEnabled ?? isAdultEnabled)()) {
+    log(`${input} → adult-disabled（未确认成人内容，未抓取、未预览）`);
+    let consented = false;
+    if (deps.requestAdultConsent) {
+      consented = await deps.requestAdultConsent({
+        title: "该链接标记为成人内容",
+        source: Array.from(
+          new Set(
+            (parsed.kind === "play" ? [parsed.urn] : parsed.urls).map(hostOf),
+          ),
+        ).join("、"),
+        confirmLabel:
+          parsed.kind === "play" ? "我已知晓，继续播放" : "我已知晓，仍要导入",
+      });
+      // 确认才落标记（settle 已写过一次，这里兜底），之后的抓取 / 播放一律按「已同意」走
+      if (consented) setAdultEnabled(true);
+    }
+    if (!consented) {
+      notify(FAIL_TEXT["adult-disabled"]);
+      return { ok: false, reason: "adult-disabled" };
+    }
+  }
+
   if (parsed.kind === "play") {
     log(`${input} → play ${parsed.urn}`);
     deps.navigate?.(`/?urn=${encodeURIComponent(parsed.urn)}`);
@@ -1036,9 +1172,12 @@ export async function handleDeepLink(
     return { ok: true, kind: "import", urls: parsed.urls, plan: null };
   }
 
-  log(`${input} → import（${parsed.urls.length} 个 src）`);
+  log(
+    `${input} → import（${parsed.urls.length} 个 src${parsed.adult ? " · 成人内容" : ""}）`,
+  );
   const plan = await fetchAndPlan(parsed.urls, input, {
     sha256: parsed.sha256,
+    adult: parsed.adult === true,
     log,
   });
   const good = plan.rows.filter((r) => r.ok).length;
