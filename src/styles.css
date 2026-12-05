@@ -3085,14 +3085,23 @@ button.card:hover {
 
 .logo-mark {
   display: flex;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
 }
 
-.logo-mark svg {
+.logo-mark svg,
+.logo-mark img {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+/* 品牌图：圆角与 App 图标一致；不选中、不拖拽 */
+.logo-mark img {
+  border-radius: 7px;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 /* 每次点击：scale(0.94) 120ms 回弹 */
@@ -3132,6 +3141,12 @@ button.card:hover {
 .logo-btn.is-hidden-mode {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+/* 隐藏模式：品牌图去色压暗（不能改描边色，图片只能这样表达"非活动"） */
+.logo-btn.is-hidden-mode .logo-mark img {
+  filter: grayscale(1);
+  opacity: 0.55;
 }
 
 .logo-btn.is-hidden-mode:hover {

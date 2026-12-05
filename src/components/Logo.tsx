@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef } from "react";
+import logoUrl from "../assets/logo.png";
 import { applyModeAction, type Mode } from "../state/mode";
 
 /**
- * 侧栏顶部 Logo 按钮（自绘 SVG，不引图标库）：
+ * 侧栏顶部 Logo 按钮（**品牌图** `src/assets/logo.png`，与 App 图标同源）：
  *  - 每次点击：`scale(0.94)` 120ms 回弹（CSS animation，每次点击重新触发）；
  *  - **800ms 内连续三次**且当前为无痕 → 触发隐藏模式切换；普通态三击只有动画；
  *  - 第三次额外一次 `--accent` 边框脉冲 300ms（仅一次）；
@@ -72,19 +73,12 @@ export default function Logo({ mode }: { mode: Mode }) {
     >
       <span className="logo-frame" ref={frameRef}>
         <span className="logo-mark">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.6}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <rect x="3.2" y="4.7" width="17.6" height="14.6" rx="3.6" />
-            <path d="M10.4 9.3v5.4l4.5-2.7z" fill="currentColor" stroke="none" />
-            <path d="M7.2 17.2h9.6" opacity="0.5" />
-          </svg>
+          {/*
+            品牌图（与 App 图标同源：`src-tauri/icons/128x128@2x.png` → `src/assets/logo.png`）。
+            之前这里是自绘的「电视 + 播放」SVG，属于占位，不是我们的标识。
+            26px 盒子在 Retina 下实际 52 物理像素，用 256px 源图足够锐利。
+          */}
+          <img src={logoUrl} alt="" draggable={false} aria-hidden="true" />
         </span>
       </span>
     </button>
