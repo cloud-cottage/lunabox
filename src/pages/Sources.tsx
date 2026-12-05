@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useSyncExternalStore, useRef, useState } from "react";
 import { ensureRuntimeVisible, parseDeepLink } from "../deeplink";
 import { forgetL0Source, getDataSource, setDataSource } from "../data";
 import { hasDeepLinkHandler, runDeepLink } from "../deeplink-bus";
@@ -10,7 +10,10 @@ import {
 import {
   IMPORT_ERR_TEXT,
   buildManifest,
+  adultVisible,
   ensureSeeded,
+  isAdultSource,
+  isMatureLocked,
   loadSources,
   parseManifest,
   removeSource,
@@ -21,6 +24,11 @@ import {
   type SourceEntry,
 } from "../state/sources";
 import { FIXTURES } from "../flags";
+import {
+  isAdultEnabled,
+  setAdultEnabled,
+  subscribeAdult,
+} from "../state/adult";
 import { useToast } from "../components/Toast";
 import {
   IconChevronDown,
@@ -61,7 +69,11 @@ type ErrState = { channel: "manifest" | "script" | "file"; code: ErrCode; text: 
  * 另有「清掉历史遗留 demo:true 条目」的职责，返回值是空种子集，不能当列表用）。
  */
 function readList(): SourceEntry[] {
-  return (FIXTURES ? ensureSeeded() : loadSources()).filter((s) => !s.deleted);
+  // 成人源（`ppp://x/` 导入 / 旧 gray）只在隐藏模式可见 —— Kevin 2026-12-05 裁定
+  const adult = adultVisible();
+  return (FIXTURES ? ensureSeeded() : loadSources()).filter(
+    (s) => !s.deleted && isAdultSource(s) === adult,
+  );
 }
 
 /** 预览里一条「哈希与发布时不一致」的行：默认阻断，只有显式覆盖才进安装队列 */
@@ -92,6 +104,11 @@ export type PreviewState = {
   warnings?: (PreviewWarning | null)[];
   /** 显式覆盖开关（下标与 `entries` 对齐） */
   onOverride?: (index: number) => void;
+  /**
+   * 成人内容首行警示（`ppp://x/` 导入专用）：`成人内容 · 来源 <域名>`。
+   * 缺省（通道 ① / ③）不渲染，行为一字不变。
+   */
+  adultNote?: string;
 };
 
 function tierText(s: SourceEntry): string {
@@ -151,6 +168,16 @@ export function PreviewModal({
             <IconClose />
           </button>
         </header>
+
+        {preview.adultNote ? (
+          <p
+            className="src-preview-adult"
+            data-testid="preview-adult"
+            role="alert"
+          >
+            {preview.adultNote}
+          </p>
+        ) : null}
 
         <ul className="src-preview-list">
           {preview.entries.map((e, i) => {
@@ -267,29 +294,37 @@ function SourceRow({
   i,
   expanded,
   confirming,
+  locked,
   onToggle,
   onAskDelete,
   onCancelDelete,
   onConfirmDelete,
   onExpand,
+  onCloseAdult,
 }: {
   s: SourceEntry;
   i: number;
   expanded: boolean;
   confirming: boolean;
+  /** 成人源 + 未确认用时同意 ⇒ 标灰、开关不可用（不得静默播放） */
+  locked: boolean;
   onToggle: (next: boolean) => void;
   onAskDelete: () => void;
   onCancelDelete: () => void;
   onConfirmDelete: () => void;
   onExpand: () => void;
+  /** 触发点 ③：成人徽标旁的「关闭成人内容」——清同意标记，全部成人源立即 is-locked */
+  onCloseAdult: () => void;
 }) {
   const longVerify = verifyText(s);
   return (
     <li
-      className="src-row"
+      className={`src-row${locked ? " is-locked" : ""}${s.mature ? " is-mature" : ""}`}
       data-testid={`src-row-${i}`}
       data-peer={s.peerId}
       data-enabled={s.enabled ? "1" : "0"}
+      data-mature={s.mature ? "1" : "0"}
+      data-locked={locked ? "1" : "0"}
     >
       <div className="src-main">
         <div className="src-id">
@@ -306,6 +341,26 @@ function SourceRow({
           <span className="src-tag src-tier" data-testid={`src-tier-${i}`}>
             {tierText(s)}
           </span>
+          {s.mature ? (
+            <span
+              className="src-tag src-mature"
+              data-testid={`src-mature-${i}`}
+              title="成人内容源：未确认「用时同意」时整行锁定、不可播放"
+            >
+              成人
+            </span>
+          ) : null}
+          {s.mature && !locked ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm src-adult-off"
+              data-testid={`src-adult-off-${i}`}
+              title="清除「已知晓」标记：所有成人源立即锁定、不可播放"
+              onClick={onCloseAdult}
+            >
+              关闭成人内容
+            </button>
+          ) : null}
           <span
             className={`src-tag src-risk is-${s.risk}`}
             data-testid={`src-risk-${i}`}
@@ -327,15 +382,17 @@ function SourceRow({
           type="button"
           role="switch"
           aria-checked={s.enabled}
+          aria-disabled={locked}
           aria-label={`${s.enabled ? "停用" : "启用"} ${s.name}`}
           className={`src-switch${s.enabled ? " is-on" : ""}`}
           data-testid={`src-switch-${i}`}
+          disabled={locked}
           onClick={() => onToggle(!s.enabled)}
         >
           <span className="src-knob" aria-hidden="true" />
         </button>
         <span className="src-state" data-testid={`src-state-${i}`}>
-          {s.enabled ? "已启用" : "已停用"}
+          {locked ? "成人内容已关闭" : s.enabled ? "已启用" : "已停用"}
         </span>
         <button
           type="button"
@@ -882,8 +939,25 @@ export default function Sources() {
   const [list, setList] = useState<SourceEntry[]>(() => readList());
   const [expanded, setExpanded] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  /**
+   * 同意标记（`flow.settings.adultEnabled`）：订阅它才能在「关闭成人内容」/ 对话框确认后
+   * 立刻重算 `isMatureLocked`（徽标旁动作与锁行状态都是同一份真相）。
+   */
+  const adultOn = useSyncExternalStore(
+    subscribeAdult,
+    isAdultEnabled,
+    () => false,
+  );
+
+  /** 触发点 ③：清同意标记 ⇒ 所有 `mature` 源立即 is-locked（订阅回调驱动重渲染） */
+  const closeAdult = () => {
+    setAdultEnabled(false);
+    notify("已关闭成人内容：成人源已锁定、不可播放");
+  };
 
   const toggle = (s: SourceEntry, next: boolean) => {
+    // 成人门禁：未确认用时同意时该源不可播，启停也无意义（列表标灰、开关置灰）
+    if (isMatureLocked(s)) return;
     setList(
       setSourceEnabled(s.peerId, next).filter((x) => !x.deleted),
     );
@@ -972,7 +1046,7 @@ export default function Sources() {
             </p>
           </div>
         ) : (
-          <ul className="src-list" data-testid="src-list">
+          <ul className="src-list" data-testid="src-list" data-adult={adultOn ? "1" : "0"}>
             {list.map((s, i) => (
               <SourceRow
                 key={s.peerId}
@@ -980,6 +1054,7 @@ export default function Sources() {
                 i={i}
                 expanded={expanded === s.peerId}
                 confirming={confirming === s.peerId}
+                locked={isMatureLocked(s)}
                 onToggle={(next) => toggle(s, next)}
                 onAskDelete={() => setConfirming(s.peerId)}
                 onCancelDelete={() => setConfirming(null)}
@@ -987,6 +1062,7 @@ export default function Sources() {
                 onExpand={() =>
                   setExpanded(expanded === s.peerId ? null : s.peerId)
                 }
+                onCloseAdult={closeAdult}
               />
             ))}
           </ul>

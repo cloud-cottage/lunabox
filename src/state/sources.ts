@@ -10,6 +10,7 @@
 import { BROWSE_PEERS, FIXTURE_ORIGIN_BROWSE, FIXTURE_ORIGIN_STAGE } from "../data";
 import { FIXTURES } from "../flags";
 import { getMode } from "./mode";
+import { isAdultEnabled } from "./adult";
 
 export type SourceTier = "L0" | "L1";
 export type SourceVerify = "ok" | "pending" | "fail";
@@ -50,6 +51,11 @@ export type SourceEntry = {
   hashActual?: string;
   /** 用户点「仍要导入（不建议）」的时间戳 */
   hashOverrideAt?: number;
+  /**
+   * 成人内容标记（ppp v0.8）：经 `ppp://x/` 导入的源写 `mature: true`。
+   * 只影响展示与播放门禁（成人开关关闭 ⇒ 列表标灰、不可播），不改 `risk` 语义。
+   */
+  mature?: boolean;
 };
 
 export const SOURCES_KEY = "flow.sources";
@@ -132,6 +138,8 @@ function normalize(raw: unknown): SourceEntry | null {
     enabled: r.enabled !== false,
     deleted: r.deleted === true ? true : undefined,
     importedAt: typeof r.importedAt === "number" ? r.importedAt : 0,
+    // `mature` 是持久标记：读盘必须原样保留，否则刷新一次徽标与门禁就丢了
+    ...(r.mature === true ? { mature: true } : {}),
   };
 }
 
@@ -249,9 +257,16 @@ export function setSourceEnabled(
   return next;
 }
 
-/** 源管理列表：非墓碑条目 */
+/**
+ * 源管理列表：非墓碑条目 **且符合当前模式的成人可见性**。
+ *
+ * Kevin 2026-12-05 裁定：`ppp://x/` 导入的源属成人内容，
+ * **只在隐藏模式可见**；隐藏模式下**有且仅有**成人源。
+ * 所以这张表也按模式过滤 —— 普通/无痕下连"管理"入口都不该看到它们。
+ */
 export function listedSources(): SourceEntry[] {
-  return loadSources().filter((s) => !s.deleted);
+  const adult = adultVisible();
+  return loadSources().filter((s) => !s.deleted && isAdultSource(s) === adult);
 }
 
 /** 首页源集合：已导入且启用（不过滤 gray —— 需按模式过滤时用 visibleSources） */
@@ -267,29 +282,74 @@ export function grayVisible(): boolean {
   return getMode() === "hidden";
 }
 
-/** 源可见集合：已导入、启用，且（非 gray 或当前处于隐藏模式）—— 首页源集合用它 */
+/**
+ * 成人源判定（单一口径）：`ppp://x/` 导入的源写 `mature: true`；
+ * 历史上标 `risk: "gray"` 的源同属成人内容。
+ */
+export function isAdultSource(s: Pick<SourceEntry, "mature" | "risk">): boolean {
+  return s.mature === true || s.risk === "gray";
+}
+
+/** 成人内容是否可见：**隐藏模式是唯一放行态**（普通 / 无痕一律不可见） */
+export function adultVisible(): boolean {
+  return getMode() === "hidden";
+}
+
+/**
+ * ppp v0.8 成人门禁：`mature: true` 的源在**未确认用时同意**时锁住
+ * （源列表标灰、开关不可用、条目不可播）。标记只看 `flow.settings.adultEnabled`。
+ */
+export function isMatureLocked(s: Pick<SourceEntry, "mature">): boolean {
+  return s.mature === true && !isAdultEnabled();
+}
+
+/**
+ * 按 peerId 查成人门禁。
+ *
+ * **已废弃为常量 false**（Kevin 2026-12-05 裁定：同意只在**导入时**问一次，
+ * 可见性/播放不再看 `adultEnabled`；门就是隐藏模式本身）。
+ * 保留导出是为了不改调用方签名 —— 播放入口据此弹框的分支自然不再触发。
+ */
+export function isMatureLockedPeer(_peerId: string): boolean {
+  return false;
+}
+
+/**
+ * 源可见集合：已导入 + 启用 + **模式与成人属性匹配**（首页 / 分类 / 搜索 / 片库共用）。
+ *
+ * 成人源 = `ppp://x/` 导入（`mature: true`）或旧 `gray` 风险源：
+ *  - 普通 / 无痕：**只**看到非成人源；
+ *  - 隐藏模式：**只**看到成人源（有且仅有）。
+ */
 export function visibleSources(): SourceEntry[] {
-  const gray = grayVisible();
+  const adult = adultVisible();
   return loadSources().filter(
-    (s) => !s.deleted && s.enabled !== false && (gray || s.risk !== "gray"),
+    (s) =>
+      !s.deleted &&
+      s.enabled !== false &&
+      // 成人内容的门就是「隐藏模式」本身；导入时的同意弹窗是另一道、只在那时出现。
+      // 可见性这里**不再**看 `adultEnabled`（Kevin 2026-12-05 裁定）。
+      isAdultSource(s) === adult,
   );
 }
 
 /**
  * 单个 peer 是否可见（分类 / 搜索按 fixture peerId 过滤）：
- * 注册表里有该源 ⇒ 看墓碑 / 开关 / 风险；没有（未访问源管理）⇒ 回落内置 fixture 源的风险
- * （内置里也没有 ⇒ 视为安全）。语义与「peer ∈ visibleSources()」一致。
+ * 注册表里有该源 ⇒ 看墓碑 / 开关 / 风险 / 成人门禁；没有（未访问源管理）⇒ 回落内置
+ * fixture 源的风险（内置里也没有 ⇒ 视为安全）。语义与「peer ∈ visibleSources()」一致。
  */
 export function isSourceVisible(peerId: string): boolean {
   const e = loadSources().find((s) => s.peerId === peerId);
   if (e && (e.deleted || e.enabled === false)) return false;
-  const risk: SourceRisk =
-    e?.risk ?? BUILTIN_SOURCES.find((b) => b.peerId === peerId)?.risk ?? "safe";
-  return risk !== "gray" || grayVisible();
+  const adult =
+    e !== undefined
+      ? isAdultSource(e)
+      : (BUILTIN_SOURCES.find((b) => b.peerId === peerId)?.risk ?? "safe") === "gray";
+  return adult === adultVisible();
 }
 
 /**
- * 条目所属源是否可用：注册表里有该源 ⇒ 看墓碑与开关；
+ * 条目所属源是否可用：注册表里有该源 ⇒ 看墓碑与开关（含成人门禁）；
  * 注册表里没有（尚未访问源管理 / 未导入）⇒ 视为可用（无从禁用）。
  */
 export function isSourceAvailable(peerId: string): boolean {
@@ -364,6 +424,7 @@ function entryFromRaw(raw: unknown): SourceEntry | null {
       r.verify === "pending" || r.verify === "fail" ? r.verify : "ok",
     enabled: r.enabled !== false,
     importedAt: typeof r.importedAt === "number" ? r.importedAt : Date.now(),
+    ...(r.mature === true ? { mature: true } : {}),
   };
 }
 

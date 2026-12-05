@@ -13,7 +13,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setMode, type Mode } from "./mode";
-import { BUILTIN_SOURCES, grayVisible, isSourceVisible, visibleSources } from "./sources";
+import {
+  BUILTIN_SOURCES,
+  adultVisible,
+  grayVisible,
+  isAdultSource,
+  isSourceVisible,
+  visibleSources,
+} from "./sources";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./settings";
 
 /** Storage 同形的内存实现（getItem 缺键返回 null，与浏览器一致） */
@@ -85,22 +92,47 @@ describe("gray 源可见性：只在隐藏模式可见", () => {
   beforeEach(seedRegistry);
 
   for (const c of CASES) {
-    it(`${c.mode}：grayVisible()=${c.gray}，首页源集合${c.gray ? "含" : "不含"} demo-gray，safe 源恒在`, () => {
+    it(`${c.mode}：成人源 ${c.gray ? "可见（且有且仅有它）" : "一律不可见"}，普通源恰好相反`, () => {
       setMode(c.mode);
       expect(grayVisible()).toBe(c.gray);
+      expect(adultVisible()).toBe(c.gray);
 
       const ids = visibleSources().map((s) => s.peerId);
-      expect(ids).toContain("demo-a");
-      expect(ids).toContain("demo-b");
-      expect(ids).toContain("demo-peer-local");
+      // 隐藏模式 = 成人空间：有且仅有成人源；普通/无痕 = 只有非成人源
       expect(ids.includes("demo-gray")).toBe(c.gray);
+      expect(ids.includes("demo-a")).toBe(!c.gray);
+      expect(ids.includes("demo-b")).toBe(!c.gray);
+      expect(ids.includes("demo-peer-local")).toBe(!c.gray);
 
       // 单源口径与集合口径必须一致
       expect(isSourceVisible("demo-gray")).toBe(c.gray);
-      expect(isSourceVisible("demo-a")).toBe(true);
-      expect(isSourceVisible("demo-b")).toBe(true);
+      expect(isSourceVisible("demo-a")).toBe(!c.gray);
+      expect(isSourceVisible("demo-b")).toBe(!c.gray);
     });
   }
+
+  it("`mature: true`（ppp://x/ 导入）与 gray 同属成人：只在隐藏模式可见", () => {
+    store.setItem(
+      "flow.sources",
+      JSON.stringify([
+        { ...BUILTIN_SOURCES[0], peerId: "x-src", name: "成人源", risk: "safe", mature: true },
+        ...BUILTIN_SOURCES.map((s) => ({ ...s })),
+      ]),
+    );
+    setMode("normal");
+    expect(visibleSources().map((s) => s.peerId)).not.toContain("x-src");
+    expect(isSourceVisible("x-src")).toBe(false);
+    expect(isAdultSource({ mature: true, risk: "safe" })).toBe(true);
+
+    // 门就是隐藏模式本身：不需要额外的"已同意"标记（同意只在导入时问）
+    setMode("hidden");
+    const hiddenIds = visibleSources().map((s) => s.peerId);
+    expect(hiddenIds).toContain("x-src");
+    expect(hiddenIds).toContain("demo-gray");
+    // 隐藏模式有且仅有成人源
+    expect(hiddenIds).not.toContain("demo-a");
+    expect(isSourceVisible("x-src")).toBe(true);
+  });
 
   it("enabled / deleted 两道闸优先于模式：停用或删除的 gray 源在隐藏态也不可见", () => {
     store.setItem(
@@ -132,7 +164,8 @@ describe("gray 源可见性：只在隐藏模式可见", () => {
     ] as [Mode, boolean][]) {
       setMode(mode);
       expect(isSourceVisible("demo-gray")).toBe(want);
-      expect(isSourceVisible("demo-a")).toBe(true);
+      // 隐藏模式是成人空间：普通源在隐藏态反而不可见
+      expect(isSourceVisible("demo-a")).toBe(!want);
     }
   });
 });
