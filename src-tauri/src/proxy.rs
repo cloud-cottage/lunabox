@@ -36,6 +36,10 @@ const URL_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
 
 pub const DEFAULT_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 FlowPlayer/0.1";
 
+/// 改写过的 playlist 统一用这个 content-type：代理地址 `/p?u=…` 没有 `.m3u8` 后缀，
+/// 上游又常把清单标成 `text/plain` ⇒ 必须由代理把「这是 HLS 清单」讲清楚，否则拒播。
+const PLAYLIST_CONTENT_TYPE: &str = "application/vnd.apple.mpegurl";
+
 /// 回传给浏览器的响应头白名单（透传上游）。
 const FWD_RESP_HEADERS: &[&str] = &[
     "content-type",
@@ -266,15 +270,20 @@ async fn handle_p(State(cfg): State<Arc<ProxyConfig>>, req: Request) -> Response
         let is_playlist = ct_l.contains("mpegurl") || text.contains("#EXTM3U");
         if is_playlist {
             let rewritten = rewrite_m3u8(&text, &upstream, &cfg.token, referer.as_deref());
+            // 响应体既然已是 playlist，**content-type 必须跟着改**：上游常见把 m3u8
+            // 标成 `text/plain`（如 hghub 的 CDN），而代理地址 `/p?u=…` 又没有 `.m3u8`
+            // 后缀 ⇒ 原生 HLS / 部分播放器会按「不是清单」拒播（现象＝只有部分源能播）。
+            let playlist_ct = if ct_l.contains("mpegurl") {
+                content_type
+                    .clone()
+                    .unwrap_or_else(|| HeaderValue::from_static(PLAYLIST_CONTENT_TYPE))
+            } else {
+                HeaderValue::from_static(PLAYLIST_CONTENT_TYPE)
+            };
             let mut rb = Response::builder()
                 .status(status)
                 .header("access-control-allow-origin", "*")
-                .header(
-                    header::CONTENT_TYPE,
-                    content_type
-                        .clone()
-                        .unwrap_or_else(|| HeaderValue::from_static("application/vnd.apple.mpegurl")),
-                );
+                .header(header::CONTENT_TYPE, playlist_ct);
             rb = rb.header(
                 header::CONTENT_LENGTH,
                 rewritten.len().to_string(),
@@ -1135,5 +1144,37 @@ mod tests {
                 "{method} 不该被放行"
             );
         }
+    }
+
+    // 用例 25：上游把 m3u8 标成 text/plain 时，代理必须改写成 playlist content-type
+    // （代理地址 `/p?u=…` 没有 .m3u8 后缀 ⇒ 原生 HLS 会按「不是清单」拒播）
+    #[tokio::test]
+    async fn text_plain_playlist_gets_mpegurl_content_type() {
+        let app = axum::Router::new().fallback(|_req: Request| async move {
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                .body(Body::from("#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:1.0,\nseg1.ts\n"))
+                .expect("playlist response")
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind playlist upstream");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let cfg = ProxyConfig::new(TOKEN.into(), true);
+        let up = format!("http://{addr}/live/index.m3u8");
+        let resp = call_p(&cfg, &query_for(&up, None), &[]).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("application/vnd.apple.mpegurl"),
+            "text/plain 的 playlist 必须被标成 mpegurl"
+        );
     }
 }
