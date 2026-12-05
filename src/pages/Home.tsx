@@ -22,8 +22,7 @@ import {
   getPlayback,
   isIpv6DirectStream,
   isRetryNow,
-  IPV6_DIRECT_FAIL_HINT,
-  IPV6_DIRECT_HINT,
+  ipv6DirectHint,
   unreachableStreamHost,
   unreachableStreamText,
   type PppDetail,
@@ -433,8 +432,8 @@ export default function Home() {
     ? unreachableStreamText(unreachableHost)
     : ipv6Direct
       ? playError !== null
-        ? `${IPV6_DIRECT_FAIL_HINT} · ${playError}`
-        : IPV6_DIRECT_HINT
+        ? `${ipv6DirectHint(rawStream)} · ${playError}`
+        : ipv6DirectHint(rawStream)
       : undefined;
 
   const onWheel = (e: ReactWheelEvent<HTMLDivElement>) => {

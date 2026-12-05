@@ -11,8 +11,7 @@ import {
   isIpv6DirectStream,
   isRetryNow,
   isRuntimeData,
-  IPV6_DIRECT_FAIL_HINT,
-  IPV6_DIRECT_HINT,
+  ipv6DirectHint,
   listLivePeers,
   unreachableStreamHost,
   unreachableStreamText,
@@ -545,9 +544,7 @@ export default function Search() {
     const reachHint = unreachableHost
       ? unreachableStreamText(unreachableHost)
       : ipv6Direct
-        ? playFail
-          ? IPV6_DIRECT_FAIL_HINT
-          : IPV6_DIRECT_HINT
+        ? ipv6DirectHint(playing.streamUrl)
         : undefined;
     const playUrn = runtimeMode
       ? pb.urn || `ppp://${playing.peerId}/${playing.id}`

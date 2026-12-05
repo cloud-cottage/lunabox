@@ -20,6 +20,8 @@ import {
   unreachableStreamText,
   IPV6_DIRECT_FAIL_HINT,
   IPV6_DIRECT_HINT,
+  carrierOfStream,
+  ipv6DirectHint,
 } from "./failure";
 
 /** 造一个带数据层错误码的错误（页面拿到的形状：`Error` + `code`） */
@@ -177,10 +179,23 @@ describe("isIpv6DirectStream：正例 / 反例", () => {
     expect(isIpv6DirectStream("")).toBe(false);
   });
 
-  it("两条 IPv6 文案都是「可能」级：不替用户下确定结论", () => {
-    expect(IPV6_DIRECT_HINT).toContain("可能");
-    expect(IPV6_DIRECT_FAIL_HINT).toContain("可能");
-    expect(IPV6_DIRECT_HINT).not.toBe(IPV6_DIRECT_FAIL_HINT);
+  it("IPv6 提示直说「运营商专网 / 无路由」，并按前缀认运营商", () => {
+    // 2409 = 中国移动（fanmingming 的移动 IPTV 正是这个段）
+    expect(ipv6DirectHint("http://[2409:8087:8:21::18]:6610/a.m3u8")).toContain("中国移动");
+    expect(ipv6DirectHint("http://[2409:8087:8:21::18]:6610/a.m3u8")).toContain("IPTV");
+    expect(ipv6DirectHint("http://[2409:8087:8:21::18]:6610/a.m3u8")).toContain("无路由可达");
+    // 2408 = 联通、240e = 电信
+    expect(ipv6DirectHint("http://[2408:841e::1]/a.m3u8")).toContain("中国联通");
+    expect(ipv6DirectHint("http://[240e:3a0::1]/a.m3u8")).toContain("中国电信");
+    // 认不出的公网 IPv6（Cloudflare）不硬写运营商
+    expect(ipv6DirectHint("http://[2606:4700::1111]/a.m3u8")).toContain("运营商专网");
+    expect(ipv6DirectHint("http://[2606:4700::1111]/a.m3u8")).not.toContain("中国移动");
+    // 非 IPv6 一律 null
+    expect(carrierOfStream("https://cdn.example.com/a.m3u8")).toBeNull();
+    expect(carrierOfStream("http://127.0.0.1:5297/a.m3u8")).toBeNull();
+    // 旧常量仍可用，且语义一致（不带运营商）
+    expect(IPV6_DIRECT_HINT).toContain("运营商专网");
+    expect(IPV6_DIRECT_FAIL_HINT).toContain("运营商专网");
   });
 });
 

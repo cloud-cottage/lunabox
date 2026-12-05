@@ -281,12 +281,45 @@ export function isIpv6DirectStream(raw: string | undefined | null): boolean {
   return unreachableStreamHost(raw) === undefined;
 }
 
-/** IPv6 直连的可达性提示（**「可能」级**：尚未按 ppp CR-1.1 §七 的约束字段给确定结论） */
-export const IPV6_DIRECT_HINT =
-  "播放地址是 IPv6 直连（运营商专网常仅限移动网络），当前网络可能不可达";
+/**
+ * IPv6 直连的可达性提示。
+ *
+ * 措辞口径（Kevin 定稿）：**直接说清是「运营商专网 + 无路由」**，不要写成
+ * 「可能仅限移动网络」那种猜法 —— 实测 fanmingming 的地址是移动 IPTV 专网，
+ * 跨运营商是 `No route to host`（连超时都不是）。
+ *
+ * 能认出运营商前缀时（2409 移动 / 2408 联通 / 240e 电信）就带上名字，
+ * 认不出时不硬写「移动」，只说「运营商专网」。
+ */
+const V6_CARRIER: Record<string, string> = {
+  "2409": "中国移动",
+  "2408": "中国联通",
+  "240e": "中国电信",
+};
 
-/** IPv6 直连首次播放失败后，失败面上补的一句（同样只说「可能」） */
-export const IPV6_DIRECT_FAIL_HINT = "这个地址可能仅限移动网络";
+/** 从播放地址的 IPv6 字面量判运营商专网；认不出返回 null */
+export function carrierOfStream(raw: string | undefined | null): string | null {
+  const host = urlHost(raw);
+  if (!host) return null;
+  const ip = ipLiteral(host);
+  if (!ip || !ip.includes(":")) return null;
+  const head = ip.split(":")[0].toLowerCase();
+  return V6_CARRIER[head] ?? null;
+}
+
+/** 起播前 / 失败后的统一提示（带运营商名，认不出就只说运营商专网） */
+export function ipv6DirectHint(raw?: string | undefined | null): string {
+  const carrier = carrierOfStream(raw);
+  return carrier
+    ? `该地址属于运营商专网（${carrier} IPTV），当前网络无路由可达`
+    : "该地址属于运营商专网（各运营商 IPTV），当前网络无路由可达";
+}
+
+/** 兼容旧调用点的常量（不带运营商信息） */
+export const IPV6_DIRECT_HINT = ipv6DirectHint(null);
+
+/** IPv6 直连首次播放失败后的补句（同样直说「专网 / 无路由」） */
+export const IPV6_DIRECT_FAIL_HINT = ipv6DirectHint(null);
 
 /** 真·不可达的失败面文案（P0-2） */
 export function unreachableStreamText(host: string): string {

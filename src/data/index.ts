@@ -142,6 +142,8 @@ export {
   isIpv6DirectStream,
   IPV6_DIRECT_HINT,
   IPV6_DIRECT_FAIL_HINT,
+  ipv6DirectHint,
+  carrierOfStream,
 } from "./failure";
 export type { FailureAdvice, FailureAction, AdviceContext } from "./failure";
 

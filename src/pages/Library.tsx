@@ -9,8 +9,7 @@ import {
   getPlayback,
   isIpv6DirectStream,
   isRuntimeData,
-  IPV6_DIRECT_FAIL_HINT,
-  IPV6_DIRECT_HINT,
+  ipv6DirectHint,
   unreachableStreamHost,
   unreachableStreamText,
 } from "../data";
@@ -542,9 +541,7 @@ export default function Library() {
     const reachHint = unreachableHost
       ? unreachableStreamText(unreachableHost)
       : ipv6Direct
-        ? playFail
-          ? IPV6_DIRECT_FAIL_HINT
-          : IPV6_DIRECT_HINT
+        ? ipv6DirectHint(rawUrl)
         : undefined;
     return (
       <div className="page page-library" data-testid="library-player">
