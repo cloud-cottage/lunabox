@@ -319,6 +319,18 @@ export default function Home() {
     };
   }, [runtimeMode, urn, rtRetry]);
 
+  /**
+   * `?urn=` 直达（深链播放 / 分类页点条目）⇒ 地址一到位就**自动起播**。
+   * 只对直达这一条生效（每个 urn 一次）：普通浏览舞台仍是「点一下才开始」，不改变原有手感。
+   */
+  const autoPlayedRef = useRef("");
+  useEffect(() => {
+    if (!urnOverride || !rtStreamUrl) return;
+    if (autoPlayedRef.current === urnOverride) return;
+    autoPlayedRef.current = urnOverride;
+    playerRef.current?.play();
+  }, [urnOverride, rtStreamUrl]);
+
   // 观看记录：进入舞台条目即记一条历史（同 urn 置顶去重、上限 200；位置与进度键取齐）
   useEffect(() => {
     if (sources.length === 0 || !item || !urn) return;

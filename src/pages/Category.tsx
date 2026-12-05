@@ -26,6 +26,7 @@ import EmptySources from "../components/EmptySources";
 import ThrottleRetry from "../components/ThrottleRetry";
 import { subscribeMode } from "../state/mode";
 import PosterCard, { posterData } from "../components/PosterCard";
+import { useOpenItem } from "./useOpenItem";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -84,6 +85,7 @@ function CategoryBlock({
   /** `ThrottleRetry` 进行中 → 同屏的普通「重试」一起禁掉（禁用重复点击） */
   const [retryBusy, setRetryBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const openItem = useOpenItem();
   const Icon = CAT_ICONS[category.icon];
 
   useEffect(() => {
@@ -178,6 +180,7 @@ function CategoryBlock({
               data={posterData(item)}
               peerId={item.peerId}
               testId={`cat-card-${item.id}`}
+              onClick={() => openItem(item)}
             />
           ))}
           <button
@@ -208,6 +211,8 @@ function CategoryGrid({
   cols: GridCols;
   onBack: () => void;
 }) {
+  const openItem = useOpenItem();
+
   const [sub, setSub] = useState(category.subs[0]);
   const [sort, setSort] = useState<SortKey>("new");
   const [attempt, setAttempt] = useState(0);
@@ -389,6 +394,7 @@ function CategoryGrid({
                 data={posterData(item)}
                 peerId={item.peerId}
                 testId={`grid-card-${item.id}`}
+                onClick={() => openItem(item)}
               />
             ))}
           </div>
