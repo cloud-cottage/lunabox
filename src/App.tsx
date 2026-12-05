@@ -114,7 +114,8 @@ function DeepLinkBridge() {
         return (async () => {
           const summary = await installPlan({ origin: plan.origin, rows: okRows });
           notify(summaryText(summary));
-          if (summary.ok > 0) navigate("/sources");
+          // 成功或有重复都要让用户看见落点：重复时那一行本来就在，跳过去即可自证
+          if (summary.ok > 0 || summary.duplicate > 0) navigate("/sources");
         })();
       }
       const idx = plan.rows
@@ -232,7 +233,7 @@ function DeepLinkBridge() {
     setDraft(null);
     const summary = await installPlan(plan);
     notify(summaryText(summary));
-    if (summary.ok > 0) navigate("/sources");
+    if (summary.ok > 0 || summary.duplicate > 0) navigate("/sources");
   };
 
   /** 取消：一行都不装（D-5：`flow.sources` / `flow.hppSources` 前后一致） */

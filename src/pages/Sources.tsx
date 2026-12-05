@@ -62,6 +62,12 @@ type ErrState = { channel: "manifest" | "script" | "file"; code: ErrCode; text: 
  * 与开关引入前逐字一致；生产档**不 seed**，只读用户自己的源（`ensureSeeded()` 在生产档
  * 另有「清掉历史遗留 demo:true 条目」的职责，返回值是空种子集，不能当列表用）。
  */
+/** 当前模式下被**隐藏**的成人源数量（普通/无痕模式应 >0 时有提示，避免「导了但看不见」误判为没生效） */
+export function hiddenAdultCount(): number {
+  if (adultVisible()) return 0;
+  return loadSources().filter((s) => !s.deleted && isAdultSource(s)).length;
+}
+
 function readList(): SourceEntry[] {
   // 成人源（`ppp://x/` 导入 / 旧 gray）只在隐藏模式可见 —— Kevin 2026-12-05 裁定
   const adult = adultVisible();
@@ -989,6 +995,12 @@ export default function Sources() {
           >
             切换到已导入源
           </button>
+        </div>
+      ) : null}
+
+      {hiddenAdultCount() > 0 ? (
+        <div className="src-datamode" data-testid="src-adult-hidden-banner">
+          另有 {hiddenAdultCount()} 个成人内容源，仅在隐藏模式可见（按 Ctrl+H 进入）。
         </div>
       ) : null}
 

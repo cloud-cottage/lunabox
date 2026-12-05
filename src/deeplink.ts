@@ -983,7 +983,9 @@ export async function installPlan(
     }
     if (known.has(entry.peerId)) {
       summary.duplicate += 1;
-      summary.reasons.push(`${entry.name}：${DUPLICATE_TEXT}`);
+      // 重复 ≠ 无反应：明确告诉用户「已经装过了」以及「为什么可能看不见」
+      const adultNote = entry.mature === true ? "（成人内容，仅在隐藏模式 Ctrl+H 可见）" : "";
+      summary.reasons.push(`${entry.name}：${DUPLICATE_TEXT}${adultNote}`);
       continue;
     }
     const target: ImportRow = override ? { ...row, entry } : row;
@@ -1029,7 +1031,11 @@ export function ensureRuntimeVisible(): boolean {
 export function summaryText(summary: InstallSummary): string {
   const parts = [`成功 ${summary.ok}`, `失败 ${summary.failed}`];
   if (summary.duplicate > 0) parts.push(`重复 ${summary.duplicate}`);
-  const head = `导入完成：${parts.join(" · ")}`;
+  // 全部重复（ok=0）时改口径：不是「导入完成」，而是「已经装过」
+  const head =
+    summary.ok === 0 && summary.failed === 0 && summary.duplicate > 0
+      ? `已经导入过：${parts.join(" · ")}`
+      : `导入完成：${parts.join(" · ")}`;
   return summary.reasons.length > 0
     ? `${head}（${summary.reasons.join("；")}）`
     : head;
