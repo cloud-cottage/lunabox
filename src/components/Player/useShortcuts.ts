@@ -1,14 +1,19 @@
 import { useEffect, useRef } from "react";
 import { createArrowGesture } from "./arrowGesture";
+import { actionFor, isBrightnessKey } from "./keymap";
 
 type ShortcutHandlers = {
   /** 锁定时为 false：快捷键整体失效（仍会唤醒控制栏） */
   enabled: boolean;
   onTogglePlay: () => void;
-  /** ±秒数（←/→ 用 ±10） */
+  /** ±秒数（←/→ = ±5、Ctrl+←/→ = ±30，口径在 `keymap.ts`） */
   onSeekBy: (delta: number) => void;
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
+  /** Esc：只退出全屏，不在窗口态下做任何事 */
+  onExitFullscreen: () => void;
+  /** C / X / Z：+1 加速、0 复位、-1 减速（档位与倍数由调用方落地） */
+  onRateStep: (step: -1 | 0 | 1) => void;
   /**
    * 画面亮度 ±1 档（裸 ↑ = +1、裸 ↓ = -1；0.3–2.0 夹取由 Player 负责）。
    * **只收裸方向键**：meta/ctrl/alt 一律在下方早退，故 Ctrl+↑/↓ 不会顺带调亮度。
@@ -36,9 +41,9 @@ function isEditable(el: Element | null): boolean {
 }
 
 /**
- * 桌面快捷键（docs §2.4）：Space 播放暂停 · ←/→ ±10s · M 静音 · F 全屏 ·
- * **裸 ↑/↓ = 单按调亮度、双击换片**（判定与计时器都收在 `arrowGesture` 里，
- * 唯一一份，不会和宿主 Home 的监听各算一次）。
+ * 桌面快捷键（键位表的唯一入口，纯映射在 `keymap.ts`）：
+ * Space 播放暂停 · ←/→ ±5s · Ctrl+←/→ ±30s · M 静音 · F 全屏 · Esc 退全屏 ·
+ * C/X/Z 倍速 · **裸 ↑/↓ = 单按调亮度、双击换片**（判定与计时器都收在 `arrowGesture`）。
  * 两条硬规则：输入框/文本域聚焦时全部禁用；锁定（locked=false）时整体禁用。
  */
 export function useShortcuts(handlers: ShortcutHandlers): void {
@@ -62,26 +67,37 @@ export function useShortcuts(handlers: ShortcutHandlers): void {
 
     const onKey = (e: KeyboardEvent) => {
       if (isEditable(document.activeElement)) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const k = e.key;
-      const isSeek = k === "ArrowLeft" || k === "ArrowRight";
-      const isBright = k === "ArrowUp" || k === "ArrowDown";
-      const isMain =
-        k === " " ||
-        k === "Spacebar" ||
-        k === "m" ||
-        k === "M" ||
-        k === "f" ||
-        k === "F";
-      if (!isSeek && !isMain && !isBright) return;
+      // 亮度键先过 gesture（要拿裸键、要自己判双击窗口）
+      if (isBrightnessKey(e) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (!ref.current.enabled) return;
+        e.preventDefault();
+        gesture.press(e.key);
+        return;
+      }
+      const action = actionFor(e);
+      if (!action) return;
       if (!ref.current.enabled) return;
       e.preventDefault();
-      if (isBright) gesture.press(k);
-      else if (k === " " || k === "Spacebar") ref.current.onTogglePlay();
-      else if (k === "ArrowLeft") ref.current.onSeekBy(-10);
-      else if (k === "ArrowRight") ref.current.onSeekBy(10);
-      else if (k === "m" || k === "M") ref.current.onToggleMute();
-      else ref.current.onToggleFullscreen();
+      switch (action.kind) {
+        case "togglePlay":
+          ref.current.onTogglePlay();
+          break;
+        case "seek":
+          ref.current.onSeekBy(action.delta);
+          break;
+        case "toggleMute":
+          ref.current.onToggleMute();
+          break;
+        case "toggleFullscreen":
+          ref.current.onToggleFullscreen();
+          break;
+        case "exitFullscreen":
+          ref.current.onExitFullscreen();
+          break;
+        case "rate":
+          ref.current.onRateStep(action.step);
+          break;
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {

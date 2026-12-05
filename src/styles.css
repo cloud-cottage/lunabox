@@ -3341,3 +3341,120 @@ button.card:hover {
   border-color: var(--accent);
   color: var(--text);
 }
+
+/* ============ 播放器右键菜单（画面 contextmenu） ============ */
+.ctx-menu {
+  position: fixed;
+  z-index: 90;
+  min-width: 190px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
+}
+
+.ctx-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ctx-item:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.ctx-item:disabled {
+  color: var(--muted-foreground);
+  cursor: default;
+}
+
+.ctx-hint {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+.ctx-sep {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--border);
+}
+
+/* ============ 字幕同步自绘层（偏移非 0 时启用） ============ */
+.stage-subtitle-offset {
+  position: absolute;
+  right: 6%;
+  bottom: 9%;
+  left: 6%;
+  z-index: 3;
+  color: #fff;
+  font-size: clamp(15px, 1.9vw, 26px);
+  font-weight: 500;
+  line-height: 1.45;
+  text-align: center;
+  text-shadow: 0 2px 8px rgb(0 0 0 / 85%), 0 0 2px rgb(0 0 0 / 90%);
+  pointer-events: none;
+  white-space: pre-wrap;
+}
+
+/* ============ 进度条悬停缩略图 ============ */
+.ctl-thumb {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.ctl-thumb-img {
+  display: block;
+  width: 160px;
+  height: 90px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: #000;
+  object-fit: cover;
+}
+
+.ctl-thumb-time {
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  background: rgb(0 0 0 / 72%);
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============ 字幕同步按钮（CC 右侧） ============ */
+.ctl-sub-sync {
+  min-width: 20px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.ctl-sub-offset {
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}

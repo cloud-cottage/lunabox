@@ -257,6 +257,27 @@ fn register_hotkey<R, S, F>(
     }
 }
 
+/// 截图落地（前端 canvas 出 PNG → base64 → 这里解码写盘）。
+/// 目标固定 `~/Pictures/LunaBox/LunaBox-<unix>.png`，返回绝对路径给前端回显。
+#[tauri::command]
+fn save_screenshot(data_b64: String) -> Result<String, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+
+    let bytes = STANDARD
+        .decode(data_b64.as_bytes())
+        .map_err(|e| format!("base64: {e}"))?;
+    let home = std::env::var("HOME").map_err(|_| "no HOME".to_string())?;
+    let dir = std::path::Path::new(&home).join("Pictures").join("LunaBox");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("mkdir: {e}"))?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let path = dir.join(format!("LunaBox-{ts}.png"));
+    std::fs::write(&path, bytes).map_err(|e| format!("write: {e}"))?;
+    Ok(path.to_string_lossy().to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(
@@ -267,7 +288,12 @@ pub fn run() {
         // ppp:// 深链：macOS 由 tauri-cli 按 plugins.deep-link.desktop.schemes 写 Info.plist；
         // 这里挂插件本体（RunEvent::Opened → `current` + `deep-link://new-url` 事件）。
         .plugin(tauri_plugin_deep_link::init())
-        .invoke_handler(tauri::generate_handler![proxy_info, proxy_fetch, deeplink_log])
+        .invoke_handler(tauri::generate_handler![
+            proxy_info,
+            proxy_fetch,
+            deeplink_log,
+            save_screenshot,
+        ])
         .setup(|app| {
             // OS 侧投递（冷启动与热唤起都会走 RunEvent::Opened）：先在 Rust 侧落一行，
             // 保证 `open` 拉起的进程也有可读证据；前端校验结果另经 deeplink_log 回传。

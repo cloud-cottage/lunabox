@@ -9,6 +9,10 @@ import {
 import Hls from "hls.js";
 import Controls from "./Controls";
 import VideoSurface from "./VideoSurface";
+import ContextMenu from "./ContextMenu";
+import { createClickGesture } from "./clickGesture";
+import { stepRate } from "./keymap";
+import { saveScreenshot } from "./screenshot";
 import { useProgress } from "./useProgress";
 import { useShortcuts } from "./useShortcuts";
 import type { PppSubtitle } from "../../data";
@@ -404,6 +408,65 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, [setFs]);
 
+  /**
+   * 画面左键：单击 = 播放/暂停、双击 = 全屏（互斥，判定在 `clickGesture`）。
+   * 回调一律走 ref：手势实例只建一次，避免每次渲染重建把待定计时器弄丢。
+   */
+  const lockedRef = useRef(locked);
+  lockedRef.current = locked;
+
+  /** 画面右键菜单（视口坐标；null = 关闭） */
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  /** 字幕同步偏移（秒，正数 = 字幕晚出现；0 = 交回原生渲染） */
+  const [subOffset, setSubOffset] = useState(0);
+
+  /** C / X / Z：档位进 + OSD 回显（倍数以 <video> 为唯一真相，控制栏靠 ratechange 回写） */
+  const rateStep = useCallback(
+    (step: -1 | 0 | 1) => {
+      const v = videoRef.current;
+      if (!v) return;
+      const next = stepRate(v.playbackRate, step);
+      v.playbackRate = next;
+      showOsd(`倍速 ${next}×`);
+    },
+    [showOsd],
+  );
+
+  const setRateTo = useCallback(
+    (rate: number) => {
+      const v = videoRef.current;
+      if (!v) return;
+      v.playbackRate = rate;
+      showOsd(`倍速 ${rate}×`);
+    },
+    [showOsd],
+  );
+
+  /** Esc：只退出全屏（窗口态下什么都不做，更不 preventDefault 给系统） */
+  const exitFullscreen = useCallback(() => {
+    if (!fsStateRef.current) return;
+    fsRequestedAt.current = Date.now();
+    document
+      .exitFullscreen()
+      .then(() => setFs(false))
+      .catch(() => {
+        fsRequestedAt.current = 0;
+      });
+  }, [setFs]);
+
+  /** 截图：Tauri 宿主写 ~/Pictures/LunaBox；浏览器预览退化成下载 */
+  const screenshot = useCallback(async () => {
+    let invoke: ((cmd: string, args: Record<string, unknown>) => Promise<unknown>) | undefined;
+    try {
+      const mod = await import("@tauri-apps/api/core");
+      invoke = mod.invoke as typeof invoke;
+    } catch {
+      invoke = undefined;
+    }
+    const res = await saveScreenshot(videoRef.current, invoke ? { invoke } : undefined);
+    showOsd(res.ok ? `截图已保存：${res.where}` : "截图失败：画面还没准备好");
+  }, [showOsd]);
+
   const toggleLock = useCallback(() => setLocked((p) => !p), []);
 
   useEffect(() => {
@@ -416,9 +479,30 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     onSeekBy: seekBy,
     onToggleMute: toggleMute,
     onToggleFullscreen: toggleFullscreen,
+    onExitFullscreen: exitFullscreen,
+    onRateStep: rateStep,
     onBrightnessBy: brightnessBy,
     onSwitchBy,
   });
+
+  // 画面点击手势（单/双击）：实例只建一次，回调经 ref 取最新值
+  const playFnRef = useRef(togglePlay);
+  playFnRef.current = togglePlay;
+  const fsFnRef = useRef(toggleFullscreen);
+  fsFnRef.current = toggleFullscreen;
+  const clickRef = useRef<{ click: () => void } | null>(null);
+  useEffect(() => {
+    const g = createClickGesture({
+      onSingle: () => playFnRef.current(),
+      onDouble: () => fsFnRef.current(),
+      isEnabled: () => !lockedRef.current,
+    });
+    clickRef.current = g;
+    return () => {
+      g.dispose();
+      clickRef.current = null;
+    };
+  }, []);
 
   // 经本地媒体流播放：**只随 `stream` 变**。
   // 早期依赖 [stream, demo, playing] 会在播放态翻转（ended/pause）时销毁 hls →
@@ -745,9 +829,14 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         demoAction={demoAction}
         playing={playing}
         subtitles={subtitles}
+        subtitleOffset={subOffset}
         brightness={brightness}
-        onTogglePlay={togglePlay}
         onStart={start}
+        onSurfaceClick={() => clickRef.current?.click()}
+        onSurfaceContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY });
+        }}
       />
       {/* 亮度 OSD（裸 ↑/↓）：与续播提示同位同样式，800ms 自动消隐；不随画面 filter */}
       {osd && (
@@ -772,7 +861,57 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         onToggleLock={toggleLock}
         onToggleFullscreen={toggleFullscreen}
         onSeekTo={seekTo}
+        subtitleOffset={subOffset}
+        onSubtitleOffset={setSubOffset}
       />
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[
+            { id: "play", label: playing ? "暂停" : "播放", hint: "Space", onSelect: togglePlay },
+            {
+              id: "fs",
+              label: fullscreen ? "退出全屏" : "全屏",
+              hint: "F",
+              onSelect: toggleFullscreen,
+            },
+            {
+              id: "mute",
+              label: videoRef.current?.muted ? "取消静音" : "静音",
+              hint: "M",
+              onSelect: toggleMute,
+            },
+            { sep: true },
+            { id: "rate-1", label: "正常速度", hint: "X", onSelect: () => setRateTo(1) },
+            { id: "rate-15", label: "1.5 倍速", onSelect: () => setRateTo(1.5) },
+            { id: "rate-2", label: "2 倍速", onSelect: () => setRateTo(2) },
+            { sep: true },
+            { id: "shot", label: "截图", onSelect: () => void screenshot() },
+            ...(subOffset
+              ? [
+                  {
+                    id: "sub-reset",
+                    label: `字幕同步复位（当前 ${subOffset > 0 ? "+" : ""}${subOffset}s）`,
+                    onSelect: () => setSubOffset(0),
+                  },
+                ]
+              : []),
+            {
+              id: "sub-late",
+              label: "字幕延后 0.5 秒",
+              hint: "同步",
+              onSelect: () => setSubOffset((v) => Math.round((v + 0.5) * 10) / 10),
+            },
+            {
+              id: "sub-early",
+              label: "字幕提前 0.5 秒",
+              onSelect: () => setSubOffset((v) => Math.round((v - 0.5) * 10) / 10),
+            },
+          ]}
+        />
+      )}
     </div>
   );
 });

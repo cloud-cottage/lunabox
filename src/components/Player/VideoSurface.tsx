@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import type { PppSubtitle } from "../../data";
 import { FIXTURES } from "../../flags";
 
@@ -18,8 +18,6 @@ type Props = {
    * 控制栏 / OSD / 占位层都是它的兄弟节点，一律不受影响。
    */
   brightness: number;
-  /** 单击画面的播放/暂停（双击同义，见 docs §2.4） */
-  onTogglePlay: () => void;
   onStart: () => void;
   /**
    * 占位层的自定义动作按钮（P0-2：IPv6 直连的「仍然尝试」）。
@@ -30,6 +28,18 @@ type Props = {
   demoAction?: { label: string; onClick: () => void };
   /** 字幕轨来源（fixture 字幕变体才有；缺省 = 源未提供字幕 → CC disabled） */
   subtitles?: PppSubtitle[];
+  /**
+   * 画面左键（单击播放/暂停、双击全屏由宿主的 `clickGesture` 判定，
+   * 这里只负责把**每一次**左键点击原样上报）。
+   */
+  onSurfaceClick?: () => void;
+  /** 画面右键（宿主的 `ContextMenu`） */
+  onSurfaceContextMenu?: (e: React.MouseEvent) => void;
+  /**
+   * 字幕同步偏移（秒，正数 = 字幕晚出现）。
+   * `0` 时交给浏览器原生渲染；非 0 时关掉原生轨显示、自己按 cue 时间画在画面上。
+   */
+  subtitleOffset?: number;
 };
 
 /**
@@ -43,12 +53,62 @@ export default function VideoSurface({
   demoHint,
   playing,
   brightness,
-  onTogglePlay,
   onStart,
   demoAction,
   subtitles,
+  onSurfaceClick,
+  onSurfaceContextMenu,
+  subtitleOffset = 0,
 }: Props) {
   const overlay = demo || !playing;
+
+  /**
+   * 字幕叠加（仅在 `subtitleOffset !== 0` 时启用）：原生轨不认偏移，只能自己画。
+   * 语义：`显示条件 = cue.start <= t - offset <= cue.end`，
+   * 即 offset 为正 ⇒ 同样的台词晚 offset 秒才出现。
+   */
+  const [cueText, setCueText] = useState<string | null>(null);
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const tracks = () =>
+      Array.from(v.textTracks).filter(
+        (t) => t.kind === "subtitles" || t.kind === "captions",
+      );
+
+    if (!subtitleOffset) {
+      // 归零：交回原生渲染（用户选的字幕轨若是 hidden，这里统一恢复显示）
+      setCueText(null);
+      tracks().forEach((t) => {
+        if (t.mode !== "disabled") t.mode = "showing";
+      });
+      return;
+    }
+
+    tracks().forEach((t) => (t.mode = "hidden"));
+    const onTime = () => {
+      const t = v.currentTime - subtitleOffset;
+      for (const track of tracks()) {
+        const cues = track.cues;
+        if (!cues) continue;
+        for (let i = 0; i < cues.length; i += 1) {
+          const cue = cues[i] as VTTCue;
+          if (cue.startTime <= t && t <= cue.endTime) {
+            setCueText(cue.text || null);
+            return;
+          }
+        }
+      }
+      setCueText(null);
+    };
+    v.addEventListener("timeupdate", onTime);
+    v.addEventListener("seeked", onTime);
+    onTime();
+    return () => {
+      v.removeEventListener("timeupdate", onTime);
+      v.removeEventListener("seeked", onTime);
+    };
+  }, [subtitleOffset, subtitles, videoRef]);
   return (
     <>
       <video
@@ -58,7 +118,8 @@ export default function VideoSurface({
         playsInline
         // 亮度只挂在媒体元素上；1.0 时给 undefined（避免无谓的 filter 造出层叠上下文）
         style={brightness === 1 ? undefined : { filter: `brightness(${brightness})` }}
-        onDoubleClick={onTogglePlay}
+        onClick={() => onSurfaceClick?.()}
+        onContextMenu={onSurfaceContextMenu}
       >
         {subtitles?.map((s) => (
           <track
@@ -69,11 +130,18 @@ export default function VideoSurface({
           />
         ))}
       </video>
+      {subtitleOffset !== 0 && cueText && (
+        <div className="stage-subtitle-offset" data-testid="subtitle-offset-layer">
+          {cueText}
+        </div>
+      )}
       {overlay && (
         <div
           className="stage-overlay"
           data-testid={demo ? "stage-demo" : "stage-start"}
           data-mode={demo ? "demo" : undefined}
+          onClick={() => onSurfaceClick?.()}
+          onContextMenu={onSurfaceContextMenu}
         >
           {demo && DEMO_BADGE ? (
             <span className="demo-badge">{DEMO_BADGE}</span>
@@ -85,7 +153,8 @@ export default function VideoSurface({
                 type="button"
                 className="btn btn-primary"
                 data-testid="demo-action"
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   demoAction.onClick();
                   onStart();
                 }}
@@ -97,7 +166,10 @@ export default function VideoSurface({
                 type="button"
                 className="btn btn-primary"
                 data-testid="start-play"
-                onClick={onStart}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onStart();
+                }}
               >
                 开始播放
               </button>

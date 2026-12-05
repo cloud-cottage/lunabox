@@ -18,6 +18,7 @@ import {
   IconVolume,
 } from "../../icons";
 import { fmtTime } from "./useProgress";
+import { createThumbnailer } from "./thumbnail";
 
 /** 倍速档位：0.5 / 0.75 / 1 / 1.25 / 1.5 / 2 */
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -41,7 +42,14 @@ type Props = {
   onToggleLock: () => void;
   onToggleFullscreen: () => void;
   onSeekTo: (sec: number) => void;
+  /** 字幕同步偏移（秒，正数 = 字幕晚出现；0 = 原生渲染） */
+  subtitleOffset: number;
+  onSubtitleOffset: (next: number) => void;
 };
+
+/** 字幕同步的步长（0.1s 足够贴轴，连点也不会跳太远） */
+const SUB_STEP = 0.1;
+const round1 = (v: number) => Math.round(v * 10) / 10;
 
 function subtitleTracks(video: HTMLVideoElement): TextTrack[] {
   return Array.from(video.textTracks).filter(
@@ -66,6 +74,8 @@ export default function Controls({
   onToggleLock,
   onToggleFullscreen,
   onSeekTo,
+  subtitleOffset,
+  onSubtitleOffset,
 }: Props) {
   // ---- 闲置淡出 ----
   const [idle, setIdle] = useState(false);
@@ -209,6 +219,38 @@ export default function Controls({
     [duration, onSeekTo],
   );
 
+  // ---- 悬停缩略图（只对单文件流开放；HLS 走时间气泡） ----
+  const thumbRef = useRef<ReturnType<typeof createThumbnailer> | null>(null);
+  const [hover, setHover] = useState<{ ratio: number; time: number; img: string | null } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!thumbRef.current) thumbRef.current = createThumbnailer();
+    const t = thumbRef.current;
+    return () => {
+      t.dispose();
+      thumbRef.current = null;
+    };
+  }, []);
+
+  const onSeekHover = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (locked || dragRatio !== null) return;
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    const r = ratioAt(e.clientX);
+    const time = r * duration;
+    setHover((prev) => ({ ratio: r, time, img: prev?.img ?? null }));
+    const src = videoRef.current?.currentSrc;
+    const t = thumbRef.current;
+    if (!t || !src) return;
+    void t.frame(src, time).then((img) => {
+      if (img) setHover((prev) => (prev && Math.abs(prev.ratio - r) < 0.02 ? { ...prev, img } : prev));
+    });
+  };
+
+  const onSeekLeave = () => {
+    if (dragRatio === null) setHover(null);
+  };
+
   const onSeekDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (locked) return;
     e.preventDefault();
@@ -302,10 +344,26 @@ export default function Controls({
             : `已播 ${fmtTime(Math.max(shownSec, 0))}`
         }
         onPointerDown={onSeekDown}
-        onPointerMove={onSeekMove}
+        onPointerMove={(e) => {
+          onSeekMove(e);
+          onSeekHover(e);
+        }}
         onPointerUp={onSeekUp}
         onPointerCancel={onSeekUp}
+        onPointerLeave={onSeekLeave}
       >
+        {hover && (
+          <div
+            className="ctl-thumb"
+            data-testid="seek-thumb"
+            style={{ left: `${hover.ratio * 100}%` }}
+          >
+            {hover.img ? (
+              <img className="ctl-thumb-img" src={hover.img} alt="" width={160} height={90} />
+            ) : null}
+            <span className="ctl-thumb-time">{fmtTime(hover.time)}</span>
+          </div>
+        )}
         <div className="ctl-seek-track">
           <div
             className="ctl-seek-buffer"
@@ -437,6 +495,40 @@ export default function Controls({
           onClick={toggleCc}
         >
           <IconCaptions />
+        </button>
+
+        {/* 字幕同步：±0.1s 微调，偏移量非 0 时按钮高亮并显示数值 */}
+        <button
+          type="button"
+          className={`ctl-btn ctl-sub-sync${subtitleOffset ? " is-tuned" : ""}`}
+          data-testid="sub-sync-earlier"
+          title="字幕提前 0.1 秒"
+          aria-label="字幕提前"
+          onClick={() => onSubtitleOffset(round1(subtitleOffset - SUB_STEP))}
+        >
+          −
+        </button>
+        {subtitleOffset ? (
+          <button
+            type="button"
+            className="ctl-sub-offset"
+            data-testid="sub-sync-value"
+            title="点此复位字幕同步"
+            onClick={() => onSubtitleOffset(0)}
+          >
+            {subtitleOffset > 0 ? "+" : ""}
+            {subtitleOffset.toFixed(1)}s
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="ctl-btn ctl-sub-sync"
+          data-testid="sub-sync-later"
+          title="字幕延后 0.1 秒"
+          aria-label="字幕延后"
+          onClick={() => onSubtitleOffset(round1(subtitleOffset + SUB_STEP))}
+        >
+          +
         </button>
 
         <button
