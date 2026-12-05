@@ -358,6 +358,17 @@ export function isSourceAvailable(peerId: string): boolean {
   return !e.deleted && e.enabled !== false;
 }
 
+/**
+ * 该 peer 是否成人内容（供「分享链接带 x/」等界面逻辑用）。
+ * 口径与可见性一致：注册表里 `mature: true` 或 `risk: "gray"`；
+ * 注册表没有 ⇒ 回落到内置源的风险。
+ */
+export function isAdultPeer(peerId: string): boolean {
+  const e = loadSources().find((s) => s.peerId === peerId);
+  if (e) return isAdultSource(e);
+  return (BUILTIN_SOURCES.find((b) => b.peerId === peerId)?.risk ?? "safe") === "gray";
+}
+
 export function sourceName(peerId: string): string | undefined {
   return loadSources().find((s) => s.peerId === peerId && !s.deleted)?.name;
 }

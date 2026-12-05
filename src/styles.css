@@ -3330,3 +3330,31 @@ button.card:hover {
   color: var(--text);
   font-size: 13px;
 }
+
+/* 详情抽屉：分享链接一行（成人源的 `ppp://x/…` 要能看清、能选中） */
+.drawer-share {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  flex-wrap: wrap;
+}
+
+.drawer-share code {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.drawer-share code[data-adult="1"] {
+  border-color: var(--accent);
+  color: var(--text);
+}

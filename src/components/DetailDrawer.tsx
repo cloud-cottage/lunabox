@@ -11,6 +11,8 @@ import type {
   RiskLevel,
 } from "../data";
 import { hasFavorite, toggleFavorite } from "../state/library";
+import { isAdultPeer } from "../state/sources";
+import { shareItemUri } from "../state/share";
 import { IconBookmark, IconClose } from "../icons";
 import { useCoverUrl } from "./useCoverUrl";
 
@@ -66,6 +68,48 @@ export default function DetailDrawer({
 
   // 收藏（docs §2.4「收藏在画面内操作」）：状态只跟 urn 走，切换条目时重读
   const [fav, setFav] = useState<boolean>(() => hasFavorite(detail.urn));
+
+  /**
+   * 条目分享链接（ppp v0.8.1）：成人源必须带最外层 `x/`，非成人源原样。
+   * 分集粒度跟随抽屉当前选集（`#<episodeId>` 就是那一集）。
+   */
+  const adult = isAdultPeer(detail.peerId);
+  const shareUid = (() => {
+    const ep = detail.playlists[lineIndex]?.episodes[epIndex];
+    return ep ? `${detail.urn}#${ep.id || ep.index}` : detail.urn;
+  })();
+  const shareLink = shareItemUri(shareUid, adult);
+  /** 复制反馈：按钮文字临时变「已复制」（不引全局 toast，抽屉内自洽） */
+  const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
+    },
+    [],
+  );
+  const copyShareLink = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(shareLink);
+    } catch {
+      // WKWebView 权限异常时的兜底：临时 textarea + execCommand
+      const ta = document.createElement("textarea");
+      ta.value = shareLink;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+      } catch {
+        /* 实在不行就只显示可选中文本，不报错 */
+      }
+      ta.remove();
+    }
+    setCopied(true);
+    if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
+    copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
+  }, [shareLink]);
   useEffect(() => {
     setFav(hasFavorite(detail.urn));
   }, [detail.urn]);
@@ -170,6 +214,20 @@ export default function DetailDrawer({
           <p className="drawer-source" data-testid="drawer-source">
             <span className="drawer-k">peerId</span> {detail.peerId}
             <span className="drawer-k"> · 源名</span> {sourceName}
+          </p>
+          {/* 分享链接：成人源带最外层 x/（ppp v0.8.1），确保对方播放器能识别 */}
+          <p className="drawer-share" data-testid="drawer-share">
+            <code data-testid="drawer-share-uri" data-adult={adult ? "1" : "0"}>
+              {shareLink}
+            </code>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              data-testid="copy-share-link"
+              onClick={() => void copyShareLink()}
+            >
+              {copied ? "已复制" : "复制链接"}
+            </button>
           </p>
         </section>
 
