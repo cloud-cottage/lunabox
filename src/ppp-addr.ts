@@ -11,22 +11,27 @@
  * 本模块只做「构建 + 拆解」，解析的最终裁决权仍交给 `@ppp/core`。
  */
 import {
-  isAdultLetter,
   isImportLetter,
   isItemLetter,
+  isRatingLetter,
+  matureFromRate,
+  parsePppBatchUri,
   parsePppImportUri,
   parsePppUri,
   pickLetter,
+  rateClass,
   type RatingClassKey,
 } from "@ppp/core";
 
 export type EntryAddr = {
-  /** 评级字母（`a`–`x` 中的条目字母） */
+  /** 评级字母（`a`–`x` 中的条目字母；v1.0.4 单一口径字段名 = `rate`） */
+  rate: string;
+  /** 兼容别名（旧的 `letter` 字段名，值同 `rate`） */
   letter: string;
   peerId: string;
   itemId: string;
   episodeId?: string;
-  ratingClass?: RatingClassKey;
+  ratingClass?: RatingClassKey | null;
   adult: boolean;
 };
 
@@ -73,15 +78,16 @@ export function parseEntryUri(input: string): EntryAddr | null {
   } catch {
     return null;
   }
-  const letter = (parsed as { ratingLetter?: string }).ratingLetter;
-  if (!letter || !isItemLetter(letter)) return null;
+  const rate = (parsed as { rate?: string }).rate;
+  if (!rate || !isItemLetter(rate)) return null;
   return {
-    letter,
+    rate,
+    letter: rate,
     peerId: parsed.peerId,
     itemId: parsed.itemId,
     episodeId: parsed.episodeId,
-    ratingClass: (parsed as { ratingClass?: RatingClassKey }).ratingClass,
-    adult: isAdultLetter(letter),
+    ratingClass: rateClass(rate),
+    adult: matureFromRate(rate),
   };
 }
 
@@ -101,12 +107,8 @@ export function importUri(
 export function isAdultUri(input: string): boolean {
   if (typeof input !== "string" || !input.startsWith("ppp://")) return false;
   const seg = input.slice("ppp://".length).split(/[/?#]/)[0] ?? "";
-  const letter = seg.toLowerCase();
-  return isRatingLetterSafe(letter) && isAdultLetter(letter);
-}
-
-function isRatingLetterSafe(letter: string): boolean {
-  return letter.length === 1 && /^[a-x]$/.test(letter);
+  const rate = seg.toLowerCase();
+  return isRatingLetter(rate) && matureFromRate(rate);
 }
 
 /** 首段字母（小写）；非 ppp 或没有首段 → "" */
@@ -136,14 +138,23 @@ export function bareToEntryUri(bare: string, adult = false): string | null {
   return entryUri(peerId, itemId, { episodeId: ep || undefined, params, adult });
 }
 
-/** 导入地址拆解（交给 core 复核；失败返回 null） */
-export function parseImportUri(input: string): { letter: string; src: string[]; adult: boolean } | null {
+/**
+ * 导入地址拆解（path 形态 `ppp://<导入字母>/<host>/<path>` 或 query 形态 `ppp://<导入字母>?src=…`）。
+ * v1.0.4：两个解析器的字母字段都叫 `rate`；`matureFromRate(rate)` 判成人。
+ */
+export function parseImportUri(
+  input: string,
+): { rate: string; letter: string; src: string[]; adult: boolean } | null {
+  const rate = firstLetter(input);
+  if (!isImportLetter(rate)) return null;
   try {
-    const parsed = parsePppImportUri(input) as { letter?: string; urls?: string[]; src?: string[] };
-    const letter = (parsed.letter ?? firstLetter(input)).toLowerCase();
-    if (!isImportLetter(letter)) return null;
-    const src = parsed.urls ?? parsed.src ?? [];
-    return { letter, src, adult: isAdultLetter(letter) };
+    if (/^ppp:\/\/[a-z]\//i.test(input)) {
+      const parsed = parsePppImportUri(input) as { url: string; rate: string };
+      return { rate: parsed.rate, letter: parsed.rate, src: [parsed.url], adult: matureFromRate(parsed.rate) };
+    }
+    const parsed = parsePppBatchUri(input) as { srcs: string[]; rate?: string };
+    const r = (parsed.rate ?? rate).toLowerCase();
+    return { rate: r, letter: r, src: parsed.srcs, adult: matureFromRate(r) };
   } catch {
     return null;
   }
