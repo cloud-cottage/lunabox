@@ -340,27 +340,52 @@ type ProxyInfo = { port: number; token: string };
  */
 let proxyBasePromise: Promise<ProxyBase | undefined> | null = null;
 
-function resolveProxyBase(): Promise<ProxyBase | undefined> {
-  if (!proxyBasePromise) {
-    proxyBasePromise = (async (): Promise<ProxyBase | undefined> => {
-      try {
-        const info = await invoke<ProxyInfo>("proxy_info");
-        if (!info || typeof info.port !== "number" || !info.token) {
-          console.warn("[proxy] proxy_info 返回不完整，上游请求回落直连", info);
-          return undefined;
-        }
-        return (abs: string) =>
-          `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(abs)}&t=${info.token}`;
-      } catch (error) {
+/**
+ * 取 `proxy_info`：**最多 4 次、间隔 120ms**。
+ *
+ * 竞态确实存在：`app.manage(ProxyHandle)` 在 setup 里执行，而前端首个取数可能更早
+ * 发生 —— 一次性失败会让整会话回落直连（WKWebView 直连跨源上游＝`Load failed`
+ * 铺满分类页，且看不出原因）。所以这里重试，并且**失败结果不缓存**（见下）。
+ */
+async function invokeProxyInfo(): Promise<ProxyInfo | null> {
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    try {
+      const info = await invoke<ProxyInfo>("proxy_info");
+      if (info && typeof info.port === "number" && info.token) return info;
+      console.warn("[proxy] proxy_info 返回不完整（第 %d 次）", attempt, info);
+    } catch (error) {
+      if (attempt === 4) {
         console.warn(
-          "[proxy] proxy_info 不可用（非 Tauri 壳 / 浏览器预览），上游请求回落直连：",
+          "[proxy] proxy_info 不可用（非 Tauri 壳 / 浏览器预览），本次回落直连：",
           error instanceof Error ? error.message : String(error),
         );
-        return undefined;
+        return null;
       }
-    })();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 120));
   }
-  return proxyBasePromise;
+  return null;
+}
+
+function resolveProxyBase(): Promise<ProxyBase | undefined> {
+  if (proxyBasePromise) return proxyBasePromise;
+  const pending = (async (): Promise<ProxyBase | undefined> => {
+    const info = await invokeProxyInfo();
+    if (!info) return undefined;
+    return (abs: string) =>
+      `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(abs)}&t=${info.token}`;
+  })();
+  proxyBasePromise = pending;
+  // 只有「成功」才留在缓存里；失败下次调用会重新问 —— 否则一次启动竞态会毁掉整个会话。
+  void pending.then(
+    (value) => {
+      if (!value && proxyBasePromise === pending) proxyBasePromise = null;
+    },
+    () => {
+      if (proxyBasePromise === pending) proxyBasePromise = null;
+    },
+  );
+  return pending;
 }
 
 /**
@@ -1254,8 +1279,21 @@ export const BROWSE_CATEGORIES: BrowseCategory[] = FIXTURES
     )
   : [];
 
-/** 分类页：分类列表走 `runtime.categories()` */
-export async function fetchCategories(): Promise<BrowseCategory[]> {
+/**
+ * 分类页：分类列表走 `runtime.categories()`。
+ *
+ * 给 `peerId` ⇒ **只取该源的分类**（分类页顶部切源时必须这样，否则会把其它源的
+ * 分类套在这个源上，点进去必然 `NOT_FOUND 未知分类` —— 例如黄果短剧只有
+ * 「AI 短剧 / AI 漫剧」，套 bilibili 的「动画/音乐/…」全是空分类）。
+ * 不给 ⇒ 跨源合并索引（保留旧行为，供首页等不指定源的场景）。
+ */
+export async function fetchCategories(peerId?: string): Promise<BrowseCategory[]> {
+  if (peerId) {
+    const runtime = await getRuntime();
+    ensureAdultOn(runtime);
+    const result = await run(runtime.categories({ peerId }));
+    return result.categories.map(toBrowseCategory);
+  }
   const { categories: list } = await categories();
   return list.map(toBrowseCategory);
 }

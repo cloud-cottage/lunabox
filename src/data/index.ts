@@ -174,10 +174,13 @@ export function fetchSearch(
     : browseFixture.fetchSearch(peerId, q, opts);
 }
 
-/** 分类列表（分类页首屏；runtime 档 = `runtime.categories()`） */
-export function fetchCategories(): Promise<BrowseCategory[]> {
+/**
+ * 分类列表（分类页首屏；runtime 档 = `runtime.categories()`）。
+ * 传 `peerId` ⇒ 只取该源的分类（分类页切源时必须传，否则会把别的源分类套过来）。
+ */
+export function fetchCategories(peerId?: string): Promise<BrowseCategory[]> {
   return RUNTIME
-    ? runtimeProvider.fetchCategories()
+    ? runtimeProvider.fetchCategories(peerId)
     : Promise.resolve(browseFixture.BROWSE_CATEGORIES);
 }
 

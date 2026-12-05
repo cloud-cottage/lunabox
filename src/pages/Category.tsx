@@ -464,7 +464,7 @@ export default function Category() {
     setCatFailure("");
     setCatThrottle(false);
     const startedAt = performance.now();
-    fetchCategories()
+    fetchCategories(peerId)
       .then((list) => {
         if (!alive) return;
         setCategories(list);
@@ -483,7 +483,7 @@ export default function Category() {
     return () => {
       alive = false;
     };
-  }, [catAttempt]);
+  }, [catAttempt, peerId]);
 
   const openCategory = categories.find((c) => c.id === openId) ?? null;
 
