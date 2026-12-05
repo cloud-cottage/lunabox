@@ -2053,16 +2053,6 @@ button.card:hover {
   font-weight: 600;
 }
 
-/* 成人开关关闭时的锁行：整行降透明度 + 虚线边框，开关置灰（不可静默播放） */
-.src-row.is-locked {
-  opacity: 0.55;
-  border-style: dashed;
-}
-
-.src-row.is-locked .src-switch {
-  cursor: not-allowed;
-}
-
 /* 风险徽标：gray ⇒ --warn 系 token（安全态走 accent） */
 .src-risk.is-gray {
   border-color: var(--warn);
@@ -2375,13 +2365,6 @@ button.card:hover {
 
 .adult-consent .scope-foot {
   gap: 8px;
-}
-
-/* 成人徽标旁的「关闭成人内容」（触发点 ③）：清同意标记的同排小号动作 */
-.src-adult-off {
-  margin-left: 6px;
-  border-color: var(--err);
-  color: var(--err);
 }
 
 /* 哈希不一致行的显式覆盖块：默认阻断，只有点「仍要导入」才进安装队列 */

@@ -433,7 +433,7 @@ export default function Library() {
   const [favs, setFavs] = useState<string[]>(() => readFavorites());
   const [hist, setHist] = useState<HistoryRecord[]>(() => readLibHistory());
   const [playing, setPlaying] = useState<Playing | null>(null);
-  /** 同意标记订阅：确认 / 关闭成人内容后整页重算「来源不可用」与可点性 */
+  /** 同意标记订阅：导入时确认后整页重算「来源不可用」与可点性 */
   const adultOn = useSyncExternalStore(
     subscribeAdult,
     isAdultEnabled,

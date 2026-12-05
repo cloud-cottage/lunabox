@@ -648,7 +648,7 @@ describe("已安装源的 adult 持久标记（写元数据 → 读回 → 门�
   });
 });
 
-/* ---------------- 5. 同意对话框 store（触发点 ② 播放 / ③ 关闭成人内容） ---------------- */
+/* ---------------- 5. 同意对话框 store（触发点 ② 播放；导入时的一次性征询） ---------------- */
 
 describe("用时同意 store（弹框往返 + 清标记立即锁）", () => {
   const PROMPT: AdultConsentPrompt = {
@@ -689,7 +689,7 @@ describe("用时同意 store（弹框往返 + 清标记立即锁）", () => {
     expect(await second).toBe(false);
   });
 
-  it("触发点 ③：清标记 ⇒ 所有成人源立即 is-locked（订阅者被叫醒 + 三口径全拒绝）", () => {
+  it("清标记只影响「导入是否需要再次确认」：可见性/可用性由隐藏模式决定", () => {
     store.setItem("flow.sources", JSON.stringify([matureEntry("adm")]));
     setAdultEnabled(true);
     expect(isSourceAvailable("adm")).toBe(true);
@@ -699,7 +699,7 @@ describe("用时同意 store（弹框往返 + 清标记立即锁）", () => {
     const off = subscribeAdult(() => {
       wakes += 1;
     });
-    setAdultEnabled(false); // 「关闭成人内容」动作的唯一写入
+    setAdultEnabled(false); // 导入路径上的「未同意」状态（UI 不提供手动关闭入口）
     off();
 
     expect(wakes).toBe(1); // 源列表 / 片库据此立刻重渲染
