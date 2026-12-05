@@ -9,6 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useRouter } from "../router";
 import {
   BROWSE_PEERS,
+  breakerRetryAt,
   fetchStage,
   failureText,
   fixtureDetail,
@@ -19,6 +20,12 @@ import {
   getDetail,
   isRuntimeData,
   getPlayback,
+  isIpv6DirectStream,
+  isRetryNow,
+  IPV6_DIRECT_FAIL_HINT,
+  IPV6_DIRECT_HINT,
+  unreachableStreamHost,
+  unreachableStreamText,
   type PppDetail,
   type PppSection,
   type PppStream,
@@ -38,6 +45,7 @@ import { subscribeMode } from "../state/mode";
 import { recordHistory } from "../state/library";
 import { IconChevronDown, IconChevronUp, IconInfo, IconRefresh } from "../icons";
 import Player, { type PlayerHandle } from "../components/Player/Player";
+import ThrottleRetry from "../components/ThrottleRetry";
 import DetailDrawer from "../components/DetailDrawer";
 
 /** M1 本地代理信息（Tauri command：proxy_info） */
@@ -64,6 +72,25 @@ function refererOf(headers: Record<string, string> | undefined): string | undefi
 function proxiedUrl(raw: string, info: ProxyInfo, referer?: string): string {
   const base = `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(raw)}&t=${info.token}`;
   return referer ? `${base}&r=${encodeURIComponent(referer)}` : base;
+}
+
+/**
+ * P0-2 可达性判定用的**上游原始地址**（交给本地代理之后的 host 恒是 127.0.0.1，
+ * 拿它判必然全命中，所以一律判 `rawStream`）。
+ *
+ * 回环（127/8、`[::1]`、`localhost`）只在**生产档**判不可达：演示档的播放地址就是
+ * 刻意的本地回环占位（fixture `127.0.0.1:5297`、自造 L0 `127.0.0.1:5316`），
+ * 判了会把演示链路整条堵死。私网 / 链路本地 / ULA 两档都判（演示数据里没有）。
+ */
+function unreachableUpstream(raw: string): string | undefined {
+  const host = unreachableStreamHost(raw);
+  if (!host) return undefined;
+  const loopback =
+    /^127\./.test(host) ||
+    host === "[::1]" ||
+    host === "localhost" ||
+    host.endsWith(".localhost");
+  return FIXTURES && loopback ? undefined : host;
 }
 
 /** 按 peerId 去重（内置 L0 源与源注册表可能同时命中同一条） */
@@ -112,6 +139,15 @@ export default function Home() {
   useEffect(() => subscribeMode(() => setSources(readSources())), [readSources]);
   const [proxy, setProxy] = useState<ProxyInfo | null>(null);
   const [playError, setPlayError] = useState<string | null>(null);
+  /**
+   * 本次失败是不是「限流 / 熔断」两类（`isRetryNow`）：是 → 普通「重试」旁再渲染
+   * `ThrottleRetry`（先清熔断再取数）；其它错误只留普通「重试」。
+   */
+  const [rtRetryNow, setRtRetryNow] = useState(false);
+  /** `ThrottleRetry` 进行中：同屏的普通「重试」一起禁掉（限流/熔断 = 禁用重复点击） */
+  const [rtRetryBusy, setRtRetryBusy] = useState(false);
+  /** IPv6 直连关卡：本次地址是否已点过「仍然尝试」（换地址 → 重新关一次） */
+  const [ipv6Acked, setIpv6Acked] = useState(false);
   const [index, setIndex] = useState(0);
   /** 详情抽屉（?drawer=1 供 headless 截图直接进入，见下方注释） */
   const [drawerOpen, setDrawerOpen] = useState(
@@ -137,6 +173,21 @@ export default function Home() {
   const [rtRetry, setRtRetry] = useState(0);
   /** M2b 错误面入口：`?urn=` 深链（仅 runtime 档生效；非法 urn → 详情失败 → 文案可见） */
   const urnOverride = runtimeMode ? query.get("urn") ?? "" : "";
+
+  /**
+   * 三条取数（分区 / 详情 / 播放地址）共用的失败落点：
+   * `failureText` 出可归因一行（命中 `FAILURE_ADVICE` 时人话主文案在最前），
+   * 冷却秒从 `breakerRetryAt(peerId)` 同步读 —— 拿不到就整段省略，不编秒数；
+   * 同时记下这次是不是限流 / 熔断，失败面据此决定要不要多给 `ThrottleRetry`。
+   */
+  const failRuntime = (err: unknown, startedAt: number, peerId?: string) => {
+    setRtError(
+      failureText(err, performance.now() - startedAt, {
+        retryAt: breakerRetryAt(peerId),
+      }),
+    );
+    setRtRetryNow(isRetryNow(err));
+  };
 
   /** M2b：fixture 档舞台 = 内置夹具；runtime 档 = `runtime.home()` 的分区首条 */
   const items: StageItem[] = runtimeMode ? rtItems : fixtureStageItems;
@@ -219,7 +270,7 @@ export default function Home() {
       })
       .catch((err: unknown) => {
         // 失败面可归因：错误码 · 上游 host（能拿到就给）· 耗时 · message
-        if (alive) setRtError(failureText(err, performance.now() - startedAt));
+        if (alive) failRuntime(err, performance.now() - startedAt);
       });
     return () => {
       alive = false;
@@ -240,7 +291,7 @@ export default function Home() {
         setRtError(null);
       })
       .catch((err: unknown) => {
-        if (alive) setRtError(failureText(err, performance.now() - startedAt));
+        if (alive) failRuntime(err, performance.now() - startedAt, item?.peerId);
       });
     return () => {
       alive = false;
@@ -262,7 +313,7 @@ export default function Home() {
         if (!alive) return;
         setRtStreams([]);
         setRtStreamUrl("");
-        setRtError(failureText(err, performance.now() - startedAt));
+        failRuntime(err, performance.now() - startedAt, item?.peerId);
       });
     return () => {
       alive = false;
@@ -340,19 +391,47 @@ export default function Home() {
   const streamReferer = runtimeMode ? refererOf(rtStreams[0]?.headers) : undefined;
   // 地址为空时**绝不能**往代理发（`?u=` 空串会被判成非法上游，返回 403 误导成网络问题）
   const noStream = !rawStream;
+
+  /* ---- P0-2：起播前的地址可达性（判的是上游原始地址，见 unreachableUpstream 注释） ---- */
+  /** 真·不可达（回环 / 私网 / 链路本地 / ULA）：地址**不交给播放器**，也就没有自动重试可言 */
+  const unreachableHost = unreachableUpstream(rawStream);
+  /** IPv6 直连（全局单播）：不断言不可达，只给「可能」级提示 + 「仍然尝试」 */
+  const ipv6Direct = unreachableHost === undefined && isIpv6DirectStream(rawStream);
+  /** 关卡未过（没点「仍然尝试」）或首次播放失败 → 地址先扣着，点了才交出去 */
+  const ipv6Gate = ipv6Direct && (!ipv6Acked || playError !== null);
+  /** 扣着不给播放器的两种情形（真不可达恒扣着；IPv6 关卡过了就放行） */
+  const heldBack = unreachableHost !== undefined || ipv6Gate;
+  // 换地址（换片 / 换集 / 重新取址）→ IPv6 关卡重新来过，新地址要重新点一次
+  useEffect(() => {
+    setIpv6Acked(false);
+  }, [rawStream]);
+
   const stream = runtimeMode
-    ? playError !== null || noStream
+    ? playError !== null || noStream || heldBack
       ? ""
       : proxy
         ? proxiedUrl(rawStream, proxy, streamReferer)
         : rawStream
-    : proxy && !playError && !noStream
+    : proxy && !playError && !noStream && !heldBack
       ? proxiedUrl(baseItem.streamUrl, proxy)
       : "";
 
   // 占位层只在「没有真实流」或「播放出错」时出现——
   // 早期用 `!proxy` 会让浏览器预览下不透明的占位层永远盖住正在播的视频（画面看不见但 rs=4 在推进）。
   const demo = !stream || playError !== null;
+
+  /**
+   * 占位文案优先级：**真不可达**（直接给结论，不给动作）> **IPv6 直连**
+   * （起播前给「可能」级提示；首次播放失败换成 `IPV6_DIRECT_FAIL_HINT` 并保留失败归因）
+   * > 原有的播放错误 / 无地址 / 无代理文案（逐字照旧）。
+   */
+  const reachHint = unreachableHost
+    ? unreachableStreamText(unreachableHost)
+    : ipv6Direct
+      ? playError !== null
+        ? `${IPV6_DIRECT_FAIL_HINT} · ${playError}`
+        : IPV6_DIRECT_HINT
+      : undefined;
 
   const onWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
     if (Math.abs(e.deltaY) < 8) return;
@@ -382,6 +461,33 @@ export default function Home() {
         setIndex(0);
       }
     : () => undefined;
+
+  /**
+   * 失败面的重试行：普通「重试」**一直在**（其它错误只有它）；限流 / 熔断两类
+   * （`isRetryNow` = `RATE_LIMITED` / `CIRCUIT_OPEN`）时旁边多渲染一个 `ThrottleRetry`
+   * （先 `clearRuntimeCaches()` 再取数），它忙碌时普通「重试」一起禁掉 = 禁用重复点击。
+   */
+  const retryRow = (testId: string) => (
+    <>
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        data-testid={testId}
+        disabled={rtRetryBusy}
+        onClick={() => setRtRetry((n) => n + 1)}
+      >
+        <IconRefresh className="btn-icon" />
+        重试
+      </button>
+      {rtRetryNow ? (
+        <ThrottleRetry
+          testId={`${testId}-now`}
+          onRetry={() => setRtRetry((n) => n + 1)}
+          onBusyChange={setRtRetryBusy}
+        />
+      ) : null}
+    </>
+  );
 
   // ---- 无可用源：大号空态（无 toast） ----
   if (sources.length === 0) {
@@ -436,17 +542,7 @@ export default function Home() {
           >
             {rtError ? `加载失败：${rtError}` : null}
           </p>
-          {rtError ? (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              data-testid="stage-retry"
-              onClick={() => setRtRetry((n) => n + 1)}
-            >
-              <IconRefresh className="btn-icon" />
-              重试
-            </button>
-          ) : null}
+          {rtError ? retryRow("stage-retry") : null}
         </div>
       </div>
     );
@@ -463,11 +559,25 @@ export default function Home() {
           title={item.title}
           demo={demo}
           demoHint={
+            reachHint ??
             playError ??
             (noStream
               ? `该条目没有可播放地址（${urn || "urn 缺失"}）· 源未提供地址，或地址被出口策略拒绝`
               : undefined) ??
             "未连接宿主本地代理（浏览器预览），此处为占位画面；桌面壳内将经 127.0.0.1 本地代理播放。"
+          }
+          demoAction={
+            // 真·不可达：不给动作（地址压根不交出去，也就没有重试可言）；
+            // IPv6 直连：起播前 / 首播失败后都给「仍然尝试」（点了才把地址交给播放器）
+            ipv6Gate
+              ? {
+                  label: "仍然尝试",
+                  onClick: () => {
+                    setPlayError(null);
+                    setIpv6Acked(true);
+                  },
+                }
+              : undefined
           }
           subtitles={subtitles}
           onMediaError={(msg) =>
@@ -519,17 +629,7 @@ export default function Home() {
         >
           {rtError ? `加载失败：${rtError}` : null}
         </p>
-        {rtError ? (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            data-testid="stage-retry"
-            onClick={() => setRtRetry((n) => n + 1)}
-          >
-            <IconRefresh className="btn-icon" />
-            重试
-          </button>
-        ) : null}
+        {rtError ? retryRow("stage-retry") : null}
 
         <button
           type="button"

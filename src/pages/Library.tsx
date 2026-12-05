@@ -7,7 +7,12 @@ import {
   fixtureStageItems,
   fixtureStreams,
   getPlayback,
+  isIpv6DirectStream,
   isRuntimeData,
+  IPV6_DIRECT_FAIL_HINT,
+  IPV6_DIRECT_HINT,
+  unreachableStreamHost,
+  unreachableStreamText,
 } from "../data";
 import {
   isSourceAvailable,
@@ -69,6 +74,23 @@ function refererOf(headers: Record<string, string> | undefined): string | undefi
 function proxiedUrl(raw: string, info: ProxyInfo, referer?: string): string {
   const base = `http://127.0.0.1:${info.port}/p?u=${encodeURIComponent(raw)}&t=${info.token}`;
   return referer ? `${base}&r=${encodeURIComponent(referer)}` : base;
+}
+
+/**
+ * P0-2 可达性判定用的**上游原始地址**（交给本地代理之后的 host 恒是 127.0.0.1，
+ * 拿它判必然全命中）。回环只在生产档判 —— 演示档的播放地址就是刻意的本地回环占位
+ * （fixture `127.0.0.1:5297`、自造 L0 `127.0.0.1:5316`），判了会把演示链路堵死；
+ * 私网 / 链路本地 / ULA 两档都判（演示数据里没有）。
+ */
+function unreachableUpstream(raw: string): string | undefined {
+  const host = unreachableStreamHost(raw);
+  if (!host) return undefined;
+  const loopback =
+    /^127\./.test(host) ||
+    host === "[::1]" ||
+    host === "localhost" ||
+    host.endsWith(".localhost");
+  return FIXTURES && loopback ? undefined : host;
 }
 
 /**
@@ -402,6 +424,15 @@ export default function Library() {
   const [hist, setHist] = useState<HistoryRecord[]>(() => readLibHistory());
   const [playing, setPlaying] = useState<Playing | null>(null);
   const [proxy, setProxy] = useState<ProxyInfo | null>(null);
+  /** P0-2 IPv6 直连关卡：本次地址是否已点过「仍然尝试」（换条目 → 重新关一次） */
+  const [ipv6Acked, setIpv6Acked] = useState(false);
+  /** P0-2 首次播放失败标记：关卡据此把提示换成 `IPV6_DIRECT_FAIL_HINT` */
+  const [playFail, setPlayFail] = useState(false);
+  // 进 / 出播放器（换条目）→ 两道状态都重新来过，新地址要重新点一次「仍然尝试」
+  useEffect(() => {
+    setIpv6Acked(false);
+    setPlayFail(false);
+  }, [playing]);
 
   // 进片库：把播放器后写的进度键（flow.progress:<urn>）同步回历史 positionSec
   useEffect(() => {
@@ -494,8 +525,27 @@ export default function Library() {
 
   // ---- 进播放器（复用 <Player>，多一个返回按钮） ----
   if (playing !== null) {
+    const rawUrl = playing.streamUrl;
+    /* ---- P0-2：起播前的地址可达性（判上游原始地址，见 unreachableUpstream 注释） ---- */
+    /** 真·不可达：地址不交给播放器，也就没有自动重试可言 */
+    const unreachableHost = unreachableUpstream(rawUrl);
+    /** IPv6 直连（全局单播）：只给「可能」级提示 + 「仍然尝试」，不替用户下结论 */
+    const ipv6Direct = unreachableHost === undefined && isIpv6DirectStream(rawUrl);
+    /** 关卡未过（没点「仍然尝试」）或首次播放失败 → 地址先扣着 */
+    const ipv6Gate = ipv6Direct && (!ipv6Acked || playFail);
+    const heldBack = unreachableHost !== undefined || ipv6Gate;
     const stream =
-      playing.streamUrl && proxy ? proxiedUrl(playing.streamUrl, proxy, playReferer) : "";
+      rawUrl && proxy && !heldBack
+        ? proxiedUrl(rawUrl, proxy, playReferer)
+        : "";
+    /** 占位文案：真不可达直接给结论；IPv6 给「可能」级提示（首播失败换成 FAIL_HINT） */
+    const reachHint = unreachableHost
+      ? unreachableStreamText(unreachableHost)
+      : ipv6Direct
+        ? playFail
+          ? IPV6_DIRECT_FAIL_HINT
+          : IPV6_DIRECT_HINT
+        : undefined;
     return (
       <div className="page page-library" data-testid="library-player">
         <div className="player-top">
@@ -518,7 +568,23 @@ export default function Library() {
             urn={playing.urn}
             title={playing.title}
             demo={!stream}
-            demoHint="未连接宿主本地代理（浏览器预览），此处为占位画面；桌面壳内将经 127.0.0.1 本地代理播放。"
+            demoHint={
+              reachHint ??
+              "未连接宿主本地代理（浏览器预览），此处为占位画面；桌面壳内将经 127.0.0.1 本地代理播放。"
+            }
+            demoAction={
+              // 真·不可达不给动作（地址压根不交出去）；IPv6 给「仍然尝试」
+              ipv6Gate
+                ? {
+                    label: "仍然尝试",
+                    onClick: () => {
+                      setPlayFail(false);
+                      setIpv6Acked(true);
+                    },
+                  }
+                : undefined
+            }
+            onMediaError={() => setPlayFail(true)}
           />
         </div>
         <p className="page-note" data-testid="player-source">

@@ -7,11 +7,13 @@ import {
 } from "react";
 import {
   BROWSE_PEERS,
+  breakerRetryAt,
   fetchCategories,
   fetchCategoryGrid,
   fetchCategoryPreview,
   failureText,
   isAbortError,
+  isRetryNow,
   type BrowseCategory,
   type BrowseItem,
   type CategoryIcon,
@@ -21,6 +23,7 @@ import { loadGridCols, type GridCols } from "../state/settings";
 import { isSourceVisible } from "../state/sources";
 import { FIXTURES } from "../flags";
 import EmptySources from "../components/EmptySources";
+import ThrottleRetry from "../components/ThrottleRetry";
 import { subscribeMode } from "../state/mode";
 import PosterCard, { posterData } from "../components/PosterCard";
 import {
@@ -76,6 +79,10 @@ function CategoryBlock({
   const [items, setItems] = useState<BrowseItem[]>([]);
   /** 失败归因行：`错误码 · 上游 host · 耗时 · message`（取不到的段自动省略） */
   const [failure, setFailure] = useState("");
+  /** 限流 / 熔断两类失败（`isRetryNow`）→ 普通「重试」旁多给一个 `ThrottleRetry` */
+  const [throttle, setThrottle] = useState(false);
+  /** `ThrottleRetry` 进行中 → 同屏的普通「重试」一起禁掉（禁用重复点击） */
+  const [retryBusy, setRetryBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const Icon = CAT_ICONS[category.icon];
 
@@ -86,6 +93,7 @@ function CategoryBlock({
     setStatus("loading");
     setItems([]);
     setFailure("");
+    setThrottle(false);
     const startedAt = performance.now();
     fetchCategoryPreview(peerId, category.id, { signal: ac.signal, attempt })
       .then((next) => {
@@ -95,7 +103,12 @@ function CategoryBlock({
       })
       .catch((err: unknown) => {
         if (!live || ac.signal.aborted || isAbortError(err)) return;
-        setFailure(failureText(err, performance.now() - startedAt));
+        setFailure(
+          failureText(err, performance.now() - startedAt, {
+            retryAt: breakerRetryAt(peerId),
+          }),
+        );
+        setThrottle(isRetryNow(err));
         setStatus("error");
       });
     return () => {
@@ -137,11 +150,19 @@ function CategoryBlock({
             type="button"
             className="btn btn-ghost btn-sm"
             data-testid={`cat-retry-${category.id}`}
+            disabled={retryBusy}
             onClick={() => setAttempt((a) => a + 1)}
           >
             <IconRefresh className="btn-icon" />
             重试
           </button>
+          {throttle ? (
+            <ThrottleRetry
+              testId={`cat-retry-now-${category.id}`}
+              onRetry={() => setAttempt((a) => a + 1)}
+              onBusyChange={setRetryBusy}
+            />
+          ) : null}
         </div>
       )}
 
@@ -194,6 +215,10 @@ function CategoryGrid({
   const [items, setItems] = useState<BrowseItem[]>([]);
   /** 失败归因行：`错误码 · 上游 host · 耗时 · message` */
   const [failure, setFailure] = useState("");
+  /** 限流 / 熔断两类失败（`isRetryNow`）→ 普通「重试」旁多给一个 `ThrottleRetry` */
+  const [throttle, setThrottle] = useState(false);
+  /** `ThrottleRetry` 进行中 → 同屏的普通「重试」一起禁掉（禁用重复点击） */
+  const [retryBusy, setRetryBusy] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);
   const [more, setMore] = useState<"idle" | "loading">("idle");
   const [moreErr, setMoreErr] = useState(false);
@@ -213,6 +238,7 @@ function CategoryGrid({
     setMore("idle");
     setMoreErr(false);
     setFailure("");
+    setThrottle(false);
     let live = true;
     const startedAt = performance.now();
     fetchCategoryGrid(
@@ -228,7 +254,12 @@ function CategoryGrid({
       .catch((err: unknown) => {
         if (!live || ac.signal.aborted || isAbortError(err)) return;
         if (firstReqRef.current !== reqId) return;
-        setFailure(failureText(err, performance.now() - startedAt));
+        setFailure(
+          failureText(err, performance.now() - startedAt, {
+            retryAt: breakerRetryAt(peerId),
+          }),
+        );
+        setThrottle(isRetryNow(err));
         setStatus("error");
       });
     return () => {
@@ -330,11 +361,19 @@ function CategoryGrid({
             type="button"
             className="btn btn-ghost btn-sm"
             data-testid="grid-retry"
+            disabled={retryBusy}
             onClick={() => setAttempt((a) => a + 1)}
           >
             <IconRefresh className="btn-icon" />
             重试
           </button>
+          {throttle ? (
+            <ThrottleRetry
+              testId="grid-retry-now"
+              onRetry={() => setAttempt((a) => a + 1)}
+              onBusyChange={setRetryBusy}
+            />
+          ) : null}
         </div>
       )}
 
@@ -414,22 +453,37 @@ export default function Category() {
   const [catStatus, setCatStatus] = useState<"loading" | "ok" | "error">(
     "loading",
   );
+  /** 分类列表失败的归因行 + 限流/熔断标记（取数按 peer 走，这一层还不知道是哪个源 → 不带冷却秒） */
+  const [catFailure, setCatFailure] = useState("");
+  const [catThrottle, setCatThrottle] = useState(false);
+  const [catRetryBusy, setCatRetryBusy] = useState(false);
+  const [catAttempt, setCatAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
     setCatStatus("loading");
+    setCatFailure("");
+    setCatThrottle(false);
+    const startedAt = performance.now();
     fetchCategories()
       .then((list) => {
         if (!alive) return;
         setCategories(list);
         setCatStatus("ok");
       })
-      .catch(() => {
-        if (alive) setCatStatus("error");
+      .catch((err: unknown) => {
+        if (!alive) return;
+        setCatFailure(
+          failureText(err, performance.now() - startedAt, {
+            retryAt: breakerRetryAt(undefined),
+          }),
+        );
+        setCatThrottle(isRetryNow(err));
+        setCatStatus("error");
       });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [catAttempt]);
 
   const openCategory = categories.find((c) => c.id === openId) ?? null;
 
@@ -478,8 +532,31 @@ export default function Category() {
       {peers.length === 0 ? null : openCategory === null ? (
         <div className="cat-overview" data-testid="cat-overview">
           {catStatus === "error" ? (
-            <div className="cat-state" data-testid="cat-error">
-              分类加载失败
+            <div
+              className="cat-state"
+              data-testid="cat-error"
+              data-failure={catFailure}
+            >
+              <span>
+                分类加载失败{catFailure ? ` · ${catFailure}` : ""}
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                data-testid="cat-retry"
+                disabled={catRetryBusy}
+                onClick={() => setCatAttempt((a) => a + 1)}
+              >
+                <IconRefresh className="btn-icon" />
+                重试
+              </button>
+              {catThrottle ? (
+                <ThrottleRetry
+                  testId="cat-retry-now"
+                  onRetry={() => setCatAttempt((a) => a + 1)}
+                  onBusyChange={setCatRetryBusy}
+                />
+              ) : null}
             </div>
           ) : (
             categories.map((cat) => (

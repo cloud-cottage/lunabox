@@ -90,6 +90,11 @@ type Props = {
   demo?: boolean;
   /** 占位文案（错误信息优先） */
   demoHint?: string;
+  /**
+   * 占位层的自定义动作（P0-2：IPv6 直连的「仍然尝试」）——给就替代「开始播放」，
+   * 缺省照旧（fixture 档零变化）。宿主负责状态闸，这里只透传给 VideoSurface。
+   */
+  demoAction?: { label: string; onClick: () => void };
   /** 媒体致命错误回抛给宿主（宿主据此切回占位） */
   onMediaError?: (msg: string) => void;
   /** 播放位置回抛（舞台底部进度条用） */
@@ -114,6 +119,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     onNext,
     demo = false,
     demoHint = "",
+    demoAction,
     onMediaError,
     onProgress,
     onLockChange,
@@ -589,6 +595,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         videoRef={videoRef}
         demo={demo}
         demoHint={demoHint}
+        demoAction={demoAction}
         playing={playing}
         subtitles={subtitles}
         onTogglePlay={togglePlay}

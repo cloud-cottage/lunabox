@@ -3,18 +3,26 @@ import { invoke } from "@tauri-apps/api/core";
 import { useRouter } from "../router";
 import {
   BROWSE_PEERS,
+  breakerRetryAt,
   fetchSearch,
   failureText,
   getPlayback,
   isAbortError,
+  isIpv6DirectStream,
+  isRetryNow,
   isRuntimeData,
+  IPV6_DIRECT_FAIL_HINT,
+  IPV6_DIRECT_HINT,
   listLivePeers,
+  unreachableStreamHost,
+  unreachableStreamText,
   type BrowseItem,
 } from "../data";
 import { loadGridCols, type GridCols } from "../state/settings";
 import { isSourceVisible, listedSources } from "../state/sources";
 import { FIXTURES } from "../flags";
 import EmptySources from "../components/EmptySources";
+import ThrottleRetry from "../components/ThrottleRetry";
 import { subscribeMode } from "../state/mode";
 import { recordHistory } from "../state/library";
 import {
@@ -86,6 +94,8 @@ type Section = {
   attempt: number;
   /** 失败归因行：`CODE · 上游host · Nms · message`（成功时清空） */
   failure?: string;
+  /** 这次失败是限流 / 熔断两类（`isRetryNow`）→ 普通「重试」旁多渲染 `ThrottleRetry` */
+  retryNow?: boolean;
 };
 
 /** 综合模式合并卡：标题完全相等 + type 相同 → 一条记录、多个来源 */
@@ -117,6 +127,23 @@ function proxiedUrl(raw: string, info: ProxyInfo, referer?: string): string {
   return referer ? `${base}&r=${encodeURIComponent(referer)}` : base;
 }
 
+/**
+ * P0-2 可达性判定用的**上游原始地址**（交给本地代理之后的 host 恒是 127.0.0.1，
+ * 拿它判必然全命中）。回环只在生产档判 —— 演示档的播放地址就是刻意的本地回环占位
+ * （fixture `127.0.0.1:5297`、自造 L0 `127.0.0.1:5316`），判了会把演示链路堵死；
+ * 私网 / 链路本地 / ULA 两档都判（演示数据里没有）。
+ */
+function unreachableUpstream(raw: string): string | undefined {
+  const host = unreachableStreamHost(raw);
+  if (!host) return undefined;
+  const loopback =
+    /^127\./.test(host) ||
+    host === "[::1]" ||
+    host === "localhost" ||
+    host.endsWith(".localhost");
+  return FIXTURES && loopback ? undefined : host;
+}
+
 export default function Search() {
   const { query, navigate } = useRouter();
   const routeQ = query.get("q") ?? "";
@@ -145,11 +172,19 @@ export default function Search() {
     referer?: string;
     loading: boolean;
     err: string | null;
+    /** 解析失败是不是限流 / 熔断两类（`isRetryNow`）→ 失败面旁多给 `ThrottleRetry` */
+    retryNow?: boolean;
   }>({ urn: "", url: "", loading: false, err: null });
   const [proxy, setProxy] = useState<ProxyInfo | null>(null);
   const [cols] = useState<GridCols>(() => loadGridCols());
   /** 同词重搜（历史点击 / 再次提交）时强制重跑一遍 */
   const [rerun, setRerun] = useState(0);
+  /** 某个源的 `ThrottleRetry` 正在忙碌 → 该分栏的普通「重试」一起禁掉 */
+  const [busyPeer, setBusyPeer] = useState<string | null>(null);
+  /** P0-2 IPv6 直连关卡：本次地址是否已点过「仍然尝试」（换条目 → 重新关一次） */
+  const [ipv6Acked, setIpv6Acked] = useState(false);
+  /** P0-2 首次播放失败标记：IPv6 关卡据此把提示换成 `IPV6_DIRECT_FAIL_HINT` */
+  const [playFail, setPlayFail] = useState(false);
 
   const term = routeQ.trim();
   const scopeKey = `${scope.mode}:${[...scope.peerIds].sort().join(",")}`;
@@ -258,7 +293,14 @@ export default function Search() {
     setSections((prev) =>
       prev.map((s) =>
         s.peerId === peerId
-          ? { ...s, status: "loading", items: [], attempt, failure: undefined }
+          ? {
+              ...s,
+              status: "loading",
+              items: [],
+              attempt,
+              failure: undefined,
+              retryNow: undefined,
+            }
           : s,
       ),
     );
@@ -270,7 +312,7 @@ export default function Search() {
         setSections((prev) =>
           prev.map((s) =>
             s.peerId === peerId
-              ? { ...s, status: "ok", items, failure: undefined }
+              ? { ...s, status: "ok", items, failure: undefined, retryNow: undefined }
               : s,
           ),
         );
@@ -282,10 +324,15 @@ export default function Search() {
           seqRef.current[peerId] !== seq
         )
           return;
-        const failure = failureText(err, performance.now() - startedAt);
+        const failure = failureText(err, performance.now() - startedAt, {
+          retryAt: breakerRetryAt(peerId),
+        });
+        const retryNow = isRetryNow(err);
         setSections((prev) =>
           prev.map((s) =>
-            s.peerId === peerId ? { ...s, status: "error", failure } : s,
+            s.peerId === peerId
+              ? { ...s, status: "error", failure, retryNow }
+              : s,
           ),
         );
       });
@@ -419,6 +466,9 @@ export default function Search() {
       type: item.type,
     });
     setPlaying(item);
+    // 换条目 → P0-2 的两道状态重新来过：IPv6 关卡重关、首播失败标记清掉
+    setIpv6Acked(false);
+    setPlayFail(false);
     if (runtimeMode) setPb({ urn, url: "", loading: true, err: null });
   };
 
@@ -427,6 +477,7 @@ export default function Search() {
     if (!runtimeMode || !pb.urn || !pb.loading) return;
     let alive = true;
     const target = pb.urn;
+    const startedAt = performance.now();
     getPlayback(target)
       .then((res) => {
         if (!alive) return;
@@ -437,6 +488,7 @@ export default function Search() {
           referer: refererOf(res.streams[0]?.headers),
           loading: false,
           err: url ? null : "该条目没有可用播放地址",
+          retryNow: false,
         });
       })
       .catch((e: unknown) => {
@@ -445,13 +497,24 @@ export default function Search() {
           urn: target,
           url: "",
           loading: false,
-          err: e instanceof Error ? e.message : String(e),
+          // 取数失败与三个页面同一口径：命中 FAILURE_ADVICE 时人话主文案在前，
+          // 冷却秒从 breakerRetryAt 同步读（拿不到就不写秒数）
+          err: failureText(e, performance.now() - startedAt, {
+            retryAt: breakerRetryAt(playing?.peerId),
+          }),
+          retryNow: isRetryNow(e),
         });
       });
     return () => {
       alive = false;
     };
   }, [runtimeMode, pb.urn, pb.loading]);
+
+  /** 播放地址解析失败的重跑（`ThrottleRetry` 先清熔断再回来这里） */
+  const retryPlayback = () => {
+    if (!pb.urn) return;
+    setPb({ urn: pb.urn, url: "", loading: true, err: null, retryNow: false });
+  };
 
   /** 普通结果卡（各源分栏）：单条单源，直接进播放器 */
   const playItem = (item: BrowseItem) => startPlay(item);
@@ -461,15 +524,31 @@ export default function Search() {
     const rawUrl = runtimeMode ? pb.url : playing.streamUrl;
     // 空地址一律不发代理（否则 `?u=` 会得到 403，看起来像网络问题）
     const noUrl = !rawUrl;
+    /* ---- P0-2：起播前的地址可达性（判上游原始地址，见 unreachableUpstream 注释） ---- */
+    /** 真·不可达：地址不交给播放器，也就没有自动重试可言 */
+    const unreachableHost = unreachableUpstream(rawUrl);
+    /** IPv6 直连（全局单播）：只给「可能」级提示 + 「仍然尝试」，不替用户下结论 */
+    const ipv6Direct = unreachableHost === undefined && isIpv6DirectStream(rawUrl);
+    /** 关卡未过（没点「仍然尝试」）或首次播放失败 → 地址先扣着 */
+    const ipv6Gate = ipv6Direct && (!ipv6Acked || playFail);
+    const heldBack = unreachableHost !== undefined || ipv6Gate;
     const stream = runtimeMode
-      ? pb.err || noUrl
+      ? pb.err || noUrl || heldBack
         ? ""
         : proxy
           ? proxiedUrl(rawUrl, proxy, pb.referer)
           : rawUrl
-      : proxy && !noUrl
+      : proxy && !noUrl && !heldBack
         ? proxiedUrl(playing.streamUrl, proxy)
         : "";
+    /** 占位文案：真不可达直接给结论；IPv6 给「可能」级提示（首播失败换成 FAIL_HINT） */
+    const reachHint = unreachableHost
+      ? unreachableStreamText(unreachableHost)
+      : ipv6Direct
+        ? playFail
+          ? IPV6_DIRECT_FAIL_HINT
+          : IPV6_DIRECT_HINT
+        : undefined;
     const playUrn = runtimeMode
       ? pb.urn || `ppp://${playing.peerId}/${playing.id}`
       : `search:${playing.peerId}/${playing.id}#1-1`;
@@ -496,16 +575,42 @@ export default function Search() {
             </p>
           ) : null}
           {runtimeMode && pb.err ? (
-            <p className="page-note" data-testid="player-error">
+            <p
+              className="page-note"
+              data-testid="player-error"
+              data-failure={pb.err}
+            >
               播放地址解析失败：{pb.err}
             </p>
+          ) : null}
+          {runtimeMode && pb.err && pb.retryNow ? (
+            <ThrottleRetry
+              testId="player-retry-now"
+              onRetry={retryPlayback}
+            />
           ) : null}
           <Player
             stream={stream}
             urn={playUrn}
             title={playing.title}
             demo={!stream}
-            demoHint="未连接宿主本地代理（浏览器预览），此处为占位画面；桌面壳内将经 127.0.0.1 本地代理播放。"
+            demoHint={
+              reachHint ??
+              "未连接宿主本地代理（浏览器预览），此处为占位画面；桌面壳内将经 127.0.0.1 本地代理播放。"
+            }
+            demoAction={
+              // 真·不可达不给动作（地址压根不交出去）；IPv6 给「仍然尝试」
+              ipv6Gate
+                ? {
+                    label: "仍然尝试",
+                    onClick: () => {
+                      setPlayFail(false);
+                      setIpv6Acked(true);
+                    },
+                  }
+                : undefined
+            }
+            onMediaError={() => setPlayFail(true)}
           />
         </div>
         <p className="page-note" data-testid="player-source">
@@ -765,11 +870,21 @@ export default function Search() {
                       type="button"
                       className="btn btn-ghost btn-sm"
                       data-testid={`retry-${s.peerId}`}
+                      disabled={busyPeer === s.peerId}
                       onClick={() => retry(s.peerId)}
                     >
                       <IconRefresh className="btn-icon" />
                       重试
                     </button>
+                    {s.retryNow ? (
+                      <ThrottleRetry
+                        testId={`retry-now-${s.peerId}`}
+                        onRetry={() => retry(s.peerId)}
+                        onBusyChange={(busy) =>
+                          setBusyPeer(busy ? s.peerId : null)
+                        }
+                      />
+                    ) : null}
                   </div>
                 ) : null}
 

@@ -19,6 +19,8 @@ type Props = {
   /**
    * 占位层的自定义动作按钮（P0-2：IPv6 直连的「仍然尝试」）。
    * 给了就**替代**「开始播放」——那一屏要的是「要不要继续试」，不是「开始播」。
+   * 点下去先跑宿主的 `onClick`（把「已同意尝试」这类状态闸打开），再走 `onStart`
+   * （真正把播放态推起来）；没给时一切照旧，`start-play` 逐字不变。
    */
   demoAction?: { label: string; onClick: () => void };
   /** 字幕轨来源（fixture 字幕变体才有；缺省 = 源未提供字幕 → CC disabled） */
@@ -37,6 +39,7 @@ export default function VideoSurface({
   playing,
   onTogglePlay,
   onStart,
+  demoAction,
   subtitles,
 }: Props) {
   const overlay = demo || !playing;
@@ -68,16 +71,29 @@ export default function VideoSurface({
             <span className="demo-badge">{DEMO_BADGE}</span>
           ) : null}
           {demo && <p className="demo-hint">{demoHint}</p>}
-          {!playing && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              data-testid="start-play"
-              onClick={onStart}
-            >
-              开始播放
-            </button>
-          )}
+          {!playing &&
+            (demoAction ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-testid="demo-action"
+                onClick={() => {
+                  demoAction.onClick();
+                  onStart();
+                }}
+              >
+                {demoAction.label}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-testid="start-play"
+                onClick={onStart}
+              >
+                开始播放
+              </button>
+            ))}
         </div>
       )}
     </>
