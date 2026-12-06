@@ -16,6 +16,7 @@ import ContextMenu from "./ContextMenu";
 import EpisodePicker, { type EpisodeOption } from "./EpisodePicker";
 import { createClickGesture } from "./clickGesture";
 import { stepRate } from "./keymap";
+import { edgeHint, stepEpisodeIndex } from "./episodeStep";
 import { saveScreenshot } from "./screenshot";
 import { useProgress } from "./useProgress";
 import { useShortcuts } from "./useShortcuts";
@@ -266,22 +267,6 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     setEpisodesOpen((o) => !o);
   }, []);
 
-  /**
-   * PageUp / PageDown：上一集 / 下一集（首尾循环），切完即关面板。
-   * 无分集 / 只有一集时是 no-op（键位侧 `hasEpisodes` 已先挡一道，不吞键）。
-   */
-  const episodeStep = useCallback(
-    (delta: number) => {
-      if (!episodes || episodes.length <= 1) return;
-      const n = episodes.length;
-      const cur = episodeIndex ?? 0;
-      const next = (((cur + delta) % n) + n) % n;
-      onSelectEpisode?.(next);
-      setEpisodesOpen(false);
-    },
-    [episodes, episodeIndex, onSelectEpisode],
-  );
-
   // ---- 画面亮度（裸 ↑/↓）：步进 0.1、夹在 0.3–2.0、不持久化（只在本组件 state） ----
   const [brightness, setBrightness] = useState(DEFAULT_BRIGHTNESS);
   /** 亮度 OSD 文案（800ms 自动消隐）；null = 隐藏 */
@@ -309,6 +294,28 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       showOsd(brightnessLabel(next));
     },
     [showOsd],
+  );
+
+  /**
+   * PageUp / PageDown：上一集 / 下一集（**两端夹住、不循环** —— 对齐 HGhub：
+   * 最后一集再「下一集」原地不动并给一条 OSD，绝不跳回第 1 集）。
+   * 无分集 / 只有一集时是 no-op（键位侧 `hasEpisodes` 已先挡一道，不吞键）。
+   * 放在 `showOsd` 之后：边界提示复用同一条 OSD 通道（800ms 自动消隐）。
+   */
+  const episodeStep = useCallback(
+    (delta: number) => {
+      if (!episodes || episodes.length <= 1) return;
+      const cur = episodeIndex ?? 0;
+      const next = stepEpisodeIndex(cur, episodes.length, delta);
+      if (next === cur) {
+        const hint = edgeHint(cur, episodes.length, delta);
+        if (hint) showOsd(hint);
+        return;
+      }
+      onSelectEpisode?.(next);
+      setEpisodesOpen(false);
+    },
+    [episodes, episodeIndex, onSelectEpisode, showOsd],
   );
 
   // 换片（urn 变）→ 亮度回 1.0、OSD 收掉（不跨作品沿用）；退出播放器靠卸载自然回默认
