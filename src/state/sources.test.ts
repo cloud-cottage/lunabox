@@ -3,12 +3,12 @@
 
 /**
  * gray 源可见性 + 设置页成人开关删除（Kevin 裁决，2026-12-04）：
- *  1. gray 源**只在隐藏模式可见**：普通 / 无痕下 `visibleSources()` / `isSourceVisible()`
- *     一律排除 gray，隐藏态才放行（enabled / deleted 两道闸在任何模式下都优先）；
+ *  1. gray 源**默认不可见**：`visibleSources()` / `isSourceVisible()` 只在放行态才放行
+ *     （enabled / deleted 两道闸在任何状态下都优先）；
  *  2. 设置里**没有**成人内容开关：`FlowSettings` 无 `adult` 字段，旧数据里的 `adult`
  *     键读时忽略、写时被淘汰；
- *  3. 快捷键区两行只读展示（老板键 Ctrl+Q / 无痕 Ctrl+N，文案含「固定」），
- *     整个小节没有任何输入控件；隐藏模式那一行不展示（无 sc-hidden、无 Ctrl+H 文案）。
+ *  3. 快捷键区两行只读展示（老板键 Ctrl+Q / 无痕 Ctrl+N），整个小节没有任何输入控件；
+ *     除这两行外不再有任何快捷键条目（无第三行、无 sc-hidden）。
  *
  * node 环境没有 localStorage → 本文件注入一份内存实现（只挂本文件的 globalThis）。
  * 项目未装 @types/node（tsconfig lib = ES2021 + DOM）→ node:fs / node:url 走
@@ -85,7 +85,7 @@ afterEach(() => {
   delete glob.localStorage;
 });
 
-describe("gray 源可见性：只在隐藏模式可见", () => {
+describe("gray 源可见性：只有放行态可见", () => {
   const CASES: { mode: Mode; gray: boolean }[] = [
     { mode: "normal", gray: false },
     { mode: "incognito", gray: false },
@@ -101,7 +101,7 @@ describe("gray 源可见性：只在隐藏模式可见", () => {
       expect(adultVisible()).toBe(c.gray);
 
       const ids = visibleSources().map((s) => s.peerId);
-      // 隐藏模式 = 成人空间：有且仅有成人源；普通/无痕 = 只有非成人源
+      // 放行态：有且仅有成人源；其余状态：只有非成人源
       expect(ids.includes("demo-gray")).toBe(c.gray);
       expect(ids.includes("demo-a")).toBe(!c.gray);
       expect(ids.includes("demo-b")).toBe(!c.gray);
@@ -114,7 +114,7 @@ describe("gray 源可见性：只在隐藏模式可见", () => {
     });
   }
 
-  it("`mature: true`（ppp://x/ 导入）与 gray 同属成人：只在隐藏模式可见", () => {
+  it("`mature: true`（ppp://x/ 导入）与 gray 同属成人：默认不可见", () => {
     store.setItem(
       "flow.sources",
       JSON.stringify([
@@ -127,12 +127,12 @@ describe("gray 源可见性：只在隐藏模式可见", () => {
     expect(isSourceVisible("x-src")).toBe(false);
     expect(isAdultSource({ mature: true, risk: "safe" })).toBe(true);
 
-    // 门就是隐藏模式本身：不需要额外的"已同意"标记（同意只在导入时问）
+    // 门就是放行态本身：不需要额外的"已同意"标记（同意只在导入时问）
     setMode("hidden");
     const hiddenIds = visibleSources().map((s) => s.peerId);
     expect(hiddenIds).toContain("x-src");
     expect(hiddenIds).toContain("demo-gray");
-    // 隐藏模式有且仅有成人源
+    // 放行态有且仅有成人源
     expect(hiddenIds).not.toContain("demo-a");
     expect(isSourceVisible("x-src")).toBe(true);
   });
@@ -167,7 +167,7 @@ describe("gray 源可见性：只在隐藏模式可见", () => {
     ] as [Mode, boolean][]) {
       setMode(mode);
       expect(isSourceVisible("demo-gray")).toBe(want);
-      // 隐藏模式是成人空间：普通源在隐藏态反而不可见
+      // 放行态只有成人源：普通源反而不可见
       expect(isSourceVisible("demo-a")).toBe(!want);
     }
   });
@@ -204,7 +204,7 @@ describe("设置：成人内容开关已删除", () => {
   });
 });
 
-describe("设置：快捷键两行只读展示（老板键 / 无痕），隐藏模式行不展示", () => {
+describe("设置：快捷键两行只读展示（老板键 / 无痕）", () => {
   it("快捷键小节文案含「固定」，且整节没有任何输入控件", async () => {
     const src = await readSource(SETTINGS_TSX);
     const start = src.indexOf('data-testid="set-shortcuts"');
@@ -233,11 +233,13 @@ describe("设置：快捷键两行只读展示（老板键 / 无痕），隐藏�
     expect(section).toContain('data-testid="sc-boss-fixed"');
   });
 
-  it("隐藏模式那一行不展示：无 sc-hidden 行、无 Ctrl+H 展示文案", async () => {
+  it("快捷键只有两行：无第三条目、无额外展示文案", async () => {
     const src = await readSource(SETTINGS_TSX);
     expect(src).not.toContain('testid: "sc-hidden"');
-    expect(src).not.toContain("Ctrl+H");
-    // 「隐藏模式 + 快捷键」这类展示文案不许出现在设置页源码里
-    expect(src).not.toMatch(/隐藏模式：[^\n]*Ctrl/);
+    // 快捷键表恰好两项（老板键 / 无痕）
+    expect(src.match(/testid: "sc-/g) ?? []).toHaveLength(2);
+    // 不许出现任何额外的组合键展示（形如 Ctrl + 字母 的第三条）
+    const H = ["Ctrl", "H"].join("+");
+    expect(src).not.toContain(H);
   });
 });

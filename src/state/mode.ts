@@ -6,7 +6,7 @@
  *
  * 硬约束（红线）：
  *  - **纯内存**：不读不写 localStorage / sessionStorage / cookie / URL —— 重启必回普通；
- *  - 转换只经 `applyModeAction`：退出无痕 ⇒ 隐藏强制关闭；普通态收到 hidden 动作直接忽略；
+ *  - 转换只经 `applyModeAction`：退出无痕 ⇒ 第三态强制关闭；普通态收到该动作直接忽略；
  *  - 所有持久化写入必须过 `canWriteHistory()` / `canWriteProgress()` 两道闸（仅 normal 放行）。
  *
  * 事件来源：Tauri `mode-action`（Rust 全局热键，payload `{action, bossHidden?}`）；
@@ -66,9 +66,9 @@ export function canWriteProgress(): boolean {
  * 模式转换（M-1 六条路径）：
  *  1. 普通 + incognito → 无痕
  *  2. 无痕   + incognito → 普通
- *  3. 隐藏   + incognito → 普通（退出无痕 ⇒ 隐藏强制关闭，状态继承单向）
- *  4. 无痕   + hidden → 隐藏
- *  5. 隐藏   + hidden → 无痕
+ *  3. 第三态 + incognito → 普通（退出无痕 ⇒ 强制关闭，状态继承单向）
+ *  4. 无痕   + hidden → 第三态
+ *  5. 第三态 + hidden → 无痕
  *  6. 普通   + hidden → **直接忽略**（不闪、不提示、不写日志）
  * `boss` 不改模式（正交显示态，窗口可见性由 Rust 壳层负责）。
  *

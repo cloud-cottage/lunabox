@@ -19,10 +19,10 @@ import { shareItemUri } from "../state/share";
 import { IconBookmark, IconClose } from "../icons";
 import { useCoverUrl } from "./useCoverUrl";
 
-/** 风险标记文案：gray 必须显式标「需开启成人开关」（docs §2.2 / 本单 A） */
+/** 风险标记文案：gray 明确标为成人内容（不存在可切换的开关） */
 const RISK_TEXT: Record<RiskLevel, string> = {
   safe: "安全",
-  gray: "需开启成人开关",
+  gray: "成人内容",
   forbidden: "禁止播放",
 };
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 流播 LunaBox contributors
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ensureRuntimeVisible, parseDeepLink } from "../deeplink";
 import { forgetL0Source, getDataSource, setDataSource } from "../data";
 import { hasDeepLinkHandler, runDeepLink } from "../deeplink-bus";
@@ -26,6 +26,7 @@ import {
   type SourceEntry,
 } from "../state/sources";
 import { FIXTURES } from "../flags";
+import { subscribeMode } from "../state/mode";
 import { useToast } from "../components/Toast";
 import {
   IconChevronDown,
@@ -38,7 +39,7 @@ import {
 /**
  * 源管理（docs §2.2「源管理」= 导航里的插件位）：
  *  - 已导入源列表：名称 / 版本 / 来源（本地路径或 URL）/ 档次标签（L0 静态 | L1 脚本）/
- *    风险标记（gray ⇒ 需开启成人开关）/ 启用开关 / 删除（二次确认，留墓碑不清收藏历史）/
+ *    风险标记（gray ⇒ 成人内容）/ 启用开关 / 删除（二次确认，留墓碑不清收藏历史）/
  *    详情展开（能力清单 + 校验状态）；
  *  - 导入三通道（UI 层，真加载由 Runtime 后接）：① 清单 URL 或 JSON 粘贴 → 预览弹层（默认全选）→
  *    确认导入；② 脚本 URL 单源导入；③ 本地文件（.json / .js）；
@@ -66,7 +67,7 @@ type ErrState = { channel: "manifest" | "script" | "file"; code: ErrCode; text: 
  * 另有「清掉历史遗留 demo:true 条目」的职责，返回值是空种子集，不能当列表用）。
  */
 function readList(): SourceEntry[] {
-  // 成人源（`ppp://x/` 导入 / 旧 gray）只在隐藏模式可见 —— Kevin 2026-12-05 裁定
+  // 成人源（`ppp://x/` 导入 / 旧 gray）默认不可见
   const adult = adultVisible();
   return (FIXTURES ? ensureSeeded() : loadSources()).filter(
     (s) => !s.deleted && isAdultSource(s) === adult,
@@ -335,7 +336,7 @@ function SourceRow({
             <span
               className="src-tag src-mature"
               data-testid={`src-mature-${i}`}
-              title="成人内容源：仅在隐藏模式可见；导入时已提示并确认"
+              title="成人内容源：导入时已提示并确认；默认不显示"
             >
               成人
             </span>
@@ -344,7 +345,7 @@ function SourceRow({
             className={`src-tag src-risk is-${s.risk}`}
             data-testid={`src-risk-${i}`}
           >
-            {s.risk === "gray" ? "需开启成人开关" : "安全"}
+            {s.risk === "gray" ? "成人内容" : "安全"}
           </span>
           <span
             className={`src-tag src-verify is-${s.verify}`}
@@ -916,6 +917,9 @@ export default function Sources() {
   const [list, setList] = useState<SourceEntry[]>(() => readList());
   const [expanded, setExpanded] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+
+  // 状态即时生效：切态后立即重读列表（否则会停在旧集合，直到下一次导入/删除/开关）
+  useEffect(() => subscribeMode(() => setList(readList())), []);
   const toggle = (s: SourceEntry, next: boolean) => {
     setList(
       setSourceEnabled(s.peerId, next).filter((x) => !x.deleted),

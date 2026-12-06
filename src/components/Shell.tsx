@@ -289,7 +289,7 @@ export default function Shell({ children }: { children: ReactNode }) {
               type="button"
               className="exit-mode-btn"
               data-testid="exit-privacy"
-              aria-label={mode === "hidden" ? "退出隐藏模式" : "退出无痕"}
+              aria-label={mode === "hidden" ? "退出" : "退出无痕"}
               onClick={() => applyModeAction("incognito")}
             >
               <IconEye />

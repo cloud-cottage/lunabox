@@ -6,7 +6,7 @@
  *
  * 内容红线：全部为「示例…」式占位文案，不含任何真实站点 / 真实剧集信息。
  * 多源：自造三个 fixture peer —— 演示源 A / 演示源 B（源分栏、切源、综合合并验收用）
- * + 演示源 Gray（gray 源，只用于验「隐藏模式下可见」：1 个分类 3 条目）。
+ * + 演示源 Gray（gray 源，只用于验「放行态可见」：1 个分类 3 条目）。
  *
  * 请求层用 setTimeout 模拟延迟 + AbortController 取消：
  *  - 切源 / 换查询 / 换子分类时旧请求会被 abort，过期响应一律丢弃；
@@ -20,7 +20,7 @@ import type { PppImage, RiskLevel } from "./ppp-view";
 
 export type BrowsePeer = { peerId: string; name: string };
 
-/** gray 源 peerId（只在隐藏模式可见；与 BUILTIN_SOURCES 的 risk 口径一致） */
+/** gray 源 peerId（默认不可见；与 BUILTIN_SOURCES 的 risk 口径一致） */
 export const GRAY_PEER_ID = "demo-gray";
 
 /** 三个自造源 peer（fixture，不指向任何真实站点） */
@@ -174,7 +174,7 @@ function buildItems(peerId: string, cat: BrowseCategory, catIndex: number): Brow
 const indexCache = new Map<string, BrowseItem[]>();
 
 /**
- * gray 源夹具（demo-gray）：**只用于验「隐藏模式下可见」** —— 恰好 1 个分类（剧集）× 3 条目，
+ * gray 源夹具（demo-gray）：**只用于验「放行态可见」** —— 恰好 1 个分类（剧集）× 3 条目，
  * `riskLevel: "gray"`；普通 / 无痕下被 `visibleSources()` / `isSourceVisible()` 挡在界面外，
  * 只有隐藏态才进首页源集合 / 分类分栏 / 搜索范围。
  */

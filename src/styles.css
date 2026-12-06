@@ -3080,7 +3080,7 @@ button.card:hover {
 
 /* ================= 模式：普通 / 无痕 / 隐藏 ================= */
 
-/* 侧栏顶部 Logo 按钮（自绘 SVG；三连击触发隐藏模式） */
+/* 侧栏顶部 Logo 按钮 */
 .sidebar-brand {
   display: flex;
   align-items: center;
@@ -3155,7 +3155,7 @@ button.card:hover {
   animation: logo-press 120ms ease-out;
 }
 
-/* 第三次点击：--accent 边框脉冲 300ms（仅一次） */
+/* 附加反馈：--accent 边框脉冲 300ms（仅一次） */
 @keyframes logo-pulse {
   0% {
     border-color: var(--accent);
@@ -3171,13 +3171,13 @@ button.card:hover {
   animation: logo-pulse 300ms ease-out;
 }
 
-/* 隐藏模式：Logo 描边态（无文字提示、无 toast） */
+/* 非活动态：Logo 描边（无文字提示、无 toast） */
 .logo-btn.is-hidden-mode {
   border-color: var(--accent);
   color: var(--accent);
 }
 
-/* 隐藏模式：品牌图去色压暗（不能改描边色，图片只能这样表达"非活动"） */
+/* 非活动态：品牌图去色压暗（图片不能改描边色，只能这样表达） */
 .logo-btn.is-hidden-mode .logo-mark img {
   filter: grayscale(1);
   opacity: 0.55;

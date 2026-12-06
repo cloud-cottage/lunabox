@@ -1412,7 +1412,7 @@ export async function fetchCategories(peerId?: string): Promise<BrowseCategory[]
  *
  * 取数口径（Kevin 2026-12-06）：默认舞台要在「当前模式可见的源」里随机，
  * 所以池子必须够大且**只含可见源** ——
- *  - `visiblePeerIds` 给了：分区与条目都按源过滤（普通模式看不到成人源，隐藏模式只剩成人源）；
+ *  - `visiblePeerIds` 给了：分区与条目都按源过滤（普通态看不到成人源，放行态只剩成人源）；
  *  - 每个分区取前 3 条（原来只取首条 ⇒ 整站只有 2 条可轮，等于没得随机）；
  *  - 同一 urn 去重（跨分区重挂的条目只留一次）。
  */

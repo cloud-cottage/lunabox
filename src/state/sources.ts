@@ -4,7 +4,7 @@
 /**
  * 本机源注册表（UI-1 骨架 → UI-3b 源管理）：
  *  - `flow.sources`：已导入源（含内置 fixture 源）的完整元数据 —— 名称 / 版本 / 来源（本地路径或 URL）/
- *    档次（L0 静态 | L1 脚本）/ 风险（gray ⇒ **仅隐藏模式可见**，Kevin 裁决）/ 启用开关 / 校验状态 / 能力清单。
+ *    档次（L0 静态 | L1 脚本）/ 风险（gray ⇒ **默认不可见**）/ 启用开关 / 校验状态 / 能力清单。
  *  - 删除 = 墓碑（`deleted: true`）：源列表不再显示，但收藏 / 历史**不清**，只把条目标成「来源不可用」。
  *  - 首次打开「源管理」时 `ensureSeeded()` 把内置 fixture 源并入注册表（只做一次，删掉不会复活）；
  *    未访问过源管理的全新 profile 里注册表为空 —— 首页仍走「无源」空态，未注册的 fixture 源视为可用。
@@ -30,7 +30,7 @@ export type SourceEntry = {
   origin: string;
   /** 档次：L0 静态 | L1 脚本（UI 只显示标签，不因此区分对待） */
   tier: SourceTier;
-  /** 风险：gray ⇒ 仅隐藏模式可见（普通 / 无痕一律不可见） */
+  /** 风险：gray ⇒ 默认不可见（需放行态才显示） */
   risk: SourceRisk;
   /** 一句话简介（导入预览与列表共用） */
   description: string;
@@ -68,7 +68,7 @@ const CAPS_L0 = ["browse", "search", "detail", "playback"];
 
 /**
  * 内置 fixture 源（占位数据，非真实内容）：三个浏览源 + 首页舞台静态源
- * （demo-gray 是 gray 源，只在隐藏模式可见）。
+ * （demo-gray 是 gray 源，默认不可见）。
  *
  * **只在 `FIXTURES=true`（QA 档）存在** —— 生产档是空数组，
  * 于是 `ensureSeeded()` 一条也 seed 不进去，演示文案也不会进产物。
@@ -264,7 +264,7 @@ export function setSourceEnabled(
  * 源管理列表：非墓碑条目 **且符合当前模式的成人可见性**。
  *
  * Kevin 2026-12-05 裁定：`ppp://x/` 导入的源属成人内容，
- * **只在隐藏模式可见**；隐藏模式下**有且仅有**成人源。
+ * **默认不可见**；放行态下**有且仅有**成人源。
  * 所以这张表也按模式过滤 —— 普通/无痕下连"管理"入口都不该看到它们。
  */
 export function listedSources(): SourceEntry[] {
@@ -278,7 +278,7 @@ export function availableSources(): SourceEntry[] {
 }
 
 /**
- * gray 源可见性（Kevin 裁决：成人内容默认开启、**只在隐藏模式显示**）：
+ * gray 源可见性（成人内容默认开启、**默认不可见**）：
  * 普通 / 无痕一律 false，仅 `hidden` 为 true。纯内存读 `getMode()`，无持久化。
  */
 export function grayVisible(): boolean {
@@ -293,7 +293,7 @@ export function isAdultSource(s: Pick<SourceEntry, "mature" | "risk">): boolean 
   return s.mature === true || s.risk === "gray";
 }
 
-/** 成人内容是否可见：**隐藏模式是唯一放行态**（普通 / 无痕一律不可见） */
+/** 成人内容是否可见：**只有放行态才显示** */
 export function adultVisible(): boolean {
   return getMode() === "hidden";
 }
@@ -310,7 +310,7 @@ export function isMatureLocked(s: Pick<SourceEntry, "mature">): boolean {
  * 按 peerId 查成人门禁。
  *
  * **已废弃为常量 false**（Kevin 2026-12-05 裁定：同意只在**导入时**问一次，
- * 可见性/播放不再看 `adultEnabled`；门就是隐藏模式本身）。
+ * 可见性/播放不再看 `adultEnabled`；门就是放行态本身）。
  * 保留导出是为了不改调用方签名 —— 播放入口据此弹框的分支自然不再触发。
  */
 export function isMatureLockedPeer(_peerId: string): boolean {
@@ -322,7 +322,7 @@ export function isMatureLockedPeer(_peerId: string): boolean {
  *
  * 成人源 = `ppp://x/` 导入（`mature: true`）或旧 `gray` 风险源：
  *  - 普通 / 无痕：**只**看到非成人源；
- *  - 隐藏模式：**只**看到成人源（有且仅有）。
+ *  - 放行态：**只**看到成人源（有且仅有）。
  */
 export function visibleSources(): SourceEntry[] {
   const adult = adultVisible();
@@ -330,7 +330,7 @@ export function visibleSources(): SourceEntry[] {
     (s) =>
       !s.deleted &&
       s.enabled !== false &&
-      // 成人内容的门就是「隐藏模式」本身；导入时的同意弹窗是另一道、只在那时出现。
+      // 成人内容的门就是「放行态」本身；导入时的同意弹窗是另一道、只在那时出现。
       // 可见性这里**不再**看 `adultEnabled`（Kevin 2026-12-05 裁定）。
       isAdultSource(s) === adult,
   );

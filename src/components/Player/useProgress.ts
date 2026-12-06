@@ -77,7 +77,7 @@ export function useProgress({ videoRef, urn }: UseProgressOpts) {
     //    续播 seek **必须等 loadedmetadata**：早期 eager seek 会在媒体还没数据时把
     //    currentTime 推到末尾（saved ≥ duration），随后 ended → 播放器销毁媒体 →
     //    readyState 归零且无任何报错（M2 真机复现过的死态）。
-    // 无痕 / 隐藏模式：既不留痕也不读旧进度（否则等于泄露上次看到哪）
+    // 无痕 / 放行态：既不留痕也不读旧进度（否则等于泄露上次看到哪）
     const saved = canWriteProgress() ? readProgress(urn) : 0;
     let resumedTarget = 0;
     const applySeek = () => {

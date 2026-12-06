@@ -714,7 +714,7 @@ function l1Entry(
   /**
    * v1.0.5 三档评级（源文档判定，客户端只收紧不放宽）：
    *  - `hpp`（第三方模块，远程代码安装）**恒 NC-17** —— 即使 `meta.mature === false` 也不放宽，
-   *    导入即成人 ⇒ `gray` 风险 + `mature`，普通 / 无痕模式一律不可见；
+   *    导入即成人 ⇒ `gray` 风险 + `mature`，默认不可见；
    *  - `ppp`（PPP 原生插件，加载路径与 hpp 相同）看插件 `meta.mature`：插件加载后
    *    `hpp-bridge` 会把 `mature: true` 折成 `riskLevel='gray'`，这里跟随 manifest 的 `riskLevel`；
    *  - 其余（含未知形态）按最严 —— 走到这里只剩 `ppp-static`，已在上游按 L0 处理。
@@ -749,7 +749,7 @@ async function inspectOne(
    *
    * v1.0.5 只收紧不放宽：除了地址字母（`w`/`x`），**源文档自己说的**也算 ——
    * L0 `peer.mature === true`、HPP 恒 NC-17（`riskLevel='gray'`）、ppp 插件 `meta.mature`
-   * 折成的 `gray` 都在 `entry` 上体现。这类行必须和字母成人一样过同意 + 隐藏模式。
+   * 折成的 `gray` 都在 `entry` 上体现。这类行必须和字母成人一样过同意 + 放行。
    */
   const tagAdult = (rows: ImportRow[]): ImportRow[] =>
     rows.map((r) => {
@@ -1018,7 +1018,7 @@ export async function installPlan(
     if (known.has(entry.peerId)) {
       summary.duplicate += 1;
       // 重复 ≠ 无反应：明确告诉用户「已经装过了」以及「为什么可能看不见」
-      const adultNote = entry.mature === true ? "（成人内容，仅在隐藏模式 Ctrl+H 可见）" : "";
+      const adultNote = entry.mature === true ? "（成人内容，默认不显示）" : "";
       summary.reasons.push(`${entry.name}：${DUPLICATE_TEXT}${adultNote}`);
       continue;
     }

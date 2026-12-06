@@ -18,7 +18,7 @@
  *     未同意时该源不可见 / 不可用（列表标灰、不可播的唯一真相）。
  *  5. **预览**：成人行 note 首部是 `成人内容 · `，域名沿用既有展示。
  *  6. **触发点 ③**：清同意标记 ⇒ 只让「导入」重新需要确认；可见性/可用性由
- *     **隐藏模式**决定（Kevin 2026-12-05 裁定：同意只在导入时问一次）。
+ *     放行态决定（同意只在导入时问一次）。
  *
  * 前提（Zang 裁决 2026-12-05）：**设置页不提供成人开关** —— 守卫在 `sources.test.ts`，
  * 本文件只测同意对话框语义，不碰守卫。
@@ -596,7 +596,7 @@ describe("已安装源的 adult 持久标记（写元数据 → 读回 → 门�
     expect(back?.mature).toBe(true);
   });
 
-  it("成人源的可见性由隐藏模式决定，与 `adultEnabled` 无关（同意只在导入时问）", () => {
+  it("成人源的可见性由放行态决定，与 `adultEnabled` 无关（同意只在导入时问）", () => {
     store.setItem("flow.sources", JSON.stringify([matureEntry("adm")]));
 
     // 普通 / 无痕：成人源一律不可见
@@ -605,7 +605,7 @@ describe("已安装源的 adult 持久标记（写元数据 → 读回 → 门�
     expect(visibleSources().map((s) => s.peerId)).not.toContain("adm");
     expect(isSourceVisible("adm")).toBe(false);
 
-    // 隐藏模式：可见、可用 —— 即使从未点过「已同意」（Kevin 2026-12-05 裁定）
+    // 放行态：可见、可用 —— 即使从未点过「已同意」
     setMode("hidden");
     expect(visibleSources().map((s) => s.peerId)).toContain("adm");
     expect(isSourceVisible("adm")).toBe(true);
@@ -693,7 +693,7 @@ describe("用时同意 store（弹框往返 + 清标记立即锁）", () => {
     expect(await second).toBe(false);
   });
 
-  it("清标记只影响「导入是否需要再次确认」：可见性/可用性由隐藏模式决定", () => {
+  it("清标记只影响「导入是否需要再次确认」：可见性/可用性由放行态决定", () => {
     store.setItem("flow.sources", JSON.stringify([matureEntry("adm")]));
     setAdultEnabled(true);
     expect(isSourceAvailable("adm")).toBe(true);
@@ -761,7 +761,7 @@ describe("ppp v1.0.5 评级三档", () => {
     const row = plan.rows[0];
     expect(row.ok).toBe(true);
     expect(row.entry?.mature).toBe(true); // 源登记带成人标记
-    expect(row.adult).toBe(true); // 与字母成人同门禁（预览警示 + 同意 + 隐藏模式）
+    expect(row.adult).toBe(true); // 与字母成人同门禁（预览警示 + 同意 + 放行）
   });
 
   it("L0 `peer.mature` 缺省 ⇒ 不误伤（仍按字母，普通源）", async () => {

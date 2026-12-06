@@ -32,12 +32,12 @@ const AUTOPLAY_HINT = FIXTURES
  * 设置页（docs §「设置」五组）：外观与播放 / 源与风险 / 网络 / 存储 / 关于。
  *  - 每组 = 一行标题 + 一行控件；改动**即时生效并持久化**（`flow.settings`；
  *    每行卡片数仍写既有键 `flow.gridCols`，分类页启动时读它）。
- *  - 主题写 `<html data-theme>`；**没有成人内容开关**（Kevin 裁决：成人内容默认开启、
- *    gray 源只在隐藏模式可见，由 `visibleSources()` 按模式过滤，设置页不提供入口）；
+ *  - 主题写 `<html data-theme>`；**没有成人内容开关**（成人内容默认开启，
+ *    可见性由 `visibleSources()` 按状态过滤，设置页不提供入口）；
  *    数据源档位默认 fixture（runtime 未接入前请保持 fixture）。
  *  - 网络：本地媒体代理开关属 src-tauri，此处只展示、置灰；诊断按钮读 `proxy_info`。
  *  - 存储：按 localStorage 各键大小汇总；清空需二次确认，`flow.settings` 默认保留。
- *  - 快捷键只展示不可改（Ctrl+Q / Ctrl+N 固定注册；隐藏模式入口不展示）。
+ *  - 快捷键只展示不可改（Ctrl+Q / Ctrl+N 固定注册）。
  */
 
 const STARTUPS: { value: "/" | "/search" | "/category" | "/library"; label: string }[] = [
@@ -49,7 +49,7 @@ const STARTUPS: { value: "/" | "/search" | "/category" | "/library"; label: stri
 
 const COL_OPTS: GridCols[] = ["auto", "4", "5", "6", "7", "8"];
 
-/** 两组全局快捷键（只展示、无开关、不可改；隐藏模式那行不展示 —— 入口只有无痕下三连击 + 固定键） */
+/** 两组全局快捷键（只展示、无开关、不可改） */
 const SHORTCUTS: { keys: string[]; label: string; testid: string }[] = [
   { keys: ["Ctrl", "Q"], label: "老板键：隐藏 / 恢复窗口", testid: "sc-boss" },
   { keys: ["Ctrl", "N"], label: "无痕模式：进入 / 退出", testid: "sc-incognito" },
@@ -346,7 +346,7 @@ export default function Settings() {
         </Row>
       </section>
 
-      {/* 2. 源与风险（Kevin 裁决：成人内容开关已删除 —— gray 源只在隐藏模式可见，设置页不提供入口） */}
+      {/* 2. 源与风险（成人内容开关已删除 —— 可见性按状态过滤，设置页不提供入口） */}
       <section className="set-group" data-testid="set-sources">
         <h2 className="set-h">源与风险</h2>
         {/* 数据源档位只在 QA 档（FIXTURES=true）有意义：生产档没有「内置演示」这一档，
@@ -529,7 +529,7 @@ export default function Settings() {
         </Row>
       </section>
 
-      {/* 5. 快捷键（只读展示、不可改；隐藏模式那行不展示） */}
+      {/* 5. 快捷键（只读展示、不可改） */}
       <section className="set-group" data-testid="set-shortcuts">
         <h2 className="set-h">快捷键</h2>
         <div className="set-shortcuts" data-testid="set-shortcuts-list">

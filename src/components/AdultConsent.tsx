@@ -43,12 +43,12 @@ export default function AdultConsentHost() {
           </div>
         </header>
         {/*
-          告知义务就落在这一屏（Kevin 2026-12-05）：导入前一次说清「这是成人内容、
-          只在隐藏模式可见、合规由你自己负责」；确认后不再提供「关闭成人内容」入口。
+          告知义务就落在这一屏：导入前一次说清「这是成人内容、导入后默认不显示、
+          合规由你自己负责」；确认后不再提供回滚入口。
         */}
         <p className="adult-consent-hint" data-testid="adult-consent-hint">
-          该源为<strong>成人内容</strong>，导入后<strong>仅在隐藏模式（Ctrl+H）下可见</strong>，
-          普通 / 无痕模式下完全不显示。请确认你已达到法定年龄，并自行承担在所在地
+          该源为<strong>成人内容</strong>，导入后<strong>默认不显示</strong>，
+          也不会出现在搜索与分类里。请确认你已达到法定年龄，并自行承担在所在地
           观看与传播的全部合规责任；应用不为内容的合法性背书。
         </p>
         <p className="adult-consent-hint" data-testid="adult-consent-hint-2">

@@ -6,16 +6,9 @@ import logoUrl from "../assets/logo.png";
 import { applyModeAction, type Mode } from "../state/mode";
 
 /**
- * 侧栏顶部 Logo 按钮（**品牌图** `src/assets/logo.png`，与 App 图标同源）：
- *  - 每次点击：`scale(0.94)` 120ms 回弹（CSS animation，每次点击重新触发）；
- *  - **800ms 内连续三次**且当前为无痕 → 触发隐藏模式切换；普通态三击只有动画；
- *  - 第三次额外一次 `--accent` 边框脉冲 300ms（仅一次）；
- *  - 隐藏模式下 Logo 走描边态（`.logo-btn.is-hidden-mode`），无文字提示、无 toast。
- *
- * 三击判定：只保留距最后一次点击 ≤800ms 的时间戳，满 3 个即触发并清空（下次重新计数）。
- *
- * 动画 class 挂在 `.logo-frame`（React 渲染的 className 恒为常量 → 重渲染不会覆写它）：
- * 挂在 button 上会被 mode 变化触发的重渲染抹掉，脉冲会在切换当帧夭折。
+ * 侧栏顶部 Logo 按钮（**品牌图** `src/assets/logo.png`，与 App 图标同源）。
+ * 点击走 CSS 回弹动画；动画 class 挂在 `.logo-frame`（React 渲染的 className 恒为常量
+ * → 重渲染不会覆写它，挂在 button 上会被抹掉）。
  */
 
 const CLICK_WINDOW_MS = 800;
@@ -61,7 +54,6 @@ export default function Logo({ mode }: { mode: Mode }) {
 
     timesRef.current = [];
     restart("logo-pulse", PULSE_MS, "pulse");
-    // 只在无痕下切换隐藏模式；普通态三击只有动画
     if (mode === "incognito") applyModeAction("hidden");
   };
 
@@ -70,7 +62,6 @@ export default function Logo({ mode }: { mode: Mode }) {
       type="button"
       className={`logo-btn${mode === "hidden" ? " is-hidden-mode" : ""}`}
       data-testid="logo-btn"
-      data-mode-trigger="triple"
       aria-label="流播 Logo"
       onClick={onClick}
     >

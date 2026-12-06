@@ -88,7 +88,7 @@ describe("mode 状态机（M-1 六条路径）", () => {
   });
 });
 
-describe("gray 源可见性口径（Kevin 裁决：成人内容默认开启、只在隐藏模式显示）", () => {
+describe("gray 源可见性口径（成人内容默认开启、默认不可见）", () => {
   it("普通 / 无痕 → gray 不可见；隐藏 → 可见（退出隐藏立刻收回）", () => {
     setMode("normal");
     expect(grayVisible()).toBe(false);
