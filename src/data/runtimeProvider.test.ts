@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * M2b 单测：runtimeProvider 的转换函数 + 错误映射 + 自造 L0 夹具的真数据链。
  *

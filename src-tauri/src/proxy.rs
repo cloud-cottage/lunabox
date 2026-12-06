@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 //! 宿主内置本地 HTTP 媒体代理。
 //!
 //! - 只监听 127.0.0.1:0（随机端口）

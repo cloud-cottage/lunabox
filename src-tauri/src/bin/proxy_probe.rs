@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 //! 端到端自测用探针二进制：起一个真实本地代理，把 port+token 写进文件。
 //! 用法: proxy_probe <out-file> [--allow-loopback]
 //! --allow-loopback 仅用于 dev 自测（上游是 127.0.0.1 的临时静态源），Tauri 壳恒为 false。

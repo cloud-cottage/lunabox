@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * M2c 自造 HPP 1.0 插件夹具（e2e-src/hpp-demo.js）
  *

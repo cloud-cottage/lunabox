@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * 我的片库状态（收藏 + 历史）：纯 localStorage，无网络。
  *

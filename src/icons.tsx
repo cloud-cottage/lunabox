@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * 自绘内联 SVG 图标：stroke 线框 1.5px，currentColor 着色。
  * 不引入图标库，不引用任何第三方图标文件。

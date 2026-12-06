@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * Copyright (C) 2026 流播 LunaBox contributors
+ */
+
 /*
  * 主题 token 层 —— 全应用唯一允许出现色值的地方。
  * 暗色优先；[data-theme="light"] 为浅色套（设置页接线在 UI-2）。

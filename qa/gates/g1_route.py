@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 流播 LunaBox contributors
+
 """G1 · 路由门：六条路由各自渲染自己的页面标记 + ⌘K 聚焦全局搜索框。
 
 判据基线（上一任实测读数，2026-12-04）：

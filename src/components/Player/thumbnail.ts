@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * 进度条悬停缩略图（规格：Kevin 2026-12-06「缩略图预览」）。
  *

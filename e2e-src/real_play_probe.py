@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 流播 LunaBox contributors
+
 """真媒体端到端探针：headless Chrome(CDP 9390) 打开 real-play.html（经 proxy_probe 的 m3u8），
 读 duration/readyState/currentTime 并截图 .qa/real-play.png。收尾精确 kill 自己的 Chrome。"""
 import base64

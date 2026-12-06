@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * 搜索页状态：三档范围（`flow.searchScope`）与本地历史（`flow.searchHistory`）。
  * 与首页的源选择（`flow.sources`）互不影响 —— 两套键、两套语义。

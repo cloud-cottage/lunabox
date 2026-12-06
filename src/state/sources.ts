@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * 本机源注册表（UI-1 骨架 → UI-3b 源管理）：
  *  - `flow.sources`：已导入源（含内置 fixture 源）的完整元数据 —— 名称 / 版本 / 来源（本地路径或 URL）/

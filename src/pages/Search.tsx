@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { entryUri } from "../ppp-addr";
 import { invoke } from "@tauri-apps/api/core";

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 //! 流播 FlowPlayer — Tauri 壳 + 宿主内置本地 HTTP 媒体代理。
 pub mod proxy;
 

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * M-1 · 模式状态机单测：六条转换路径 + 两道写入闸 + 订阅 + gray 源可见性口径。
  * 纯内存断言 —— 这里绝不出现 localStorage / sessionStorage / cookie / URL

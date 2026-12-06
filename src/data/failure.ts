@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * 取数失败的**可归因文案**（Category 卡片 / Home 舞台 / Search 分栏同一口径）：
  *

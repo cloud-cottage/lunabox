@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * gray 源可见性 + 设置页成人开关删除（Kevin 裁决，2026-12-04）：
  *  1. gray 源**只在隐藏模式可见**：普通 / 无痕下 `visibleSources()` / `isSourceVisible()`

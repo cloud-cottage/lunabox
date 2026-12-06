@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { actionFor, isBrightnessKey, stepRate, SEEK_STEP, SEEK_STEP_FAST } from "./keymap";
 

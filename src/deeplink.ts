@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * `ppp://` 深链（docs/深链协议ppp.md **v2**）：一键导入源（主）+ 定点播放（次）。
  *

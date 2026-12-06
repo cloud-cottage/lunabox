@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * 每行卡片数设置（`flow.gridCols`：auto|4|5|6|7|8，默认 auto）。
  * 设置页的 UI 在 UI-3b 接线；本文件只负责读写与校验，分类/搜索两页的网格与横滑预览共用。

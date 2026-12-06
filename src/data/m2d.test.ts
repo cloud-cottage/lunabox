@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /// <reference types="vite/client" />
 /**
  * M2d 单测：熔断观测 + 可搜 peer 口径 + 封面解密。

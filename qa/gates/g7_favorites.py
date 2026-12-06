@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 流播 LunaBox contributors
+
 """G7 · 收藏 / 片库 / 源停用联动门。
 
 判据基线（上一任实测读数，2026-12-04）：

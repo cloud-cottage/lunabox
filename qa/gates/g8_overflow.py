@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 流播 LunaBox contributors
+
 """G8 · 375 窄屏横向溢出门：六路由 scrollWidth == innerWidth == 375。
 
 判据基线（上一任实测读数，2026-12-04）：

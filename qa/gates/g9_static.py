@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 流播 LunaBox contributors
+
 """G9 · 静态红线门：src 内无 hex 字面量（theme.css 除外）、无 hghub / minireel 字样。
 
 判据基线（上一任实测读数，2026-12-04）：

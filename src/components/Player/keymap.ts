@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * 播放器键位表（docs §2.4，Kevin 2026-12-06 明确）——**纯函数，唯一口径**。
  *

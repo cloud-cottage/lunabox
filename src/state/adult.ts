@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * 成人内容「用时同意」（ppp v0.8 `ppp://x/` 门禁的唯一状态源）。
  *

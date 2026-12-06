@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 流播 LunaBox contributors
+
 # 启动 LunaBox 最新构建。
 #   ./launch-latest.sh            → 直接启动现有最新产物
 #   ./launch-latest.sh --build    → 先打包再启动（保证就是最新代码）

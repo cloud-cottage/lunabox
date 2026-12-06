@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * M2b：runtime 适配器 —— `src/data/index.ts` 的 **runtime 分支**实现。
  *

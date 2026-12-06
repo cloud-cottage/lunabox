@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 流播 LunaBox contributors
+
 """临时静态源服务器（FlowPlayer M1 e2e）：127.0.0.1:5297 --strictPort，支持 Range/206。"""
 import mimetypes
 import os

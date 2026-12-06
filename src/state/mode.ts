@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * 三态模式机（docs/模式与快捷键设计.md §一）：普通 / 无痕 / 隐藏。
  *

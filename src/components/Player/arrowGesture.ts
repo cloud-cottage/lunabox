@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * 裸 ↑/↓ 的**双击判定**（纯函数 + 计时器持有者）：切作品与调亮度共用这一对方向键，
  * 所以「是不是双击」必须只在这一处判（useShortcuts 是唯一调用方）。

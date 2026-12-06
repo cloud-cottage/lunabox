@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 /** 写操作反馈条（片库 / 源管理共用）：3s 自动消失，同屏只留一条。 */

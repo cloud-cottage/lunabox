@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 import { entryUri } from "../ppp-addr";
 /**
  * PPP View 样本（fixture，纯占位数据）。

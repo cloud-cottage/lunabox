@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 /**
  * 本文件是 UI 与数据源之间唯一的缝；接 `@ppp/runtime` 只改这里。
  *

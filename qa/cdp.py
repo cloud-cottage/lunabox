@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 流播 LunaBox contributors
+
 """CDP 小客户端（qa 夹具共用）：Python 3 + websocket-client，走 Chrome DevTools Protocol。
 
 用法：

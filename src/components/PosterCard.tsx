@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 import type { BrowseItem } from "../data";
 import type { PppImage } from "../fixtures/ppp-view";
 import { useCoverUrl } from "./useCoverUrl";

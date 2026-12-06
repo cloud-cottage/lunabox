@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 流播 LunaBox contributors
+
 # qa/run-all.sh — 自起 vite + headless Chrome，逐门跑 9 道 gate，打汇总表，按精确 PID 收尾清理。
 #
 # 用法：

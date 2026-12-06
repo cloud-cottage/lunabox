@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 流播 LunaBox contributors
+
 import { useEffect, useState, type RefObject } from "react";
 import type { PppSubtitle } from "../../data";
 import { FIXTURES } from "../../flags";

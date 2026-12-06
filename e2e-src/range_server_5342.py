@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 流播 LunaBox contributors
+
 """最小 206 Range 静态源（e2e 用）：127.0.0.1:5342 --strictPort，服务本目录。"""
 import mimetypes
 import os
