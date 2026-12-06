@@ -348,8 +348,15 @@ export function breakerRetryAt(peerId: string | undefined | null): number | null
 }
 
 /** 首页舞台（分区 + 每分区首条；两档同构） */
-export function fetchStage(): Promise<{ sections: PppSection[]; items: StageItem[] }> {
-  if (RUNTIME) return runtimeProvider.fetchStage();
+/**
+ * 首页舞台：分区 + 候选条目池。
+ * `visiblePeerIds` 只对 runtime 档生效（fixture 档是内置演示，无源可见性概念）：
+ * 首页默认舞台要在「当前模式可见的源」里随机，池子必须先按可见源过滤。
+ */
+export function fetchStage(
+  visiblePeerIds?: readonly string[],
+): Promise<{ sections: PppSection[]; items: StageItem[] }> {
+  if (RUNTIME) return runtimeProvider.fetchStage(visiblePeerIds);
   return Promise.resolve({
     sections: pppViewFixture.fixtureSections,
     items: pppViewFixture.fixtureStageItems,

@@ -1,3 +1,4 @@
+import { entryUri, parseEntryUri } from "../ppp-addr";
 import {
   useCallback,
   useEffect,
@@ -191,7 +192,26 @@ export default function Home() {
   /** M2b：fixture 档舞台 = 内置夹具；runtime 档 = `runtime.home()` 的分区首条 */
   const items: StageItem[] = runtimeMode ? rtItems : fixtureStageItems;
   const sections: PppSection[] = runtimeMode ? rtSections : fixtureSections;
-  const item = items[Math.min(index, Math.max(items.length - 1, 0))];
+  /**
+   * 当前集 urn。**`?urn=` 直达时以覆盖地址为基准**（否则详情来自 override、
+   * 播放地址仍取默认条目 ⇒ 点分类进去播的却是首页默认视频）。
+   */
+  const overrideAddr = urnOverride ? parseEntryUri(urnOverride) : null;
+
+  const staged = items[Math.min(index, Math.max(items.length - 1, 0))];
+  /** 详情 / 播放的**目标 urn**：`?urn=` 直达优先，否则当前舞台条目 */
+  const detailTarget = urnOverride || staged?.urn || "";
+
+  /**
+   * `?urn=` 直达（深链播放 / 分类点条目）时，**舞台条目就是被点的那一条**：
+   * 标题 / 封面 / 线路 / 分集 / 播放地址全部以 `rtDetail` 为准。
+   * 早前只让「详情」跟随覆盖地址而舞台仍停在随机条目 ⇒ 点进去看到的还是首页默认视频。
+   */
+  const overrideItem =
+    overrideAddr && rtDetail
+      ? ({ ...rtDetail, streamUrl: "" } as unknown as StageItem)
+      : null;
+  const item = overrideItem ?? staged;
   /** 加载期兜底（runtime 档首帧 items 可能为空；fixture 档恒等于 item） */
   const baseItem = item ?? fixtureStageItems[0];
 
@@ -222,10 +242,13 @@ export default function Home() {
    * 精确匹配（大小写敏感）。早前拼成 `#main-1` / `#main-e1` 都不是 id ⇒
    * `EPISODE_NOT_FOUND` ⇒ streams 为空 ⇒ 前端把空地址发给代理 ⇒ 403。
    */
-  const urn = item
+  const baseUrn = overrideAddr
+    ? entryUri(overrideAddr.peerId, overrideAddr.itemId, { letter: overrideAddr.rate })
+    : (item?.urn ?? "");
+  const urn = baseUrn
     ? line && episode
-      ? `${item.urn}#${episode.id || episode.index}`
-      : item.urn
+      ? `${baseUrn}#${episode.id || episode.index}`
+      : baseUrn
     : "";
   const sourceName =
     sources.find((s) => s.peerId === item?.peerId)?.name ?? "未知源";
@@ -259,11 +282,24 @@ export default function Home() {
     if (!runtimeMode) return;
     let alive = true;
     const startedAt = performance.now();
-    fetchStage()
+    fetchStage(readSources().map((s) => s.peerId))
       .then((st) => {
         if (!alive) return;
         setRtSections(st.sections);
         setRtItems(st.items);
+        // 默认舞台：在「当前模式可见源」的候选池里随机挑一条（每次加载/切模式各挑一次）。
+        // `?urn=` 直达时改为**定位到被点条目**，让底部「N / M」计数与舞台一致。
+        const overrideBase = urnOverride.split("#")[0];
+        const hit = overrideBase
+          ? st.items.findIndex((it) => it.urn === overrideBase || it.urn.split("#")[0] === overrideBase)
+          : -1;
+        setIndex(
+          hit >= 0
+            ? hit
+            : st.items.length > 0
+              ? Math.floor(Math.random() * st.items.length)
+              : 0,
+        );
         setRtLoaded(true);
         setRtError(null);
       })
@@ -274,12 +310,15 @@ export default function Home() {
     return () => {
       alive = false;
     };
-  }, [runtimeMode, rtRetry]);
+  }, [runtimeMode, rtRetry, readSources]);
 
   // 2) 当前条目详情（`?urn=` 深链覆盖目标 → 非法 urn 走错误面：文案可见、舞台不塌）
+  //
+  // 依赖**只认字符串 urn**（`detailTarget`）：舞台 `item` 在覆盖态下是 `rtDetail` 派生的，
+  // 若把 `item` 放进依赖会「setRtDetail → item 变 → 重新取数 → 清空 → item 变」自激循环。
   useEffect(() => {
-    if (!runtimeMode || !item) return;
-    const target = urnOverride || item.urn;
+    if (!runtimeMode || !detailTarget) return;
+    const target = detailTarget;
     let alive = true;
     setRtDetail(null);
     const startedAt = performance.now();
@@ -295,7 +334,7 @@ export default function Home() {
     return () => {
       alive = false;
     };
-  }, [runtimeMode, item, urnOverride, rtRetry]);
+  }, [runtimeMode, detailTarget, rtRetry]);
 
   // 3) 播放地址走 runtime.playback（换线路 / 换集 → urn 变 → 重新取址）
   useEffect(() => {

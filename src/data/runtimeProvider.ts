@@ -1404,14 +1404,35 @@ export async function fetchCategories(peerId?: string): Promise<BrowseCategory[]
   return list.map(toBrowseCategory);
 }
 
-/** 首页舞台：分区 + 每分区首条（`streamUrl` 留空，等 `getPlayback` 回填） */
-export async function fetchStage(): Promise<{ sections: PppSection[]; items: StageItem[] }> {
+/**
+ * 首页舞台：分区 + **候选条目池**（`streamUrl` 留空，等 `getPlayback` 回填）。
+ *
+ * 取数口径（Kevin 2026-12-06）：默认舞台要在「当前模式可见的源」里随机，
+ * 所以池子必须够大且**只含可见源** ——
+ *  - `visiblePeerIds` 给了：分区与条目都按源过滤（普通模式看不到成人源，隐藏模式只剩成人源）；
+ *  - 每个分区取前 3 条（原来只取首条 ⇒ 整站只有 2 条可轮，等于没得随机）；
+ *  - 同一 urn 去重（跨分区重挂的条目只留一次）。
+ */
+export async function fetchStage(
+  visiblePeerIds?: readonly string[],
+): Promise<{ sections: PppSection[]; items: StageItem[] }> {
   const secs = await sections();
-  const items = secs
-    .map((s) => s.items[0])
-    .filter((i): i is PppItem => Boolean(i))
-    .map(toStageItem);
-  return { sections: secs, items };
+  const allow = visiblePeerIds && visiblePeerIds.length > 0 ? new Set(visiblePeerIds) : null;
+  const allowed = (item: PppItem): boolean => !allow || allow.has(item.peerId);
+  // 分区标题也可能来自不可见源：分区按「过滤后还有条目」保留
+  const kept = secs
+    .map((s) => ({ ...s, items: s.items.filter(allowed) }))
+    .filter((s) => s.items.length > 0);
+  const items: StageItem[] = [];
+  const seen = new Set<string>();
+  for (const s of kept) {
+    for (const raw of s.items.slice(0, 3)) {
+      if (seen.has(raw.urn)) continue;
+      seen.add(raw.urn);
+      items.push(toStageItem(raw));
+    }
+  }
+  return { sections: kept, items };
 }
 
 /** 分类块横滑预览：按「最新」排序取前 12 条（分类归属的源优先于传入的 peerId） */
