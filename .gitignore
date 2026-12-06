@@ -1,9 +1,6 @@
 # deps / build
 node_modules/
 dist/
-# 例外：vendor 的 SDK 编译产物必须入库，否则 clone 后 @ppp/* 解析不到（main 指向 dist）
-!vendor/ppp/*/dist/
-!vendor/ppp/*/dist/**
 dist-ssr/
 *.local
 
