@@ -6,7 +6,7 @@
 
 ## [1.0.0] - 2026-12-06
 
-**首个正式对外发布版本**（macOS）。播放、寻址、分享、隐私四条主线收口。
+**首个正式对外发布版本**（macOS + Android）。播放、寻址、分享、隐私四条主线收口。
 
 ### Added
 
@@ -41,7 +41,8 @@
 
 - macOS 构建**未做 Apple 公证**（无开发者证书）：首次打开需右键 → 打开，或
   `xattr -dr com.apple.quarantine /Applications/LunaBox.app`。
-- iOS / Android 未随本版发布（见发布说明）。
+- Android：首次构建 arm64-v8a APK（自签名、侧载），未做真机回归；全局热键与 `~/Pictures` 截图目录在移动端降级（截图落应用数据目录）。
+- iOS：待 Apple 开发者账号（Xcode + 签名）后单独发布。
 
 ## [0.2.1] - 2026-12-05
 

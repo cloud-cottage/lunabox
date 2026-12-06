@@ -22,7 +22,6 @@ serde_json = "1"
 # HTTP 服务端版本锁死：axum（二选一选了 axum）
 axum = "=0.7.9"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
-reqwest = { version = "0.12", features = ["stream"] }
 url = "2"
 percent-encoding = "2"
 # 前端 fetch 的 Rust 侧替代（proxy_fetch）回传二进制体用；lock 里已有 0.21，无新增下载
@@ -34,6 +33,15 @@ tauri-plugin-global-shortcut = { version = "2" }
 # ppp:// 深链（一键导入源）：注册 URL scheme + macOS Apple Event 收 URL。
 # 打包侧由 tauri-cli 读 tauri.conf.json 的 plugins.deep-link.desktop.schemes 写 Info.plist。
 tauri-plugin-deep-link = "2"
+
+# TLS 后端按平台分档：桌面走系统 TLS（native-tls，沿用旧行为）；
+# iOS/Android 交叉编译没有 OpenSSL 头文件（openssl-sys 必然失败），改用 rustls。
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+reqwest = { version = "0.12", features = ["stream"] }
+
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"] }
+
 
 # e2e 探针默认不构建、不随应用分发（release 包里多出 4.73MB 的 proxy_probe 就是它）。
 # 保留文件；跑 e2e 用：cargo build --features probe / cargo run --features probe --bin proxy_probe
