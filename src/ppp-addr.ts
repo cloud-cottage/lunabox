@@ -11,7 +11,7 @@
  * NC-17 = `u`/`v`（条目）、`w`/`x`（导入）即成人内容；字母只是**自述标注**，
  * 不参与地址身份（缓存 / 去重 / 收藏 / 分享按 `addressIdentity`）。
  *
- * 本模块只做「构建 + 拆解」，解析的最终裁决权仍交给 `@ppp/core`。
+ * 本模块只做「构建 + 拆解」，解析的最终裁决权仍交给 `@ppp0/core`。
  */
 import {
   isImportLetter,
@@ -24,7 +24,7 @@ import {
   pickLetter,
   rateClass,
   type RatingClassKey,
-} from "@ppp/core";
+} from "@ppp0/core";
 
 export type EntryAddr = {
   /** 评级字母（`a`–`x` 中的条目字母；v1.0.4 单一口径字段名 = `rate`） */

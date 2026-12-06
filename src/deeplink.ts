@@ -7,7 +7,7 @@
  * 分层（每层都可单独验收）：
  *  - `parseDeepLink` —— 纯函数，只做校验，**不碰网络与存储**（单测覆盖 §三 七条 + 播放形态边界
  *                      + §3.8 `a` 形式的 `sha256` 格式门）；
- *  - `fetchAndPlan`  —— ② 逐个抓取 + 类型识别（`@ppp/runtime` 的 `isStaticDoc` / `parseManifest`），
+ *  - `fetchAndPlan`  —— ② 逐个抓取 + 类型识别（`@ppp0/runtime` 的 `isStaticDoc` / `parseManifest`），
  *                       逐条独立：一条坏不影响其余；
  *                       **§3.8 规则 4（J-6）**：`a` 形式带 `sha256` 时，**先做「响应可用性」
  *                       前置校验**（HTTP 2xx / JSON 类 content-type / 0 < 体 ≤ 1 MiB），任一不满足
@@ -26,7 +26,7 @@
  *  - 深链不携带任何凭据；`src` 只接受 https（拒绝 http/file/data、userinfo、字面 IP、回环/内网）。
  */
 import { invoke } from "@tauri-apps/api/core";
-import { assertFetchableUrl } from "@ppp/core";
+import { assertFetchableUrl } from "@ppp0/core";
 import { entryUri, isAdultUri, letterKind, parseEntryUri } from "./ppp-addr";
 import {
   createStaticPeer,
@@ -36,7 +36,7 @@ import {
   type ManifestPlugin,
   type ParsedManifest,
   type StaticDocLike,
-} from "@ppp/runtime";
+} from "@ppp0/runtime";
 import {
   BROWSE_PEERS,
   getDataSource,
@@ -257,7 +257,7 @@ function parseImport(input: string, url: URL): ParsedDeepLink {
     } catch {
       return { ok: false, reason: "malformed" };
     }
-    // ③ 出口策略（与 @ppp/core 同一口径）：https + 无 userinfo + 非字面 IP + 非回环/内网
+    // ③ 出口策略（与 @ppp0/core 同一口径）：https + 无 userinfo + 非字面 IP + 非回环/内网
     try {
       new URL(decoded); // 解析不了 ⇒ malformed（不是 insecure）
     } catch {
@@ -773,7 +773,7 @@ async function inspectOne(
       mismatch && row.ok
         ? { ...row, ok: false, reason: "hash-mismatch", hashMismatch: mismatch }
         : row;
-    // 类型识别（§二②，用 @ppp/runtime 现成能力）：静态档 ⇒ L0；manifest ⇒ L1
+    // 类型识别（§二②，用 @ppp0/runtime 现成能力）：静态档 ⇒ L0；manifest ⇒ L1
     if (isStaticDoc(json)) {
       let doc: StaticDocLike & { url: string };
       try {

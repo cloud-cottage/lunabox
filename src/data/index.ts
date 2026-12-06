@@ -2,11 +2,11 @@
 // Copyright (C) 2026 流播 LunaBox contributors
 
 /**
- * 本文件是 UI 与数据源之间唯一的缝；接 `@ppp/runtime` 只改这里。
+ * 本文件是 UI 与数据源之间唯一的缝；接 `@ppp0/runtime` 只改这里。
  *
  * M2a：页面 / 组件一律 `from ".../data"`（本文件）取数据，不再直接 import `src/fixtures/*`。
  * M2b：**所有导出按 `getDataSource()` 分支** —— fixture 走原实现（行为与 M2a 逐字一致），
- * runtime 走 `src/data/runtimeProvider.ts`（`@ppp/runtime` + 自造 L0 夹具 `e2e-src/l0-demo.json`，
+ * runtime 走 `src/data/runtimeProvider.ts`（`@ppp0/runtime` + 自造 L0 夹具 `e2e-src/l0-demo.json`，
  * peerId `demo-l0`）。runtime 分支的异步调用在首次使用时才懒初始化 runtime 单例
  * （`runtimeProvider.getRuntime()` 缓存同一个 Promise），fixture 档不会触发任何 runtime 代码。
  *
@@ -21,7 +21,7 @@ import * as runtimeProvider from "./runtimeProvider";
 
 /* ---------------- 数据源开关（M2a 落盘 → M2b 接 runtime） ---------------- */
 
-/** 数据源档位：fixture = 内置夹具；runtime = `@ppp/runtime` */
+/** 数据源档位：fixture = 内置夹具；runtime = `@ppp0/runtime` */
 export type DataSource = "fixture" | "runtime";
 
 /** 读 `localStorage['flow.settings'].dataSource`，缺省 / 坏值一律 `fixture` */
@@ -79,10 +79,10 @@ export const setPeerEnabled = runtimeProvider.setPeerEnabled;
 /* ---------------- 源管理「来源」占位文案（值与从前逐字一致，仅字面量挪到缝这一侧） ---------------- */
 
 export const FIXTURE_ORIGIN_BROWSE = RUNTIME
-  ? "e2e-src/l0-demo.json（自造 L0 静态夹具 · @ppp/runtime）"
+  ? "e2e-src/l0-demo.json（自造 L0 静态夹具 · @ppp0/runtime）"
   : "src/fixtures/browse.ts（内置 fixture）";
 export const FIXTURE_ORIGIN_STAGE = RUNTIME
-  ? "e2e-src/l0-demo.json（自造 L0 静态夹具 · @ppp/runtime）"
+  ? "e2e-src/l0-demo.json（自造 L0 静态夹具 · @ppp0/runtime）"
   : "src/fixtures/ppp-view.ts（内置 fixture）";
 
 /* ---------------- browse（分类 / 搜索） ---------------- */

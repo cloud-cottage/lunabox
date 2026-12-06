@@ -5,10 +5,10 @@ import { entryUri } from "../ppp-addr";
 /**
  * PPP View 样本（fixture，纯占位数据）。
  *
- * 字段名来源：@ppp/core 的 /Users/kevin/bistro/ppp/packages/core/src/types.ts
+ * 字段名来源：@ppp0/core 的 /Users/kevin/bistro/ppp/packages/core/src/types.ts
  * （2026-12-03 读取照录）。未做跨包 import 的原因：liubo 不是 ppp workspace 的成员，
  * Vite dev server 的 fs 白名单会拦下 workspace 根以外的源文件，故在本文件内
- * 照录所需的类型字段名（结构与 @ppp/core 逐字段一致），类型名保持一致以便平滑替换。
+ * 照录所需的类型字段名（结构与 @ppp0/core 逐字段一致），类型名保持一致以便平滑替换。
  *
  * 内容红线：全部为「示例条目 N」式占位文案，不含任何真实站点 / 真实剧集信息。
  */

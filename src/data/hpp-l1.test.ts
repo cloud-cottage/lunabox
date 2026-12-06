@@ -21,7 +21,7 @@ import {
   freezeHg,
   loadPluginFromSource,
   type PluginEngine,
-} from "@ppp/hpp-bridge";
+} from "@ppp0/hpp-bridge";
 import SOURCE from "../../e2e-src/hpp-demo.js?raw";
 import {
   BROWSE_PEERS,

@@ -9,7 +9,7 @@
  */
 import { entryUri } from "../ppp-addr";
 import { describe, expect, it } from "vitest";
-import { PppError, type PppCategory, type PppItem } from "@ppp/core";
+import { PppError, type PppCategory, type PppItem } from "@ppp0/core";
 import {
   RUNTIME_PEER_ID,
   createRuntime,
@@ -117,7 +117,7 @@ describe("错误映射：CANCELLED/TIMEOUT 原样上抛，circuitOpen 保留", (
   });
 });
 
-describe("自造 L0 夹具 → @ppp/runtime 真数据链", () => {
+describe("自造 L0 夹具 → @ppp0/runtime 真数据链", () => {
   it("sections()：分区标题全部 ⊆ 夹具分类名（首页分区标题断言的同款口径）", async () => {
     const list = await sections();
     const names = await fetchCategories();

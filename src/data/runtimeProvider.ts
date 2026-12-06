@@ -11,7 +11,7 @@
  *  2. 导出与 fixture 门面**同名同签名**的 UI 函数（`fetchCategoryGrid` / `fetchSearch` /
  *     `fetchCategories` / `fetchStage` / `getDetail` / `getPlayback` …）与 runtime 形状的
  *     `sections / listSection / categories / catalog / search / getDetail / getPlayback`，
- *     内部一律调 `@ppp/runtime`，再用本文件的转换函数映射成 UI 现有数据结构。
+ *     内部一律调 `@ppp0/runtime`，再用本文件的转换函数映射成 UI 现有数据结构。
  *  3. 错误面：`toUiError` 把 runtime 的 `PppError` 映射成 UI 现有的 `Error` 形状；
  *     **`CANCELLED` / `TIMEOUT` 原样上抛**（同一对象、code 与 cause 都不动），
  *     其余错误保留 `cause`（熔断的 `cause.circuitOpen` 因此不丢）。
@@ -25,7 +25,7 @@
  * 预期「加载失败但 URL 正确」）。
  *
  * M2c（L1 HPP 脚本档）：
- *  - `registerHppPeer(id, sourceText)` 走 `@ppp/hpp-bridge` 的 `createHppPeer`
+ *  - `registerHppPeer(id, sourceText)` 走 `@ppp0/hpp-bridge` 的 `createHppPeer`
  *    （loader → sandbox → PeerAdapter → `runtime.registerPeer`），与 L0 peer 共存；
  *  - 首页分区 / 分类 / 搜索在 runtime 分支改为**跨源聚合**（每个已启用 peer 各取一次再合并），
  *    详情 / 播放仍严格按 urn 绑定 peer（`ppp://<peerId>/<item>`）；
@@ -51,7 +51,7 @@ import {
   type PppStream,
   type PeerAdapter,
   type RiskLevel,
-} from "@ppp/core";
+} from "@ppp0/core";
 import {
   PppRuntime,
   createStaticPeer,
@@ -59,14 +59,14 @@ import {
   type BreakerState,
   type StaticDocLike,
   type StaticPeer,
-} from "@ppp/runtime";
+} from "@ppp0/runtime";
 import {
   createHppPeer,
   createLocalStorageBackend,
   type HgStorageBackend,
   type HppPeer,
   type ProxyBase,
-} from "@ppp/hpp-bridge";
+} from "@ppp0/hpp-bridge";
 import l0Demo from "../../e2e-src/l0-demo.json";
 import { FIXTURES } from "../flags";
 import type {

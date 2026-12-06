@@ -5,20 +5,20 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@ppp/core': file:../ppp/packages/core
-  '@ppp/hpp-bridge': file:../ppp/packages/hpp-bridge
+  '@ppp0/core': file:../ppp/packages/core
+  '@ppp0/hpp-bridge': file:../ppp/packages/hpp-bridge
 
 importers:
 
   .:
     dependencies:
-      '@ppp/core':
+      '@ppp0/core':
         specifier: file:../ppp/packages/core
         version: file:../ppp/packages/core
-      '@ppp/hpp-bridge':
+      '@ppp0/hpp-bridge':
         specifier: file:../ppp/packages/hpp-bridge
         version: file:../ppp/packages/hpp-bridge
-      '@ppp/runtime':
+      '@ppp0/runtime':
         specifier: file:../ppp/packages/runtime
         version: file:../ppp/packages/runtime
       '@tauri-apps/api':
@@ -301,13 +301,13 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@ppp/core@file:../ppp/packages/core':
+  '@ppp0/core@file:../ppp/packages/core':
     resolution: {directory: ../ppp/packages/core, type: directory}
 
-  '@ppp/hpp-bridge@file:../ppp/packages/hpp-bridge':
+  '@ppp0/hpp-bridge@file:../ppp/packages/hpp-bridge':
     resolution: {directory: ../ppp/packages/hpp-bridge, type: directory}
 
-  '@ppp/runtime@file:../ppp/packages/runtime':
+  '@ppp0/runtime@file:../ppp/packages/runtime':
     resolution: {directory: ../ppp/packages/runtime, type: directory}
 
   '@rolldown/pluginutils@1.0.0-beta.27':
@@ -1077,16 +1077,16 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@ppp/core@file:../ppp/packages/core': {}
+  '@ppp0/core@file:../ppp/packages/core': {}
 
-  '@ppp/hpp-bridge@file:../ppp/packages/hpp-bridge':
+  '@ppp0/hpp-bridge@file:../ppp/packages/hpp-bridge':
     dependencies:
-      '@ppp/core': file:../ppp/packages/core
+      '@ppp0/core': file:../ppp/packages/core
 
-  '@ppp/runtime@file:../ppp/packages/runtime':
+  '@ppp0/runtime@file:../ppp/packages/runtime':
     dependencies:
-      '@ppp/core': file:../ppp/packages/core
-      '@ppp/hpp-bridge': file:../ppp/packages/hpp-bridge
+      '@ppp0/core': file:../ppp/packages/core
+      '@ppp0/hpp-bridge': file:../ppp/packages/hpp-bridge
 
   '@rolldown/pluginutils@1.0.0-beta.27': {}
 
