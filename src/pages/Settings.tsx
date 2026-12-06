@@ -366,7 +366,7 @@ export default function Settings() {
               onChange={(v) => {
                 if (v === s.dataSource) return;
                 update({ dataSource: v });
-                // 分档在模块加载时定：落盘后刷新页面，新档立即生效（M2b）
+                // 分档在模块加载时定：落盘后刷新页面，新档立即生效
                 window.location.reload();
               }}
               testid="set-datasource"

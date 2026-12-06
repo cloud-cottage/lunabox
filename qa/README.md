@@ -130,19 +130,6 @@ python3 qa/gates/g3_fade.py --base http://127.0.0.1:5304 --cdp 9344
    `video.paused` 恒真、seek 无效。G2 因此自备 `qa/media/gate-test.mp4`（30s）。
 4. **绝对内文长度 / 绝对像素不作判据**：内文长度随 Settings 实现而变（G1），
    抽屉宽度只断言「差值 ≥358」（G4）。
-5. **并行改动风险（选择器来自源码，未能对着 live DOM 复核）** —— 本单禁止起服务器，
-   所以下列选择器是从源码读出来的，标 `TODO(selector)`，并行子代理若改名需同步脚本：
-
-   | TODO(selector) | 用在 | 依赖文件 |
-   |---|---|---|
-   | `scope-toggle` / `scope-single|multi|all` / `scope-peer-<id>` / `scope-label` | G5 | `src/pages/Search.tsx`（并行改动中） |
-   | `grid-all` / `card-badge` / `hist-list` / `hist-chip` / `count-all` | G5 | `src/pages/Search.tsx`（并行改动中） |
-   | `.src-row[data-peer] [role=switch]` / `src-list` | G7 | `src/pages/Sources.tsx`（并行改动中） |
-   | `page-settings`（G1 有 `h1.page-title` 含「设置」兜底） | G1 | `src/pages/Settings.tsx`（并行改动中） |
-   | `.player-controls` 的 `data-idle` / `getComputedStyle().opacity` | G3 | `src/styles.css`（并行改动中） |
-   | `.drawer` 60vh / `--drawer-w` 挤压 | G4 | `src/styles.css`（并行改动中） |
-   | `stage` / `home-empty` / `import-source` / `more-info` / `detail-drawer` / `fav-toggle` / `player-video` / `controls` / `fs-btn` / `mute-btn` / `.search-input` / `peer-<id>` / `cat-more-<catId>` / `load-more` / `grid-count` | G2~G8 | 未在并行改动范围，来自源码 `data-testid` |
-
 ---
 
 ## 4. 目录

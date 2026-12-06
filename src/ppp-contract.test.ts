@@ -25,6 +25,8 @@ import {
   IMPORT_LETTERS,
   ITEM_LETTERS,
   RATING_LETTERS,
+  RESOLVE_ERROR_CODES,
+  buildPppImportUri,
   isAdultLetter,
   isPppBatchUri,
   isPppImportUri,
@@ -34,6 +36,7 @@ import {
   parsePppUri,
   rateClass,
 } from "@ppp0/core";
+import { FAIL_TEXT } from "./deeplink";
 
 /** 契约点名的四个成人字母：条目 u/v、导入 w/x */
 const ADULT_LETTERS = ["u", "v", "w", "x"] as const;
@@ -211,5 +214,78 @@ describe("dep: 三个 @ppp0 包版本保持一致（否则运行时/编译期会
     expect(dep).toBeTruthy();
     expect(dep).toMatch(/^(\^|~)?\d+\.\d+\.\d+(-[\w.]+)?$|^file:/);
     expect(dep).not.toMatch(/^(\*|latest|)$/);
+  });
+});
+
+describe("v1.0.6 · 错误码：14 个稳定码（13 解析 + 宿主侧 SHA256_MISMATCH）", () => {
+  it("RESOLVE_ERROR_CODES 恰为 13 个，且不含 SHA256_MISMATCH（它在导入层由宿主判）", () => {
+    expect(RESOLVE_ERROR_CODES).toHaveLength(13);
+    expect((RESOLVE_ERROR_CODES as readonly string[]).includes("SHA256_MISMATCH")).toBe(false);
+    // 13 + 1 = 契约的 14
+    expect(new Set([...RESOLVE_ERROR_CODES, "SHA256_MISMATCH"]).size).toBe(14);
+  });
+
+  it("13 个码逐个钉住（扩/删都会红）", () => {
+    expect([...RESOLVE_ERROR_CODES].sort()).toEqual(
+      [
+        "AUTH_REQUIRED",
+        "BAD_PARAM",
+        "EPISODE_NOT_FOUND",
+        "INVALID_URI",
+        "ITEM_NOT_FOUND",
+        "NO_STREAMS",
+        "PEER_DISABLED",
+        "PEER_NOT_LOADED",
+        "RATE_LIMITED",
+        "TIMEOUT",
+        "UNKNOWN_PEER",
+        "UPSTREAM_CHANGED",
+        "UPSTREAM_ERROR",
+      ].sort(),
+    );
+  });
+
+  it("宿主侧把「取不到」与「内容被替换」分成两种结果，文案不同", () => {
+    const upstream = FAIL_TEXT["upstream-error"];
+    const mismatch = FAIL_TEXT["hash-mismatch"];
+    expect(upstream).toBeTruthy();
+    expect(mismatch).toBeTruthy();
+    expect(upstream).not.toBe(mismatch);
+    expect(upstream).toContain("未做哈希校验");
+  });
+});
+
+describe("v1.0.6 · 导入 path 形态：分隔符必须字面 /", () => {
+  it("两段 / 尾斜杠合法，%2F 不参与分段 ⇒ INVALID_URI", () => {
+    expect(parsePppImportUri("ppp://x/a.com/s.json")).toEqual({
+      url: "https://a.com/s.json",
+      rate: "x",
+    });
+    expect(parsePppImportUri("ppp://x/a.com/").url).toBe("https://a.com/");
+    expect(code(() => parsePppImportUri("ppp://x/a.com%2Fs.json"))).toBe("INVALID_URI");
+  });
+
+  it("构建侧不得编码分隔符（/ : @ ? = & 保持字面）", () => {
+    const uri = buildPppImportUri("https://cdn.jsdelivr.net/gh/x/y@main/m.json", { rate: "c" });
+    expect(uri).toContain("/gh/x/y@main/m.json");
+    expect(uri).not.toContain("%2F");
+    expect(uri).not.toContain("%40");
+    // 构建结果必须能被解析回来（往返一致）
+    expect(parsePppImportUri(uri)).toEqual({
+      url: "https://cdn.jsdelivr.net/gh/x/y@main/m.json",
+      rate: "c",
+    });
+  });
+});
+
+describe("v1.0.6 · 评级字母边界", () => {
+  it("y / z 保留无含义 ⇒ INVALID_URI（不是未分级）", () => {
+    expect(code(() => parsePppUri("ppp://y/demo/1"))).toBe("INVALID_URI");
+    expect(code(() => parsePppUri("ppp://z/demo/1"))).toBe("INVALID_URI");
+  });
+
+  it("24 个字母全可用（a–x），成人仍是 u/v/w/x", () => {
+    expect(RATING_LETTERS).toHaveLength(24);
+    expect(RATING_LETTERS.filter((l: string) => matureFromRate(l))).toEqual(["u", "v", "w", "x"]);
   });
 });

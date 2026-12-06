@@ -4,8 +4,8 @@
 /**
  * 本文件是 UI 与数据源之间唯一的缝；接 `@ppp0/runtime` 只改这里。
  *
- * M2a：页面 / 组件一律 `from ".../data"`（本文件）取数据，不再直接 import `src/fixtures/*`。
- * M2b：**所有导出按 `getDataSource()` 分支** —— fixture 走原实现（行为与 M2a 逐字一致），
+ * 页面 / 组件一律 `from ".../data"`（本文件）取数据，不再直接 import `src/fixtures/*`。
+ * **所有导出按 `getDataSource()` 分支** —— fixture 走原实现（行为与改造前逐字一致），
  * runtime 走 `src/data/runtimeProvider.ts`（`@ppp0/runtime` + 自造 L0 夹具 `e2e-src/l0-demo.json`，
  * peerId `demo-l0`）。runtime 分支的异步调用在首次使用时才懒初始化 runtime 单例
  * （`runtimeProvider.getRuntime()` 缓存同一个 Promise），fixture 档不会触发任何 runtime 代码。
@@ -19,7 +19,7 @@ import { FIXTURES } from "../flags";
 import { loadSettings, saveSettings } from "../state/settings";
 import * as runtimeProvider from "./runtimeProvider";
 
-/* ---------------- 数据源开关（M2a 落盘 → M2b 接 runtime） ---------------- */
+/* ---------------- 数据源开关（落盘 → 接 runtime） ---------------- */
 
 /** 数据源档位：fixture = 内置夹具；runtime = `@ppp0/runtime` */
 export type DataSource = "fixture" | "runtime";
@@ -64,7 +64,7 @@ export function getRuntime() {
   return runtimeProvider.getRuntime();
 }
 
-/* ---------------- M2c：L1 HPP 脚本源（源管理「脚本 URL」通道的落地口） ---------------- */
+/* ---------------- L1 脚本源（hpp / ppp 插件）：源管理「脚本 URL」通道的落地口 ---------------- */
 
 export type HppSourceInfo = runtimeProvider.HppSourceInfo;
 
@@ -116,7 +116,7 @@ export function findBrowseItem(peerId: string, id: string): BrowseItem | undefin
 /**
  * M2d：可搜源集合（`Search.tsx` 的搜索范围只认它）：
  *  - runtime 档 = `activePeers()` 且支持 `search`（活源，注册表里没进 runtime 的源不进来）；
- *  - fixture 档 = 内置 `BROWSE_PEERS`（与 M2c 的同步口径逐字一致）。
+ *  - fixture 档 = 内置 `BROWSE_PEERS`（与 L1 注册口径一致）。
  * 异步：首帧可先用同步兜底，返回后以本函数结果为准。
  */
 export function listLivePeers(): Promise<string[]> {

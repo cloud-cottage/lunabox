@@ -870,13 +870,25 @@ export const ADULT_PREVIEW_TAG = "成人内容";
  * 哈希不一致的行（`ok:false` 但有 payload）也要出说明 —— 它们现在会出现在预览里。
  * 成人行（`ppp://x/` 导入）在最前面加 `成人内容 · `（首行警示，域名沿用既有展示）。
  */
+/**
+ * 预览三要素（契约 v1.0.6 §6 宿主安全义务）：**源名称 + 协议 + 风险等级**，
+ * 以及"将从这个域名下载并安装"——用户在按下导入前必须能看清这四项。
+ * 协议按载体三档：L0 静态 JSON / PPP 插件（远程代码）/ HPP 模块（远程代码，恒 NC-17）。
+ */
+function protocolLabel(row: ImportRow): string {
+  if (!row.payload) return "";
+  if (row.payload.kind === "L0") return "L0 静态 JSON";
+  return row.payload.plugin.protocol === "ppp" ? "PPP 插件（远程代码）" : "HPP 模块（远程代码）";
+}
+
 export function previewNote(row: ImportRow): string {
   if (!row.payload || !row.entry) return "";
   const n = row.itemCount ?? 0;
+  const proto = protocolLabel(row);
   const base =
     row.payload.kind === "L0"
-      ? `${n} 条内容 · 将从此域名下载并安装源数据（${hostOf(row.url)}）`
-      : `${n} 个插件 · 将从此域名下载并安装脚本（${hostOf(row.payload.plugin.url)}）`;
+      ? `${proto} · ${n} 条内容 · 将从此域名下载并安装源数据（${hostOf(row.url)}）`
+      : `${proto} · ${n} 个插件 · 将从此域名下载并安装脚本（${hostOf(row.payload.plugin.url)}）`;
   const notice = mutableRefNotice(row.url);
   const text = notice ? `${base} · ${notice}` : base;
   return row.adult ? `${ADULT_PREVIEW_TAG} · ${text}` : text;

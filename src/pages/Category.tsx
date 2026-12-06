@@ -455,7 +455,7 @@ export default function Category() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [cols] = useState<GridCols>(() => loadGridCols());
   /**
-   * M2b：分类列表经门面异步取（fixture 档 = 内置分类，微任务即回；runtime 档 = `runtime.categories()`）。
+   * 分类列表经门面异步取（fixture 档 = 内置分类，微任务即回；runtime 档 = `runtime.categories()`）。
    * 两档同一渲染结构：加载中 `cat-overview` 为空容器，到位后逐块渲染。
    */
   const [categories, setCategories] = useState<BrowseCategory[]>([]);

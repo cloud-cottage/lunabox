@@ -164,7 +164,7 @@ export default function Home() {
   const lockedRef = useRef(false);
   const lastWheelRef = useRef(0);
 
-  /* ---- M2b runtime 档状态（fixture 档不参与渲染，原路径逐字不变） ---- */
+  /* ---- runtime 档状态（fixture 档不参与渲染，原路径逐字不变） ---- */
   const [rtSections, setRtSections] = useState<PppSection[]>([]);
   const [rtItems, setRtItems] = useState<StageItem[]>([]);
   const [rtDetail, setRtDetail] = useState<PppDetail | null>(null);
@@ -174,7 +174,7 @@ export default function Home() {
   const [rtLoaded, setRtLoaded] = useState(false);
   /** 取数失败后的重试世代：一次点击让 分区 / 详情 / 播放地址 三条取数一起重跑 */
   const [rtRetry, setRtRetry] = useState(0);
-  /** M2b 错误面入口：`?urn=` 深链（仅 runtime 档生效；非法 urn → 详情失败 → 文案可见） */
+  /** 错误面入口：`?urn=` 深链（仅 runtime 档生效；非法 urn → 详情失败 → 文案可见） */
   const urnOverride = runtimeMode ? query.get("urn") ?? "" : "";
 
   /**
@@ -192,7 +192,7 @@ export default function Home() {
     setRtRetryNow(isRetryNow(err));
   };
 
-  /** M2b：fixture 档舞台 = 内置夹具；runtime 档 = `runtime.home()` 的分区首条 */
+  /** fixture 档舞台 = 内置夹具；runtime 档 = `runtime.home()` 的分区首条 */
   const items: StageItem[] = runtimeMode ? rtItems : fixtureStageItems;
   const sections: PppSection[] = runtimeMode ? rtSections : fixtureSections;
   /**
@@ -278,7 +278,7 @@ export default function Home() {
     };
   }, []);
 
-  /* ---- M2b runtime 档数据链（fixture 档不进这些 effect，原路径不变） ---- */
+  /* ---- runtime 档数据链（fixture 档不进这些 effect，原路径不变） ---- */
 
   // 1) 首页分区 + 舞台条目：首次调用才懒初始化 runtime 单例（Promise 缓存）
   useEffect(() => {
@@ -668,7 +668,7 @@ export default function Home() {
           </span>
         </p>
 
-        {/* M2b：首页分区标题（fixture 档 = 内置分区名；runtime 档 = `runtime.home()` 的分区名 ⊆ 夹具分类名） */}
+        {/* 首页分区标题（fixture 档 = 内置分区名；runtime 档 = `runtime.home()` 的分区名 ⊆ 夹具分类名） */}
         <p
           className="stage-sections"
           data-testid="stage-sections"
@@ -679,7 +679,7 @@ export default function Home() {
             : sections.map((s) => s.title).join(" / ")}
         </p>
 
-        {/* M2b 错误面：runtime 抛错的可见文案（fixture 档恒为空 → :empty 隐藏，不改版式） */}
+        {/* 错误面：runtime 抛错的可见文案（fixture 档恒为空 → :empty 隐藏，不改版式） */}
         <p
           className="stage-error"
           data-testid="stage-error"

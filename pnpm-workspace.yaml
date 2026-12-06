@@ -5,6 +5,6 @@ allowBuilds:
   esbuild: true
 
 minimumReleaseAgeExclude:
-  - "@ppp0/core@0.2.0"
-  - "@ppp0/hpp-bridge@0.2.0"
-  - "@ppp0/runtime@0.2.0"
+  - "@ppp0/core@0.2.0 || 0.2.1"
+  - "@ppp0/hpp-bridge@0.2.0 || 0.2.1"
+  - "@ppp0/runtime@0.2.0 || 0.2.1"

@@ -62,8 +62,8 @@ import {
 
 /**
  * 可搜集合的**同步兜底**（首帧、`listLivePeers()` 还没回来时用）：
- *  - fixture 档 = `BROWSE_PEERS`（与 M2c 逐字一致）；
- *  - runtime 档 = 注册表全集（M2c 旧行为），**仅作占位**。
+ *  - fixture 档 = `BROWSE_PEERS`（与 逐字一致）；
+ *  - runtime 档 = 注册表全集（旧行为），**仅作占位**。
  * 真正的范围由 `listLivePeers()` 异步取一次存 state（M2d）—— 否则注册表里
  * 没进 runtime 的源会被建成 0 卡的空分栏。
  */

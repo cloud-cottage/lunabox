@@ -4,9 +4,29 @@
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)（SemVer）。
 
+## [Unreleased]
+
+### Changed
+
+- **依赖切到 npm 上的 `@ppp0/{core,runtime,hpp-bridge}@^0.2.1`**：不再需要 `file:../ppp` 路径依赖，
+  公开仓 clone 即可构建；`.npmrc` 只为该 scope 指定官方 registry（国内镜像滞后）。
+- **iOS 出包改由 GitHub Actions**（`.github/workflows/ios.yml`）：推 `v*` tag 或手动触发，
+  产出未签名 IPA；不再需要任何 secret。
+- **地址身份按 `addressIdentity` 收口**：评级字母不参与身份（`ppp://a/…` ≡ `ppp://u/…`），
+  收藏 / 历史 / 播放进度去重不再因换字母产生副本；进度键迁移时兼容读取旧键。
+- **导入预览补协议标签**：`L0 静态 JSON` / `PPP 插件（远程代码）` / `HPP 模块（远程代码）`，
+  与来源域名、风险等级一起构成导入前必须可见的三要素。
+- 该能力不在任何文档/文案/注释里被标注（三处必要告知除外），并加回归门禁防回潮。
+
+### Fixed
+
+- 源管理页不订阅状态变化：切换状态后列表停在旧集合，需跳页才更新（现与首页/分类页同口径即时生效）。
+- 深链导入的 `sha256` 校验与抓取失败彻底分离：响应不可用归 `upstream-error`（不进哈希比对），
+  内容被替换才是 `hash-mismatch`（默认阻断、可显式覆盖）。
+
 ## [1.0.0] - 2026-12-06
 
-**首个正式对外发布版本**（macOS + Android）。播放、寻址、分享、隐私四条主线收口。
+**首个正式对外发布版本**（macOS + Android + iOS 未签名 IPA）。播放、寻址、分享、隐私四条主线收口。
 
 ### Added
 
@@ -47,7 +67,7 @@
 - macOS 构建**未做 Apple 公证**（无开发者证书）：首次打开需右键 → 打开，或
   `xattr -dr com.apple.quarantine /Applications/LunaBox.app`。
 - Android：首次构建 arm64-v8a APK（自签名、侧载），未做真机回归；全局热键与 `~/Pictures` 截图目录在移动端降级（截图落应用数据目录）。
-- iOS：待 Apple 开发者账号（Xcode + 签名）后单独发布。
+- iOS：提供**未签名** IPA（arm64 / iOS 15.0+），需自签后侧载；签名与 TestFlight 待 Apple 开发者账号。
 
 ## [0.2.1] - 2026-12-05
 
@@ -121,4 +141,3 @@
 - 上游请求头走白名单（Range / Accept），UA 与 Referer 由原生层专用通道注入，第三方脚本不可篡改。
 - 成人（`gray`）源默认关闭、启用需显式二次确认；`forbidden` 源永不调度，用户手动启用也拒绝。
 
-[0.2.0]: https://github.com/cloud-cottage/lunabox/compare/ff54875...9a9d1fe

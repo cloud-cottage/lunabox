@@ -476,7 +476,7 @@ function looksLikePluginSource(raw: string): boolean {
 }
 
 /**
- * 脚本地址解析（M2c）：https 一律放行；http 只放行**同源**（dev server 上的
+ * 脚本地址解析：https 一律放行；http 只放行**同源**（dev server 上的
  * `/e2e-src/*.js`）；`file://` 浏览器取不到码 → 明确提示改用同源路径或粘贴源码。
  */
 function resolveScriptUrl(

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 流播 LunaBox contributors
 
 /**
- * M2b：runtime 适配器 —— `src/data/index.ts` 的 **runtime 分支**实现。
+ * runtime 适配器 —— `src/data/index.ts` 的 **runtime 分支**实现。
  *
  * 职责：
  *  1. `createRuntime()`：`new PppRuntime()` + 用 `parseStaticDoc` / `createStaticPeer`
@@ -24,11 +24,11 @@
  * `http://127.0.0.1:5316/demo.m3u8` 本地占位（仅夹具，浏览器内无 Tauri 代理时
  * 预期「加载失败但 URL 正确」）。
  *
- * M2c（L1 HPP 脚本档）：
+ * L1 脚本档（hpp / ppp 插件）：
  *  - `registerHppPeer(id, sourceText)` 走 `@ppp0/hpp-bridge` 的 `createHppPeer`
  *    （loader → sandbox → PeerAdapter → `runtime.registerPeer`），与 L0 peer 共存；
  *  - 首页分区 / 分类 / 搜索在 runtime 分支改为**跨源聚合**（每个已启用 peer 各取一次再合并），
- *    详情 / 播放仍严格按 urn 绑定 peer（`ppp://<peerId>/<item>`）；
+ *    详情 / 播放仍严格按 urn 绑定 peer（`ppp://<评级字母>/<peerId>/<itemId>`，v1.0 形态）；
  *  - 源码落盘 `flow.hppSources`，`createRuntime()` 启动时按源注册表的启停状态恢复；
  *  - 本文件**不 import `src/state/sources`**（那边反向 import 了 `src/data`，会成环），
  *    需要注册表状态时直接读 localStorage 同名键。
@@ -426,7 +426,7 @@ export async function createRuntime(): Promise<PppRuntime> {
   const runtime = new PppRuntime({ ...runtimeOptions(), proxyBase });
   runtime.registerPeer(createDemoPeer(base, parsed));
   ensureAdultOn(runtime);
-  // M2c：把落盘的 L1 脚本源按源注册表的启停状态恢复进来（与 L0 共存）
+  // 把落盘的 L1 脚本源按源注册表的启停状态恢复进来（与 L0 共存）
   await restoreHppSources(runtime);
   // 导入的 L0 静态源同样要在启动时恢复，否则刷新后「导入完就不见了」
   await restoreL0Sources(runtime);
@@ -559,7 +559,7 @@ function ensureAdultOn(runtime: PppRuntime): void {
   runtime.setAdultEnabled(true);
 }
 
-/* ---------------- L1 HPP 源：注册 / 启停 / 落盘恢复（M2c） ---------------- */
+/* ---------------- L1 脚本源（hpp / ppp 插件）：注册 / 启停 / 落盘恢复 ---------------- */
 
 /** L1 插件源码落盘键：`{ [peerId]: { source, url?, alias? } }`（浏览器 localStorage） */
 export const HPP_SOURCES_KEY = "flow.hppSources";
@@ -758,7 +758,7 @@ async function attachHppPeer(
 }
 
 /**
- * M2c 公开入口：把一个 HPP 1.0 插件（单文件、零 import 的 ESM 源码）注册成 L1 peer，
+ * 公开入口：把一个 HPP 1.0 / PPP 插件（单文件、零 import 的 ESM 源码）注册成 L1 peer，
  * 与 L0 静态 peer 共存于同一个 runtime。成功后源码落盘，下次启动自动恢复。
  *
  * @param id 源注册键（源管理侧的临时 peerId）；与插件 `meta.id` 不同时以 `meta.id`

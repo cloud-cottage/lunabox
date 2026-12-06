@@ -14,6 +14,7 @@
  * 本模块只做「构建 + 拆解」，解析的最终裁决权仍交给 `@ppp0/core`。
  */
 import {
+  addressIdentity,
   isImportLetter,
   isItemLetter,
   isPppBatchUri,
@@ -51,7 +52,21 @@ export type EntryAddr = {
   adult: boolean;
 };
 
-/** 条目地址身份（剥掉字母）：`peerId/itemId[#ep]` —— 缓存 / 去重 / 收藏键都用它 */
+/**
+ * 地址身份键（**评级字母不参与**，契约 §3.3 步骤 5）：`ppp://a/…` ≡ `ppp://u/…`、
+ * `ppp://c?src=X` ≡ `ppp://x?src=X`。缓存 / 去重 / 收藏 / 分享 / 播放进度一律用它。
+ * 直接委托 `@ppp0/core` 的 `addressIdentity`（唯一真相源）；非 ppp 地址或解析失败时退回原串。
+ */
+export function addressKey(uri: string): string {
+  if (typeof uri !== "string" || !uri.startsWith("ppp://")) return uri;
+  try {
+    return addressIdentity(uri);
+  } catch {
+    return uri;
+  }
+}
+
+/** 条目字母挑选用的 identity（规范 §3.1：`sha256(peerId + '/' + itemId) % 2`，与地址身份无关） */
 export function entryIdentity(peerId: string, itemId: string, episodeId?: string): string {
   return `${peerId}/${itemId}${episodeId ? `#${episodeId}` : ""}`;
 }

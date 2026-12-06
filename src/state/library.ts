@@ -5,13 +5,15 @@
  * 我的片库状态（收藏 + 历史）：纯 localStorage，无网络。
  *
  *  - 收藏 `flow.favorites`：urn 数组，新 → 旧；list / has / toggle。
+ *    **身份按 `addressKey`（评级字母不参与）**：同一条内容换字母（`a` ≡ `u`）只有一个收藏位。
  *  - 历史 `flow.history`：记录数组 `{urn, peerId, title, cover?, type?, at, positionSec}`，
- *    同 urn 去重并置顶，上限 200 条。
+ *    同**身份**去重并置顶（字母不同的同一内容只留一条），上限 200 条。
  *  - `positionSec` 与播放器进度键 `flow.progress:<urn>`（Player/useProgress 写入）取齐：
  *    记录时取「已有值与进度键」的较大者，进片库时 `syncHistoryPositions()` 再同步一次
  *    —— 播放器只写进度键，不回写本文件，两边互不越界。
  */
 import { readProgress } from "../components/Player/useProgress";
+import { addressKey } from "../ppp-addr";
 import { canWriteHistory } from "./mode";
 
 export const FAVORITES_KEY = "flow.favorites";
@@ -42,8 +44,10 @@ export function readFavorites(): string[] {
     const seen = new Set<string>();
     const out: string[] = [];
     for (const u of parsed) {
-      if (typeof u !== "string" || !u || seen.has(u)) continue;
-      seen.add(u);
+      if (typeof u !== "string" || !u) continue;
+      const key = addressKey(u);
+      if (seen.has(key)) continue; // 同一身份（字母不同也算同一条）
+      seen.add(key);
       out.push(u);
     }
     return out;
@@ -61,7 +65,8 @@ function writeFavorites(list: string[]): void {
 }
 
 export function hasFavorite(urn: string): boolean {
-  return readFavorites().includes(urn);
+  const key = addressKey(urn);
+  return readFavorites().some((u) => addressKey(u) === key);
 }
 
 /** 收藏切换：返回最新列表与本次是否为「加入」 */
@@ -70,8 +75,9 @@ export function toggleFavorite(urn: string): {
   added: boolean;
 } {
   const cur = readFavorites();
-  if (cur.includes(urn)) {
-    const list = cur.filter((u) => u !== urn);
+  const key = addressKey(urn);
+  if (cur.some((u) => addressKey(u) === key)) {
+    const list = cur.filter((u) => addressKey(u) !== key);
     writeFavorites(list);
     return { list, added: false };
   }
@@ -152,7 +158,8 @@ export function recordHistory(rec: {
   // 写入闸（红线）：无痕 / 隐藏态零写入 —— 不读旧历史、不落任何键
   if (!canWriteHistory()) return [];
   const list = readLibHistory();
-  const prev = list.find((r) => r.urn === rec.urn);
+  const key = addressKey(rec.urn);
+  const prev = list.find((r) => addressKey(r.urn) === key);
   const positionSec = Math.max(prev?.positionSec ?? 0, readProgress(rec.urn));
   const next: HistoryRecord = {
     urn: rec.urn,
@@ -163,7 +170,7 @@ export function recordHistory(rec: {
     at: Date.now(),
     positionSec,
   };
-  const out = [next, ...list.filter((r) => r.urn !== rec.urn)].slice(
+  const out = [next, ...list.filter((r) => addressKey(r.urn) !== key)].slice(
     0,
     LIB_HISTORY_LIMIT,
   );

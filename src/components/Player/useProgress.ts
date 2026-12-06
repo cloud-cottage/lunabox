@@ -2,11 +2,13 @@
 // Copyright (C) 2026 流播 LunaBox contributors
 
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { addressKey } from "../../ppp-addr";
 import { canWriteProgress } from "../../state/mode";
 
 /**
  * 播放进度：媒体事件 → 本地状态 + localStorage 落盘。
- * 进度键：`flow.progress:<urn>`，urn 形如 `ppp://peer/item#ep`。
+ * 进度键：`flow.progress:<addressIdentity>`（**评级字母不进键**：`ppp://a/…` 与 `ppp://u/…`
+ * 看的是同一个进度；契约 §3.3 步骤 5）。旧实现按整串 urn 做键，读取时兼容回退一次。
  * 落盘时机：每 5s（timeupdate 节流）· 暂停时 · 切集时（旧集先存）· 卸载时。
  * 进入同一 urn：有进度 → seek 回 + 一次性提示「已从上次位置继续」（3s 自动消失）；
  * 无进度 → 归零（跨集不沿用上一集时间）。
@@ -20,12 +22,17 @@ const SAVE_INTERVAL_SEC = 5;
 const RESUME_TOAST_MS = 3000;
 
 export function progressKey(urn: string): string {
+  return `${PROGRESS_PREFIX}${addressKey(urn)}`;
+}
+
+/** 旧键（整串 urn）：仅用于读取回退，不再写入 */
+function legacyProgressKey(urn: string): string {
   return `${PROGRESS_PREFIX}${urn}`;
 }
 
 export function readProgress(urn: string): number {
   try {
-    const raw = localStorage.getItem(progressKey(urn));
+    const raw = localStorage.getItem(progressKey(urn)) ?? localStorage.getItem(legacyProgressKey(urn));
     if (raw === null) return 0;
     const n = Number(raw);
     return Number.isFinite(n) && n > 0 ? n : 0;
