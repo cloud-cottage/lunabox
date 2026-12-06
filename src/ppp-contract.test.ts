@@ -1,18 +1,23 @@
 /**
- * ppp 契约门 —— 与 ppp 仓对齐的三条接口面（2026-12-06）
+ * ppp 契约门 —— 三个解析入口的分工（2026-12-06 修正版，替换上一版）
  *
- * 契约原文（ppp 仓给出）：
+ * 契约（ppp 仓）：
  *
  *   dep:  @ppp0/core @ppp0/runtime @ppp0/hpp-bridge @0.2.0
- *   init: parsePppUri(uri) -> { peerId, itemId, rate, params }
- *   load: 同 hpp 路径；protocol === "ppp" 走同一 loader
- *   gate: rate ∈ {u,v,w,x} = 成人，宿主自行决定是否门禁
  *
- * 本文件只锁「契约表面」：字段名、形态分工、成人字母表。
- * ppp 升版若动了其中任何一条，这里必须红 —— LunaBox 不做兜底、不猜字母、不做兼容层。
+ *   parsePppUri(uri)        -> { peerId, itemId, rate, params }     // 仅条目
+ *   parsePppBatchUri(uri)   -> { srcs, ignoredParams, rate }        // 导入 ?src= 形态
+ *   parsePppImportUri(uri)  -> { url, rate }                        // 导入 <host>/<path> 形态
  *
- * `load` 那条的宿主侧实现（ppp 插件与 hpp 共用一条加载路径、不再判 bad-payload）
- * 由 `deeplink-adult.test.ts` 的「ppp 原生插件：正常接收」守住，这里不重复。
+ *   三者 rate 语义完全一致（字母 a–x，u/v/w/x 为成人）；
+ *   错误：形态与字母不符 → INVALID_URI。
+ *   **不要靠 try/catch 猜形态，先按首段字母判别。**
+ *
+ * 本文件锁「契约表面」：字段名、形态分工、错误码、成人字母表。
+ * ppp 升版若动了其中任何一条，这里必须红 —— LunaBox 不兜底、不猜字母、不做兼容层。
+ *
+ * `load` 那条（ppp 插件与 hpp 共用一条加载路径、不再判 bad-payload）由
+ * `deeplink-adult.test.ts` 的「ppp 原生插件：正常接收」守住，这里不重复。
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -21,7 +26,11 @@ import {
   ITEM_LETTERS,
   RATING_LETTERS,
   isAdultLetter,
+  isPppBatchUri,
+  isPppImportUri,
   matureFromRate,
+  parsePppBatchUri,
+  parsePppImportUri,
   parsePppUri,
   rateClass,
 } from "@ppp0/core";
@@ -29,50 +38,105 @@ import {
 /** 契约点名的四个成人字母：条目 u/v、导入 w/x */
 const ADULT_LETTERS = ["u", "v", "w", "x"] as const;
 
-const parseOk = (uri: string) => parsePppUri(uri);
-const parseErr = (uri: string): string => {
+/** 三入口的标准样本 */
+const ITEM = "ppp://u/bilibili.vod/BV1ABC#2-1";
+const BATCH = "ppp://w?src=https%3A%2F%2Fa.com%2Fs.json";
+const IMPORT_PATH = "ppp://x/a.com/s.json"; // path 形态必须两段：<host>/<path>
+
+const code = (fn: () => unknown): string => {
   try {
-    parsePppUri(uri);
+    fn();
     return "NO-THROW";
   } catch (err) {
     return (err as { code?: string }).code ?? "NO-CODE";
   }
 };
 
-describe("init: parsePppUri 的返回形态（契约四件套 peerId/itemId/rate/params）", () => {
-  it("条目地址给出 peerId + itemId + rate + params", () => {
-    const r = parseOk("ppp://u/bilibili.vod/BV1ABC");
+describe("init: 三个解析入口的返回形态", () => {
+  it("parsePppUri（仅条目）→ peerId / itemId / rate / params", () => {
+    const r = parsePppUri(ITEM);
     expect(r.peerId).toBe("bilibili.vod");
     expect(r.itemId).toBe("BV1ABC");
     expect(r.rate).toBe("u");
     expect(r.params).toEqual({});
+    expect(r.episodeId).toBe("2-1");
+  });
+
+  it("parsePppBatchUri（导入 ?src=）→ srcs / ignoredParams / rate", () => {
+    const r = parsePppBatchUri(BATCH);
+    expect(r.srcs).toEqual(["https://a.com/s.json"]);
+    expect(r.rate).toBe("w");
+    expect(r.ignoredParams).toEqual([]);
+  });
+
+  it("parsePppImportUri（导入 <host>/<path>）→ url / rate", () => {
+    const r = parsePppImportUri(IMPORT_PATH);
+    expect(r.url).toBe("https://a.com/s.json");
+    expect(r.rate).toBe("x");
   });
 
   it("peerId 小写化、itemId 大小写保真（BV 号 / sha 不能被折）", () => {
-    const r = parseOk("ppp://a/MyPeer/bv1AbC");
+    const r = parsePppUri("ppp://a/MyPeer/bv1AbC");
     expect(r.peerId).toBe("mypeer");
     expect(r.itemId).toBe("bv1AbC");
   });
 
-  it("分集进 episodeId，不塞进 params", () => {
-    const r = parseOk("ppp://u/bilibili.vod/BV1ABC#2-1");
-    expect(r.episodeId).toBe("2-1");
-    expect(r.params).toEqual({});
-  });
-
-  it("未知参数落 ignoredParams，不污染 params（宿主不得把 ignoredParams 当业务参数）", () => {
-    const r = parseOk("ppp://a/peer/1?ref=x");
+  it("条目未知参数只进 ignoredParams，不污染 params", () => {
+    const r = parsePppUri("ppp://a/peer/1?ref=x");
     expect(r.params).toEqual({});
     expect(r.ignoredParams).toEqual(["ref"]);
   });
+});
+
+describe("互斥: 喂错形态一律 INVALID_URI（不靠 try/catch 猜）", () => {
+  it("条目地址喂给两个导入解析器 ⇒ 双双 INVALID_URI", () => {
+    expect(code(() => parsePppBatchUri(ITEM))).toBe("INVALID_URI");
+    expect(code(() => parsePppImportUri(ITEM))).toBe("INVALID_URI");
+  });
+
+  it("导入 ?src= 喂给条目 / path 解析器 ⇒ 双双 INVALID_URI", () => {
+    expect(code(() => parsePppUri(BATCH))).toBe("INVALID_URI");
+    expect(code(() => parsePppImportUri(BATCH))).toBe("INVALID_URI");
+  });
+
+  it("导入 <host>/<path> 喂给条目 / ?src= 解析器 ⇒ 双双 INVALID_URI", () => {
+    expect(code(() => parsePppUri(IMPORT_PATH))).toBe("INVALID_URI");
+    expect(code(() => parsePppBatchUri(IMPORT_PATH))).toBe("INVALID_URI");
+  });
 
   it("裸地址 / 大写字母一律 INVALID_URI —— 不折叠、不猜测、不给兼容层", () => {
-    expect(parseErr("ppp://peer/1")).toBe("INVALID_URI");
-    expect(parseErr("ppp://U/peer/1")).toBe("INVALID_URI");
+    expect(code(() => parsePppUri("ppp://peer/1"))).toBe("INVALID_URI");
+    expect(code(() => parsePppUri("ppp://U/peer/1"))).toBe("INVALID_URI");
   });
 });
 
-describe("gate: 成人只由 rate ∈ {u,v,w,x} 决定", () => {
+describe("判别: 先按首段字母 + 形态判别器，再进对应解析器", () => {
+  it("isPppBatchUri / isPppImportUri 对三个样本的判别矩阵与契约一致", () => {
+    const matrix: Array<[string, boolean, boolean]> = [
+      [BATCH, true, false],
+      [IMPORT_PATH, false, true],
+      [ITEM, false, false], // 条目：两个导入判别器都为 false
+    ];
+    for (const [uri, batch, importPath] of matrix) {
+      expect(isPppBatchUri(uri)).toBe(batch);
+      expect(isPppImportUri(uri)).toBe(importPath);
+    }
+  });
+
+  it("导入字母两形态都归导入，条目字母两形态都不归（字母表 12+12 不相交）", () => {
+    expect(ITEM_LETTERS.filter((l: string) => IMPORT_LETTERS.includes(l))).toEqual([]);
+    for (const letter of ITEM_LETTERS) {
+      expect(isPppBatchUri(`ppp://${letter}?src=https%3A%2F%2Fa.com%2Fs.json`)).toBe(false);
+      expect(isPppImportUri(`ppp://${letter}/a.com/s.json`)).toBe(false);
+    }
+    for (const letter of IMPORT_LETTERS) {
+      expect(isPppBatchUri(`ppp://${letter}?src=https%3A%2F%2Fa.com%2Fs.json`)).toBe(true);
+      expect(isPppImportUri(`ppp://${letter}/a.com/s.json`)).toBe(true);
+    }
+  });
+});
+
+describe("gate: 成人只由 rate ∈ {u,v,w,x} 决定，三入口语义一致", () => {
   it("24 个评级字母里，判成人恰好是 u/v/w/x —— 一个不多一个不少", () => {
     const adult = RATING_LETTERS.filter((letter) => matureFromRate(letter));
     expect(adult.sort()).toEqual([...ADULT_LETTERS].sort());
@@ -102,12 +166,24 @@ describe("gate: 成人只由 rate ∈ {u,v,w,x} 决定", () => {
     expect(isAdultLetter("")).toBe(false);
   });
 
-  it("字母表分工：条目 12 + 导入 12、互不相交；成人字母条目占 u/v、导入占 w/x", () => {
+  it("三个入口给出的 rate 语义相同：u/v/w/x ⇒ 成人，a/c ⇒ 非成人", () => {
+    expect(matureFromRate(parsePppUri("ppp://u/peer/1").rate)).toBe(true);
+    expect(matureFromRate(parsePppUri("ppp://v/peer/1").rate)).toBe(true);
+    expect(
+      matureFromRate(parsePppBatchUri("ppp://w?src=https%3A%2F%2Fa.com%2Fs.json").rate),
+    ).toBe(true);
+    expect(matureFromRate(parsePppImportUri("ppp://x/a.com/s.json").rate)).toBe(true);
+    expect(matureFromRate(parsePppUri("ppp://a/peer/1").rate)).toBe(false);
+    expect(
+      matureFromRate(parsePppBatchUri("ppp://c?src=https%3A%2F%2Fa.com%2Fs.json").rate),
+    ).toBe(false);
+  });
+
+  it("字母表分工：条目 12 + 导入 12；成人字母条目占 u/v、导入占 w/x", () => {
     expect(ITEM_LETTERS).toHaveLength(12);
     expect(IMPORT_LETTERS).toHaveLength(12);
-    expect(ITEM_LETTERS.filter((l) => IMPORT_LETTERS.includes(l))).toEqual([]);
-    expect(ITEM_LETTERS.filter((l) => matureFromRate(l))).toEqual(["u", "v"]);
-    expect(IMPORT_LETTERS.filter((l) => matureFromRate(l))).toEqual(["w", "x"]);
+    expect(ITEM_LETTERS.filter((l: string) => matureFromRate(l))).toEqual(["u", "v"]);
+    expect(IMPORT_LETTERS.filter((l: string) => matureFromRate(l))).toEqual(["w", "x"]);
   });
 });
 

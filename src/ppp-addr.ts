@@ -16,6 +16,8 @@
 import {
   isImportLetter,
   isItemLetter,
+  isPppBatchUri,
+  isPppImportUri,
   isRatingLetter,
   matureFromRate,
   parsePppBatchUri,
@@ -25,6 +27,17 @@ import {
   rateClass,
   type RatingClassKey,
 } from "@ppp0/core";
+
+/** 导入地址拆解结果（两种导入形态归一） */
+export type ImportAddr = {
+  /** 评级字母（导入字母 `c`–`x`；`w`/`x` = 成人） */
+  rate: string;
+  /** 兼容别名（旧字段名，值同 `rate`） */
+  letter: string;
+  /** 待导入的源地址（query 形态可 1–5 条；path 形态恒 1 条） */
+  src: string[];
+  adult: boolean;
+};
 
 export type EntryAddr = {
   /** 评级字母（`a`–`x` 中的条目字母；v1.0.4 单一口径字段名 = `rate`） */
@@ -142,23 +155,23 @@ export function bareToEntryUri(bare: string, adult = false): string | null {
 }
 
 /**
- * 导入地址拆解（path 形态 `ppp://<导入字母>/<host>/<path>` 或 query 形态 `ppp://<导入字母>?src=…`）。
- * v1.0.4：两个解析器的字母字段都叫 `rate`；`matureFromRate(rate)` 判成人。
+ * 导入地址拆解（**先按首段字母判别形态，不用 try/catch 猜**）：
+ *   `ppp://<导入字母>?src=…`        → `parsePppBatchUri()` → `{ srcs, ignoredParams, rate }`
+ *   `ppp://<导入字母>/<host>/<path>` → `parsePppImportUri()` → `{ url, rate }`
+ * 字母与形态不符 / 非法地址 ⇒ `null`（契约语义：INVALID_URI）。
+ * 两个解析器与条目解析器的 `rate` 语义完全一致，成人一律 `matureFromRate(rate)`。
  */
-export function parseImportUri(
-  input: string,
-): { rate: string; letter: string; src: string[]; adult: boolean } | null {
-  const rate = firstLetter(input);
-  if (!isImportLetter(rate)) return null;
-  try {
-    if (/^ppp:\/\/[a-z]\//i.test(input)) {
-      const parsed = parsePppImportUri(input) as { url: string; rate: string };
-      return { rate: parsed.rate, letter: parsed.rate, src: [parsed.url], adult: matureFromRate(parsed.rate) };
-    }
-    const parsed = parsePppBatchUri(input) as { srcs: string[]; rate?: string };
-    const r = (parsed.rate ?? rate).toLowerCase();
-    return { rate: r, letter: r, src: parsed.srcs, adult: matureFromRate(r) };
-  } catch {
-    return null;
+export function parseImportUri(input: string): ImportAddr | null {
+  const letter = firstLetter(input);
+  if (!isImportLetter(letter)) return null; // 首段不是导入字母 ⇒ 压根不是导入地址
+
+  if (isPppBatchUri(input)) {
+    const parsed = parsePppBatchUri(input);
+    return { rate: parsed.rate, letter: parsed.rate, src: parsed.srcs, adult: matureFromRate(parsed.rate) };
   }
+  if (isPppImportUri(input)) {
+    const parsed = parsePppImportUri(input);
+    return { rate: parsed.rate, letter: parsed.rate, src: [parsed.url], adult: matureFromRate(parsed.rate) };
+  }
+  return null; // 形态与字母不符
 }
