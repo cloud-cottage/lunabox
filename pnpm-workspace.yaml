@@ -4,8 +4,5 @@ packages:
 allowBuilds:
   esbuild: true
 
-# M2b：@ppp/* 三包以 file: 引入；它们的 dependencies 写的是 workspace:*，
-# pnpm 12 不再读 package.json 的 pnpm.overrides，故在此把 workspace:* 指回本地三包。
-overrides:
-  "@ppp/core": "file:../ppp/packages/core"
-  "@ppp/hpp-bridge": "file:../ppp/packages/hpp-bridge"
+# @ppp/* 已 vendor 进 vendor/ppp/（AGPL-3.0-only，与主仓同许可），
+# 三包内部用 file:../core 互相引用，不再需要 workspace:* 的 overrides。

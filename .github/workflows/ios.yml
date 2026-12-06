@@ -5,11 +5,8 @@ name: iOS build
 # 本机没有 Xcode（brew 的 xcode cask 已下架，App Store 渠道也不通），iOS 一律走 GitHub
 # 托管的 macOS runner：runner 自带 Xcode，无需本地安装。
 #
-# 前置条件（两条，缺一不可）：
-#   1. 仓库 Secret `PPP_TOKEN`：@ppp/{core,runtime,hpp-bridge} 以 `file:../ppp/packages/*`
-#      引入，是私有依赖（co-drink/ppp，CC BY-NC-SA 4.0，不能 vendor 进本仓做 AGPL 再许可）。
-#      CI 用该 token 把 ppp checkout 到与 lunabox 同级的 `ppp/`，`file:../ppp` 才解析得到。
-#   2. 产物是**未签名 IPA**：上真机 / TestFlight 仍需 Apple 开发者账号签名（见 README「iOS」）。
+# @ppp/* 已随仓入库（vendor/ppp/，AGPL-3.0-only），本仓自包含 → CI 不需要任何私有凭据。
+# 产物是**未签名 IPA**：上真机 / TestFlight 仍需 Apple 开发者账号签名（见 README「iOS」）。
 on:
   workflow_dispatch:
   push:
@@ -26,13 +23,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: lunabox
-
-      - name: Checkout ppp（私有依赖 file:../ppp）
-        uses: actions/checkout@v4
-        with:
-          repository: co-drink/ppp
-          token: ${{ secrets.PPP_TOKEN }}
-          path: ppp
 
       - uses: pnpm/action-setup@v4
         with:
