@@ -4,23 +4,19 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  '@ppp0/core': file:../ppp/packages/core
-  '@ppp0/hpp-bridge': file:../ppp/packages/hpp-bridge
-
 importers:
 
   .:
     dependencies:
       '@ppp0/core':
-        specifier: file:../ppp/packages/core
-        version: file:../ppp/packages/core
+        specifier: ^0.2.0
+        version: 0.2.0
       '@ppp0/hpp-bridge':
-        specifier: file:../ppp/packages/hpp-bridge
-        version: file:../ppp/packages/hpp-bridge
+        specifier: ^0.2.0
+        version: 0.2.0
       '@ppp0/runtime':
-        specifier: file:../ppp/packages/runtime
-        version: file:../ppp/packages/runtime
+        specifier: ^0.2.0
+        version: 0.2.0
       '@tauri-apps/api':
         specifier: ^2.1.1
         version: 2.13.0
@@ -301,14 +297,14 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@ppp0/core@file:../ppp/packages/core':
-    resolution: {directory: ../ppp/packages/core, type: directory}
+  '@ppp0/core@0.2.0':
+    resolution: {integrity: sha512-W77k3sLkC8uK456M8W4NiRWYMFBXHejRJg6l5kWuZ8Jbceop1cfMk4jZITdOQ7vRKBOmfTRwXpYVFtb1PF0cbQ==}
 
-  '@ppp0/hpp-bridge@file:../ppp/packages/hpp-bridge':
-    resolution: {directory: ../ppp/packages/hpp-bridge, type: directory}
+  '@ppp0/hpp-bridge@0.2.0':
+    resolution: {integrity: sha512-F6xUzAOiMcsMZlztug9My1ElObV4X5Wta+Zfwtq58XhrtRjxX4nShDCL8qqLXS1T6ur3l4zQ+qWrvDX7D2WeXw==}
 
-  '@ppp0/runtime@file:../ppp/packages/runtime':
-    resolution: {directory: ../ppp/packages/runtime, type: directory}
+  '@ppp0/runtime@0.2.0':
+    resolution: {integrity: sha512-VJTUfZRCz8Ro6x1YzAzLNuv5r2lNzNuyf9d9VpVEjMmUnHfNnGzK028jRMY4926xXrWeL8GZEbCtFmLGoaWLSQ==}
 
   '@rolldown/pluginutils@1.0.0-beta.27':
     resolution: {integrity: sha512-+d0F4MKMCbeVUJwG96uQ4SgAznZNSq93I3V+9NHA4OpvqG8mRCpGdKmK8l/dl02h2CCDHwW2FqilnTyDcAnqjA==}
@@ -1077,16 +1073,16 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@ppp0/core@file:../ppp/packages/core': {}
+  '@ppp0/core@0.2.0': {}
 
-  '@ppp0/hpp-bridge@file:../ppp/packages/hpp-bridge':
+  '@ppp0/hpp-bridge@0.2.0':
     dependencies:
-      '@ppp0/core': file:../ppp/packages/core
+      '@ppp0/core': 0.2.0
 
-  '@ppp0/runtime@file:../ppp/packages/runtime':
+  '@ppp0/runtime@0.2.0':
     dependencies:
-      '@ppp0/core': file:../ppp/packages/core
-      '@ppp0/hpp-bridge': file:../ppp/packages/hpp-bridge
+      '@ppp0/core': 0.2.0
+      '@ppp0/hpp-bridge': 0.2.0
 
   '@rolldown/pluginutils@1.0.0-beta.27': {}
 

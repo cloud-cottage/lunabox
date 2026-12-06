@@ -11,9 +11,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ppp0/core": "file:../ppp/packages/core",
-    "@ppp0/hpp-bridge": "file:../ppp/packages/hpp-bridge",
-    "@ppp0/runtime": "file:../ppp/packages/runtime",
+    "@ppp0/core": "^0.2.0",
+    "@ppp0/hpp-bridge": "^0.2.0",
+    "@ppp0/runtime": "^0.2.0",
     "@tauri-apps/api": "^2.1.1",
     "@tauri-apps/plugin-deep-link": "^2.6.3",
     "hls.js": "^1.5.17",
