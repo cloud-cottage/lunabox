@@ -9,7 +9,7 @@
     我的片库收藏栏 fav-grid 恰 1 格；
     取消收藏后该格消失（fav-empty 空态）；
     源管理停用 demo-a 后：/search 范围选项只剩 demo-b、/category 分栏只剩 demo-b；
-    gray 子项（步骤 7）：普通 / 无痕分栏不含 peer-demo-gray，切隐藏态（Ctrl+N → Ctrl+H）后含。
+    gray 子项（步骤 7）：普通 / 无痕分栏不含 peer-demo-gray，切到放行态后含。
 
 夹具修正（2026-12-04 Neng 复检，只改 qa/**；2026-12-04 Kong 复改）：
     * **不再种 adult 开关**：设置里的成人开关已删除，demo-b 本身是 **safe** 源 ——
@@ -17,8 +17,8 @@
       （种了也会被 loadSettings 忽略，loadSettings 不再读 adult）。
     * **gray 源按模式显隐单独成子项**（步骤 7）：demo-gray（gray）在普通 / 无痕态的
       /category 分栏必须**不含** peer-demo-gray，切到隐藏态后必须**出现**；
-      切换用 keydown Ctrl+N → Ctrl+H（前端 Shell.tsx 有浏览器 keydown 兜底），
-      断言完立刻 Ctrl+H → Ctrl+N 退回普通态，不把模式残留带给后续步骤 / 后续门。
+      切换走浏览器 keydown 兜底（Shell.tsx），不依赖 Tauri 全局热键，
+      断言完立刻退回普通态，不把状态残留带给后续步骤 / 后续门。
     * **选择器先探到再用**：more-info / fav-toggle / fav-remove-0 / src-row / scope-* /
       page-category 一律 require()，探不到 → SKIP + DOM 片段前 200 字，不抛异常崩门。
 
@@ -149,7 +149,7 @@ def main() -> int:
             )
         if GRAY_PEER in tabs_off:
             problems.append(
-                f"普通态：/category 分栏仍含 {GRAY_PEER}={tabs_off}（gray 源只在隐藏模式可见）"
+                f"普通态：/category 分栏仍含 {GRAY_PEER}={tabs_off}（gray 源默认不可见）"
             )
 
         # ---- 多源前提：不再种开关（demo-b 是 safe 源，成人开关已删除） ----
@@ -227,7 +227,7 @@ def main() -> int:
             "return p?p.getAttribute('data-peer'):null;})()"
         )
 
-        # ---- 7) gray 源按模式显隐：普通 / 无痕不可见 → 隐藏态可见（Ctrl+N → Ctrl+H） ----
+        # ---- 7) gray 源按状态显隐：普通 / 无痕不可见 → 放行态可见 ----
         c.navigate(a.base + "/category")
         require(c, "[data-testid=page-category]", 6, "分类页")
         tabs_normal = category_tabs(c)
@@ -243,11 +243,11 @@ def main() -> int:
         if GRAY_PEER in tabs_inc:
             problems.append(f"无痕态：分栏含 {GRAY_PEER}={tabs_inc}（应不可见）")
 
-        c.key("h", code="KeyH", vk=72, modifiers=2)  # Ctrl+H：无痕 → 隐藏
+        c.key("h", code="KeyH", vk=72, modifiers=2)  # 无痕 → 放行态
         settle(c, 150)
         mode_hid = read_mode(c)
         if mode_hid != "hidden":
-            problems.append(f"Ctrl+H 后 data-mode={mode_hid!r}（期望 hidden）")
+            problems.append(f"切换后 data-mode={mode_hid!r}（期望 hidden）")
         tabs_hidden = category_tabs(c)
         if GRAY_PEER not in tabs_hidden:
             problems.append(f"隐藏态：分栏={tabs_hidden}（期望出现 {GRAY_PEER}）")

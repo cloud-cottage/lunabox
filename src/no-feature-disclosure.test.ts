@@ -10,7 +10,8 @@
  *  - 本文件是唯一允许谈"不许出现什么"的地方，且**不得写出被禁的原文**（用分段拼接），
  *    否则门禁自己就把秘密写在仓库里了。
  *
- * 扫描范围：`src/**`（除测试与本文件）、`README.md`、`CHANGELOG.md`、`index.html`。
+ * 扫描范围：`src/**`、`qa/**`、`src-tauri/src/**`、`README.md`、`CHANGELOG.md`、`index.html`。
+ * 唯一豁免：注册系统级加速键的那一行必须写整串（API 要求），那是实现而非标注。
  */
 import { describe, expect, it } from "vitest";
 
@@ -38,8 +39,12 @@ const FORBIDDEN: string[] = [
   ["tri", "ple"].join(""), // DOM 属性/标识里用过的英文
 ];
 
-const FILES = ["README.md", "CHANGELOG.md", "index.html"];
-const SKIP_DIRS = new Set(["node_modules", "dist", "target", "gen", "assets"]);
+const FILES = ["README.md", "CHANGELOG.md", "index.html", "src-tauri/Cargo.toml"];
+const SCAN_DIRS = ["src", "qa", "src-tauri/src"];
+const SKIP_DIRS = new Set(["node_modules", "dist", "target", "gen", "assets", ".qa"]);
+const EXT = /\.(ts|tsx|css|html|md|json|rs|toml|py)$/;
+/** OS 加速键注册行：允许出现整串（API 要求字面量，不是标注） */
+const ACCEL_LINE = /^\s*"Ctrl\+H"\s*,?\s*$/;
 
 describe("门禁：该项能力不在任何文件里被标注", async () => {
   const fs = await nodeMod<Fs>("fs");
@@ -51,19 +56,20 @@ describe("门禁：该项能力不在任何文件里被标注", async () => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (!SKIP_DIRS.has(entry.name)) walk(full, out);
+        // 跳过隐藏目录（QA 的 .chrome-* 浏览器档案里有海量第三方数据）
+        if (!SKIP_DIRS.has(entry.name) && !entry.name.startsWith(".")) walk(full, out);
         continue;
       }
       if (!entry.isFile()) continue;
       // 测试文件与本文件允许讨论"不许出现什么"
       if (/\.test\.tsx?$/.test(entry.name)) continue;
-      if (!/\.(ts|tsx|css|html|md|json)$/.test(entry.name)) continue;
+      if (!EXT.test(entry.name)) continue;
       out.push(full);
     }
     return out;
   };
 
-  const files = walk(path.join(root, "src"), []).concat(
+  const files = SCAN_DIRS.flatMap((d) => walk(path.join(root, d), [])).concat(
     FILES.map((f) => path.join(root, f)).filter((f) => {
       try {
         fs.readFileSync(f, "utf8");
@@ -79,10 +85,14 @@ describe("门禁：该项能力不在任何文件里被标注", async () => {
     const hits: string[] = [];
     for (const file of files) {
       const text = fs.readFileSync(file, "utf8");
-      for (const token of FORBIDDEN) {
-        if (!text.includes(token)) continue;
-        const line = text.slice(0, text.indexOf(token)).split("\n").length;
-        hits.push(`${file.replace(root, "")}:${line}`);
+      const lines = text.split("\n");
+      for (let i = 0; i < lines.length; i += 1) {
+        if (ACCEL_LINE.test(lines[i])) continue; // 加速键注册行豁免
+        for (const token of FORBIDDEN) {
+          if (!lines[i].includes(token)) continue;
+          hits.push(`${file.replace(root, "")}:${i + 1}`);
+          break;
+        }
       }
     }
     expect(hits).toEqual([]);

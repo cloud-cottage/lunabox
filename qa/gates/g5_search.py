@@ -10,7 +10,7 @@
     综合（all）首栏合并卡 badge = 「2 个来源」。
 
 数据事实（src/fixtures/browse.ts）：
-    可搜源 demo-a / demo-b（**demo-b = safe**，Kevin 裁决：成人内容默认开启、gray 源只在隐藏模式显示）；
+    可搜源 demo-a / demo-b（**demo-b = safe**，成人内容默认开启、gray 源默认不显示）；
     搜「示例剧集」两源都命中同名同 type 条目 → 合并卡；
     demo-b 缺 num%6==0 的 4 条，所以合并卡既有 2 来源也有 1 来源（断言存在 2 来源即可）。
     gray 源 demo-gray 在普通态不可见，不会进可搜集合 /合并卡。
@@ -106,7 +106,7 @@ def main() -> int:
         c.set_viewport(1280, 800)
         c.navigate(a.base + "/")
         storage_reset(c)
-        # 多源门不再种开关：demo-b 本身是 safe 源（成人开关已删除，gray 源只在隐藏模式可见）
+        # 多源门不再种开关：demo-b 本身是 safe 源（成人开关已删除，gray 源默认不可见）
 
         # ---- 1) 历史：22 条（首尾同词）→ 界面 20 条、去重置顶 ----
         hist = ["顶置词"] + ["词%02d" % i for i in range(1, 21)] + ["顶置词"]  # 22 条

@@ -28,7 +28,7 @@ percent-encoding = "2"
 # 前端 fetch 的 Rust 侧替代（proxy_fetch）回传二进制体用；lock 里已有 0.21，无新增下载
 base64 = "0.21"
 rand = "0.8"
-# 全局热键（Ctrl+Q/N/H，失焦也生效）：老板键 + 无痕/隐藏模式切换的原生入口。
+# 全局热键（失焦也生效）：老板键 + 无痕 / 第三态切换的原生入口。
 # 只此一个新依赖；v2 与 tauri 2.13 匹配（本 crate 要求 tauri ^2.12）。
 tauri-plugin-global-shortcut = { version = "2" }
 # ppp:// 深链（一键导入源）：注册 URL scheme + macOS Apple Event 收 URL。

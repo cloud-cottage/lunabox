@@ -368,7 +368,7 @@ pub fn run() {
 
             #[cfg(desktop)]
             {
-                // —— 全局热键（应用失焦也生效）：Ctrl+Q 老板键 / Ctrl+N 无痕 / Ctrl+H 隐藏 ——
+                // —— 全局热键（应用失焦也生效）：老板键 / 无痕 / 第三态 ——
                 app.manage(BossState::default());
                 let mut registered: Vec<&'static str> = Vec::new();
                 let mut failed: Vec<&'static str> = Vec::new();
@@ -407,11 +407,11 @@ pub fn run() {
                     &mut failed,
                 );
 
-                // Ctrl+H：固定键（隐藏模式唯一键盘入口，不进设置页）；只转发事件，不改窗口。
+                // 固定键：不进设置页；只转发事件，不改窗口。
                 register_hotkey(
                     app.handle(),
                     "Ctrl+H",
-                    "Ctrl+H(hidden)",
+                    "hidden",
                     |app, _shortcut, event| {
                         if event.state == ShortcutState::Pressed {
                             let boss_hidden = app
