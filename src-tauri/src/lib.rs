@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 use tauri::{Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
+#[cfg(desktop)]
 use tauri_plugin_global_shortcut::{
     GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState, ShortcutWrapper,
 };
@@ -235,6 +236,7 @@ fn boss_toggle(app: &tauri::AppHandle, state: &BossState) {
 }
 
 /// 注册一条全局热键；失败只 `eprintln!` 一行并降级为「快捷键不可用」，绝不 panic。
+#[cfg(desktop)]
 fn register_hotkey<R, S, F>(
     app: &tauri::AppHandle<R>,
     accel: S,
@@ -260,31 +262,67 @@ fn register_hotkey<R, S, F>(
 /// 截图落地（前端 canvas 出 PNG → base64 → 这里解码写盘）。
 /// 目标固定 `~/Pictures/LunaBox/LunaBox-<unix>.png`，返回绝对路径给前端回显。
 #[tauri::command]
-fn save_screenshot(data_b64: String) -> Result<String, String> {
-    use base64::{engine::general_purpose::STANDARD, Engine as _};
+fn save_screenshot(app: tauri::AppHandle, data_b64: String) -> Result<String, String> {
+    #[cfg(mobile)]
+    {
+        // iOS/Android 沙盒里没有 ~/Pictures：落应用数据目录，由前端提示实际路径
+        let dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| format!("data dir: {e}"))?
+            .join("screenshots");
+        return write_screenshot(&dir, &data_b64);
+    }
+    #[cfg(desktop)]
+    {
+        let _ = &app;
+        write_screenshot_impl_desktop(&data_b64)
+    }
+}
 
-    let bytes = STANDARD
-        .decode(data_b64.as_bytes())
-        .map_err(|e| format!("base64: {e}"))?;
-    let home = std::env::var("HOME").map_err(|_| "no HOME".to_string())?;
-    let dir = std::path::Path::new(&home).join("Pictures").join("LunaBox");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("mkdir: {e}"))?;
+/// 写盘 + 返回绝对路径（桌面 ~/Pictures/LunaBox，移动端 app_data/screenshots 共用）
+fn write_screenshot(dir: &std::path::Path, data_b64: &str) -> Result<String, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("mkdir: {e}"))?;
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let path = dir.join(format!("LunaBox-{ts}.png"));
-    std::fs::write(&path, bytes).map_err(|e| format!("write: {e}"))?;
+    let decoded = base64_decode(data_b64)?;
+    std::fs::write(&path, decoded).map_err(|e| format!("write: {e}"))?;
     Ok(path.to_string_lossy().to_string())
 }
 
+#[cfg(desktop)]
+fn write_screenshot_impl_desktop(data_b64: &str) -> Result<String, String> {
+    // 保留原有桌面行为：固定 ~/Pictures/LunaBox/
+    let home = std::env::var("HOME").map_err(|e| format!("HOME: {e}"))?;
+    let dir = std::path::Path::new(&home).join("Pictures").join("LunaBox");
+    write_screenshot(&dir, data_b64)
+}
+
+#[cfg(any(mobile, desktop))]
+fn base64_decode(data_b64: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD
+        .decode(data_b64)
+        .map_err(|e| format!("base64: {e}"))
+}
+
+/// 桌面 `main` 与移动端（iOS/Android）共用同一入口：Tauri 2 移动端要求
+/// `mobile_entry_point` 宏生成 `start_app`，桌面端忽略该属性。
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(
+    let mut builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 // 三组热键在下方 setup 里逐条注册（便于逐条降级），这里只挂统一分发器。
                 .build(),
-        )
+        );
+    }
+    builder
         // ppp:// 深链：macOS 由 tauri-cli 按 plugins.deep-link.desktop.schemes 写 Info.plist；
         // 这里挂插件本体（RunEvent::Opened → `current` + `deep-link://new-url` 事件）。
         .plugin(tauri_plugin_deep_link::init())
@@ -325,76 +363,79 @@ pub fn run() {
             println!("[proxy] FlowPlayer media proxy listening on 127.0.0.1:{port}");
             app.manage(ProxyHandle { port, token });
 
-            // —— 全局热键（应用失焦也生效）：Ctrl+Q 老板键 / Ctrl+N 无痕 / Ctrl+H 隐藏 ——
-            app.manage(BossState::default());
-            let mut registered: Vec<&'static str> = Vec::new();
-            let mut failed: Vec<&'static str> = Vec::new();
+            #[cfg(desktop)]
+            {
+                // —— 全局热键（应用失焦也生效）：Ctrl+Q 老板键 / Ctrl+N 无痕 / Ctrl+H 隐藏 ——
+                app.manage(BossState::default());
+                let mut registered: Vec<&'static str> = Vec::new();
+                let mut failed: Vec<&'static str> = Vec::new();
 
-            // Ctrl+Q：动作在 Rust 侧完成（hide/show + Dock 图标），再把当前态告诉前端。
-            register_hotkey(
-                app.handle(),
-                "Ctrl+Q",
-                "Ctrl+Q(boss)",
-                |app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
-                        if let Some(state) = app.try_state::<BossState>() {
-                            boss_toggle(app, &state);
+                // Ctrl+Q：动作在 Rust 侧完成（hide/show + Dock 图标），再把当前态告诉前端。
+                register_hotkey(
+                    app.handle(),
+                    "Ctrl+Q",
+                    "Ctrl+Q(boss)",
+                    |app, _shortcut, event| {
+                        if event.state == ShortcutState::Pressed {
+                            if let Some(state) = app.try_state::<BossState>() {
+                                boss_toggle(app, &state);
+                            }
                         }
-                    }
-                },
-                &mut registered,
-                &mut failed,
-            );
-
-            // Ctrl+N：只转发事件，不改窗口；静音/模式状态由前端负责。
-            register_hotkey(
-                app.handle(),
-                "Ctrl+N",
-                "Ctrl+N(incognito)",
-                |app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
-                        let boss_hidden = app
-                            .try_state::<BossState>()
-                            .map(|s| s.current())
-                            .unwrap_or(false);
-                        emit_mode_action(app, "incognito", boss_hidden);
-                    }
-                },
-                &mut registered,
-                &mut failed,
-            );
-
-            // Ctrl+H：固定键（隐藏模式唯一键盘入口，不进设置页）；只转发事件，不改窗口。
-            register_hotkey(
-                app.handle(),
-                "Ctrl+H",
-                "Ctrl+H(hidden)",
-                |app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
-                        let boss_hidden = app
-                            .try_state::<BossState>()
-                            .map(|s| s.current())
-                            .unwrap_or(false);
-                        emit_mode_action(app, "hidden", boss_hidden);
-                    }
-                },
-                &mut registered,
-                &mut failed,
-            );
-
-            if failed.is_empty() {
-                println!("[hotkey] registered: {}", registered.join(" "));
-            } else if registered.is_empty() {
-                eprintln!(
-                    "[hotkey] registered: (none) — 快捷键不可用: {}",
-                    failed.join(" ")
+                    },
+                    &mut registered,
+                    &mut failed,
                 );
-            } else {
-                println!("[hotkey] registered: {}", registered.join(" "));
-                eprintln!(
-                    "[hotkey] 快捷键不可用: {}（其余已注册）",
-                    failed.join(" ")
+
+                // Ctrl+N：只转发事件，不改窗口；静音/模式状态由前端负责。
+                register_hotkey(
+                    app.handle(),
+                    "Ctrl+N",
+                    "Ctrl+N(incognito)",
+                    |app, _shortcut, event| {
+                        if event.state == ShortcutState::Pressed {
+                            let boss_hidden = app
+                                .try_state::<BossState>()
+                                .map(|s| s.current())
+                                .unwrap_or(false);
+                            emit_mode_action(app, "incognito", boss_hidden);
+                        }
+                    },
+                    &mut registered,
+                    &mut failed,
                 );
+
+                // Ctrl+H：固定键（隐藏模式唯一键盘入口，不进设置页）；只转发事件，不改窗口。
+                register_hotkey(
+                    app.handle(),
+                    "Ctrl+H",
+                    "Ctrl+H(hidden)",
+                    |app, _shortcut, event| {
+                        if event.state == ShortcutState::Pressed {
+                            let boss_hidden = app
+                                .try_state::<BossState>()
+                                .map(|s| s.current())
+                                .unwrap_or(false);
+                            emit_mode_action(app, "hidden", boss_hidden);
+                        }
+                    },
+                    &mut registered,
+                    &mut failed,
+                );
+
+                if failed.is_empty() {
+                    println!("[hotkey] registered: {}", registered.join(" "));
+                } else if registered.is_empty() {
+                    eprintln!(
+                        "[hotkey] registered: (none) — 快捷键不可用: {}",
+                        failed.join(" ")
+                    );
+                } else {
+                    println!("[hotkey] registered: {}", registered.join(" "));
+                    eprintln!(
+                        "[hotkey] 快捷键不可用: {}（其余已注册）",
+                        failed.join(" ")
+                    );
+                }
             }
 
             Ok(())
