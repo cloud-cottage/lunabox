@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 流播 LunaBox contributors
+name: iOS build
+
+# 本机没有 Xcode（brew 的 xcode cask 已下架，App Store 又装不上），iOS 一律走 GitHub
+# 托管的 macOS runner：runner 自带 Xcode，无需本地安装。
+# 产物是**未签名 IPA**——要上真机 / TestFlight 仍需 Apple 开发者账号签名（见 README「iOS」）。
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  ios-unsigned:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install Rust (iOS target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          rustc -Vv | head -3
+
+      - name: Install frontend deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Init iOS project
+        run: pnpm tauri ios init --ci
+
+      - name: Build (unsigned archive)
+        run: pnpm tauri ios build --no-sign --ci --target aarch64 --archive-only
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP=$(find src-tauri/gen/apple/build -name "*.app" -type d | head -1)
+          echo "APP=$APP"
+          test -n "$APP"
+          rm -rf Payload LunaBox-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry LunaBox-unsigned.ipa Payload
+          ls -lh LunaBox-unsigned.ipa
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LunaBox-ios-unsigned
+          path: LunaBox-unsigned.ipa
+          if-no-files-found: error
