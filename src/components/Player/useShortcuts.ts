@@ -30,6 +30,15 @@ type ShortcutHandlers = {
    * 不传 ⇒ 双击退化为两次单按亮度（Search/Library 等不接换片的播放器）。
    */
   onSwitchBy?: (delta: number) => void;
+  /**
+   * 手上是否有 **>1 集**可切（UI 单 B）：false 时 E / PageUp / PageDown 在 `keymap`
+   * 就返回 null —— 无分集的实例不接管、不 preventDefault（不吞键）。
+   */
+  hasEpisodes?: boolean;
+  /** E：开关分集面板（`hasEpisodes` 为 true 才会派发到这里） */
+  onToggleEpisodes?: () => void;
+  /** PageUp / PageDown：-1 上一集、+1 下一集（同样只在有多集时派发） */
+  onEpisodeStep?: (delta: -1 | 1) => void;
 };
 
 function isEditable(el: Element | null): boolean {
@@ -46,7 +55,8 @@ function isEditable(el: Element | null): boolean {
 /**
  * 桌面快捷键（键位表的唯一入口，纯映射在 `keymap.ts`）：
  * Space 播放暂停 · ←/→ ±5s · Ctrl+←/→ ±30s · M 静音 · F 全屏 · Esc 退全屏 ·
- * C/X/Z 倍速 · **裸 ↑/↓ = 单按调亮度、双击换片**（判定与计时器都收在 `arrowGesture`）。
+ * C/X/Z 倍速 · **裸 ↑/↓ = 单按调亮度、双击换片**（判定与计时器都收在 `arrowGesture`）·
+ * **E = 分集面板、PageUp/PageDown = 上/下一集**（只在 `hasEpisodes` 为 true 时接管，分发见下）。
  * 两条硬规则：输入框/文本域聚焦时全部禁用；锁定（locked=false）时整体禁用。
  */
 export function useShortcuts(handlers: ShortcutHandlers): void {
@@ -77,7 +87,7 @@ export function useShortcuts(handlers: ShortcutHandlers): void {
         gesture.press(e.key);
         return;
       }
-      const action = actionFor(e);
+      const action = actionFor(e, { hasEpisodes: ref.current.hasEpisodes === true });
       if (!action) return;
       if (!ref.current.enabled) return;
       e.preventDefault();
@@ -99,6 +109,12 @@ export function useShortcuts(handlers: ShortcutHandlers): void {
           break;
         case "rate":
           ref.current.onRateStep(action.step);
+          break;
+        case "toggleEpisodes":
+          ref.current.onToggleEpisodes?.();
+          break;
+        case "episodeStep":
+          ref.current.onEpisodeStep?.(action.delta);
           break;
       }
     };

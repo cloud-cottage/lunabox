@@ -13,6 +13,7 @@ import Hls from "hls.js";
 import Controls from "./Controls";
 import VideoSurface from "./VideoSurface";
 import ContextMenu from "./ContextMenu";
+import EpisodePicker, { type EpisodeOption } from "./EpisodePicker";
 import { createClickGesture } from "./clickGesture";
 import { stepRate } from "./keymap";
 import { saveScreenshot } from "./screenshot";
@@ -146,6 +147,12 @@ export type PlayerHandle = {
   getVideo: () => HTMLVideoElement | null;
   /** 内部全屏态（headless 读不到 document.fullscreenElement，故以内部状态为准） */
   isFullscreen: () => boolean;
+  /** 打开分集面板（首页标题行的「选集」链接调用） */
+  openEpisodes: () => void;
+  /** 关闭分集面板 */
+  closeEpisodes: () => void;
+  /** 分集面板当前是否打开（QA / 宿主读数） */
+  isEpisodesOpen: () => boolean;
 };
 
 type Props = {
@@ -186,6 +193,15 @@ type Props = {
   onLockChange?: (locked: boolean) => void;
   /** 字幕轨来源（fixture 字幕变体；缺省 = 源未提供字幕 → CC disabled） */
   subtitles?: PppSubtitle[];
+  /**
+   * 分集（UI 单 B，全部**可选**）：缺省或 ≤1 集 ⇒ 选集按钮 / 链接 / 面板 / 键位
+   * 一概不出现，Search/Library 复用实例行为零变化。
+   */
+  episodes?: EpisodeOption[];
+  /** 当前集下标（面板高亮 + 键盘切集的基准） */
+  episodeIndex?: number;
+  /** 选中某一集（宿主换 urn；urn 变化照旧触发播放地址重取） */
+  onSelectEpisode?: (index: number) => void;
 };
 
 /**
@@ -209,6 +225,9 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     onProgress,
     onLockChange,
     subtitles,
+    episodes,
+    episodeIndex,
+    onSelectEpisode,
   },
   ref,
 ) {
@@ -227,6 +246,41 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   const [fullscreen, setFullscreen] = useState(false);
   const fsStateRef = useRef(false);
   const fsRequestedAt = useRef(0);
+
+  // ---- 分集面板（UI 单 B）：开合状态 + 三路入口（控制栏按钮 / 标题行链接 / E 键） ----
+  const [episodesOpen, setEpisodesOpen] = useState(false);
+  const episodesOpenRef = useRef(false);
+  episodesOpenRef.current = episodesOpen;
+  /** 手上是否 **>1 集**：按钮、面板、键位共用这一个闸门 */
+  const hasEpisodes = (episodes?.length ?? 0) > 1;
+  const hasEpisodesRef = useRef(hasEpisodes);
+  hasEpisodesRef.current = hasEpisodes;
+
+  const openEpisodes = useCallback(() => {
+    if (!hasEpisodesRef.current) return;
+    setEpisodesOpen(true);
+  }, []);
+  const closeEpisodes = useCallback(() => setEpisodesOpen(false), []);
+  const toggleEpisodes = useCallback(() => {
+    if (!hasEpisodesRef.current) return;
+    setEpisodesOpen((o) => !o);
+  }, []);
+
+  /**
+   * PageUp / PageDown：上一集 / 下一集（首尾循环），切完即关面板。
+   * 无分集 / 只有一集时是 no-op（键位侧 `hasEpisodes` 已先挡一道，不吞键）。
+   */
+  const episodeStep = useCallback(
+    (delta: number) => {
+      if (!episodes || episodes.length <= 1) return;
+      const n = episodes.length;
+      const cur = episodeIndex ?? 0;
+      const next = (((cur + delta) % n) + n) % n;
+      onSelectEpisode?.(next);
+      setEpisodesOpen(false);
+    },
+    [episodes, episodeIndex, onSelectEpisode],
+  );
 
   // ---- 画面亮度（裸 ↑/↓）：步进 0.1、夹在 0.3–2.0、不持久化（只在本组件 state） ----
   const [brightness, setBrightness] = useState(DEFAULT_BRIGHTNESS);
@@ -445,8 +499,16 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     [showOsd],
   );
 
-  /** Esc：只退出全屏（窗口态下什么都不做，更不 preventDefault 给系统） */
+  /**
+   * Esc 的唯一落地口（键位表口径）：
+   * **分集面板开着时先关面板、不退全屏**（面板自己的 Esc 监听也关它，两处幂等）；
+   * 面板关着才按原样只退全屏（窗口态下什么都不做，更不 preventDefault 给系统）。
+   */
   const exitFullscreen = useCallback(() => {
+    if (episodesOpenRef.current) {
+      setEpisodesOpen(false);
+      return;
+    }
     if (!fsStateRef.current) return;
     fsRequestedAt.current = Date.now();
     document
@@ -486,6 +548,9 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     onRateStep: rateStep,
     onBrightnessBy: brightnessBy,
     onSwitchBy,
+    hasEpisodes,
+    onToggleEpisodes: toggleEpisodes,
+    onEpisodeStep: episodeStep,
   });
 
   // 画面点击手势（单/双击）：实例只建一次，回调经 ref 取最新值
@@ -813,8 +878,11 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       brightnessBy,
       getVideo: () => videoRef.current,
       isFullscreen: () => fsStateRef.current,
+      openEpisodes,
+      closeEpisodes,
+      isEpisodesOpen: () => episodesOpenRef.current,
     }),
-    [togglePlay, seekTo, seekBy, hasMedia, brightnessBy],
+    [togglePlay, seekTo, seekBy, hasMedia, brightnessBy, openEpisodes, closeEpisodes],
   );
 
   return (
@@ -824,6 +892,10 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       ref={hostRef}
       role="region"
       aria-label={`播放器：${title}`}
+      /* QA 读数通道：切集后 urn 变化直接可读（headless 下 aria-label 只有标题） */
+      data-urn={urn}
+      /* 选集面板打开时把 .player 抬到 .stage-bottom 之上（见 styles.css 同名选择器） */
+      data-eps-open={episodesOpen ? "true" : "false"}
     >
       <VideoSurface
         videoRef={videoRef}
@@ -866,7 +938,20 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         onSeekTo={seekTo}
         subtitleOffset={subOffset}
         onSubtitleOffset={setSubOffset}
+        episodes={episodes}
+        episodesOpen={episodesOpen}
+        onToggleEpisodes={toggleEpisodes}
       />
+      {/* 分集面板：必须在 .player 子树内（元素全屏里只有 .player 可见） */}
+      {episodes && episodes.length > 1 && (
+        <EpisodePicker
+          episodes={episodes}
+          open={episodesOpen}
+          episodeIndex={episodeIndex ?? 0}
+          onSelect={(i) => onSelectEpisode?.(i)}
+          onClose={closeEpisodes}
+        />
+      )}
       {menu && (
         <ContextMenu
           x={menu.x}

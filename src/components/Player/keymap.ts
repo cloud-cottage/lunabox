@@ -12,6 +12,10 @@
  *   M                静音
  *   C / X / Z        倍速：C 加速一档、X 复位 1×、Z 减速一档
  *   ↑ / ↓            亮度（不在这里处理：交给 `arrowGesture` 的双击判定）
+ *   E                分集面板开关（**仅手上有 >1 集时接管**，见 `KeyOptions`）
+ *   PageUp/PageDown  上一集 / 下一集（同上；无分集时不吞键）
+ *
+ * Esc 的冲突规则：面板打开时 **Player 先判 `episodesOpen`** —— Esc 只关面板、不退全屏。
  *
  * 早退规则：输入框聚焦由调用方判；meta / alt 一律不接管（系统快捷键优先）。
  * Ctrl **只在方向键上**有意义，其余组合放行给系统。
@@ -23,13 +27,31 @@ export type PlayerAction =
   | { kind: "toggleMute" }
   | { kind: "toggleFullscreen" }
   | { kind: "exitFullscreen" }
-  | { kind: "rate"; step: -1 | 0 | 1 };
+  | { kind: "rate"; step: -1 | 0 | 1 }
+  /** E：开关分集面板（只有手上有 >1 集才接管，见 `KeyOptions.hasEpisodes`） */
+  | { kind: "toggleEpisodes" }
+  /** PageUp / PageDown：上一集 / 下一集（同样只在有多集时接管） */
+  | { kind: "episodeStep"; delta: -1 | 1 };
 
 export type KeyLike = {
   key: string;
   ctrlKey?: boolean;
   metaKey?: boolean;
   altKey?: boolean;
+};
+
+/**
+ * `actionFor` 的开关参数（分集相关键位的唯一闸门）：
+ * `hasEpisodes` = 手上有 **>1 集**可切（宿主没传 episodes 或只有 1 集 ⇒ false）。
+ * false 时 E / PageUp / PageDown 一律返回 null ⇒ **不接管、不 preventDefault**
+ * （无分集的播放器实例绝不吞键）。
+ *
+ * Esc 的冲突规则（分集面板 vs 退全屏）不在这里分支，口径是：
+ * **Player 的 `exitFullscreen` 先判 `episodesOpen`，面板开着时 Esc 只关面板、不退全屏**
+ * （面板自己也有 Esc 关闭，两者幂等）。
+ */
+export type KeyOptions = {
+  hasEpisodes?: boolean;
 };
 
 /** ←/→ 单次步长（秒） */
@@ -43,7 +65,7 @@ export function isBrightnessKey(e: KeyLike): boolean {
 }
 
 /** 键 → 动作；不接管返回 null（调用方据此早退，绝不 preventDefault） */
-export function actionFor(e: KeyLike): PlayerAction | null {
+export function actionFor(e: KeyLike, opts: KeyOptions = {}): PlayerAction | null {
   if (e.metaKey || e.altKey) return null;
   const k = e.key;
 
@@ -53,8 +75,11 @@ export function actionFor(e: KeyLike): PlayerAction | null {
     return { kind: "seek", delta: k === "ArrowLeft" ? -step : step };
   }
 
-  // 其余键一律不吃 Ctrl（Ctrl+M / Ctrl+F 等属于系统）
+  // 其余键一律不吃 Ctrl（Ctrl+M / Ctrl+F / Ctrl+PageUp 等属于系统）
   if (e.ctrlKey) return null;
+
+  // 分集键的唯一闸门：没有 >1 集就不接管（不吞键）
+  const hasEpisodes = opts.hasEpisodes === true;
 
   switch (k) {
     case " ":
@@ -77,6 +102,13 @@ export function actionFor(e: KeyLike): PlayerAction | null {
     case "z":
     case "Z":
       return { kind: "rate", step: -1 };
+    case "e":
+    case "E":
+      return hasEpisodes ? { kind: "toggleEpisodes" } : null;
+    case "PageUp":
+      return hasEpisodes ? { kind: "episodeStep", delta: -1 } : null;
+    case "PageDown":
+      return hasEpisodes ? { kind: "episodeStep", delta: 1 } : null;
     default:
       return null;
   }

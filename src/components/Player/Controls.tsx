@@ -12,6 +12,7 @@ import {
 import {
   IconCaptions,
   IconFullscreen,
+  IconGrid,
   IconLock,
   IconMute,
   IconPip,
@@ -22,6 +23,7 @@ import {
 } from "../../icons";
 import { fmtTime } from "./useProgress";
 import { createThumbnailer } from "./thumbnail";
+import type { EpisodeOption } from "./EpisodePicker";
 
 /** 倍速档位：0.5 / 0.75 / 1 / 1.25 / 1.5 / 2 */
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -48,6 +50,11 @@ type Props = {
   /** 字幕同步偏移（秒，正数 = 字幕晚出现；0 = 原生渲染） */
   subtitleOffset: number;
   onSubtitleOffset: (next: number) => void;
+  /** 分集（UI 单 B）：缺省 / ≤1 集 ⇒ 「选集」按钮不渲染（Search/Library 零变化） */
+  episodes?: EpisodeOption[];
+  /** 分集面板开合（`aria-expanded` 跟随） */
+  episodesOpen?: boolean;
+  onToggleEpisodes?: () => void;
 };
 
 /** 字幕同步的步长（0.1s 足够贴轴，连点也不会跳太远） */
@@ -79,6 +86,9 @@ export default function Controls({
   onSeekTo,
   subtitleOffset,
   onSubtitleOffset,
+  episodes,
+  episodesOpen = false,
+  onToggleEpisodes,
 }: Props) {
   // ---- 闲置淡出 ----
   const [idle, setIdle] = useState(false);
@@ -445,6 +455,22 @@ export default function Controls({
             if (next > 0 && v.muted) v.muted = false;
           }}
         />
+
+        {/* 选集（UI 单 B 入口之一）：只有 >1 集才渲染；图标复用 IconGrid（本仓无列表图标） */}
+        {episodes && episodes.length > 1 ? (
+          <button
+            type="button"
+            className="ctl-btn"
+            data-testid="eps-btn"
+            aria-haspopup="dialog"
+            aria-expanded={episodesOpen}
+            aria-label="选集"
+            title="选集（E）"
+            onClick={() => onToggleEpisodes?.()}
+          >
+            <IconGrid />
+          </button>
+        ) : null}
 
         <div className="ctl-rate-wrap" ref={rateWrapRef}>
           <button

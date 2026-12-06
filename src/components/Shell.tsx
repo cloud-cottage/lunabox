@@ -23,6 +23,7 @@ import {
 } from "../icons";
 import Logo from "./Logo";
 import { applyModeAction, getMode, subscribeMode, type ModeAction } from "../state/mode";
+import { useFullscreenChrome } from "../state/fullscreen";
 
 const STORAGE_KEY = "flow.sidebar";
 
@@ -77,6 +78,10 @@ export default function Shell({ children }: { children: ReactNode }) {
   // 模式订阅（纯内存 store；useSyncExternalStore 保证 getSnapshot 稳定）
   const mode = useSyncExternalStore(subscribeMode, getMode, getMode);
   const privacy = mode !== "normal";
+
+  // 全屏态（UI 单 A）：元素全屏 + Tauri 窗口全屏两路接线，落地 html[data-fullscreen]；
+  // 浏览器预览下 Tauri 那一路静默降级。Shell 只挂一次，卸载即清理监听。
+  useFullscreenChrome();
 
   const qFromRoute = path === "/search" ? query.get("q") ?? "" : "";
 

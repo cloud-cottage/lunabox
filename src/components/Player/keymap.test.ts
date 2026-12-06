@@ -69,6 +69,46 @@ describe("actionFor（键 → 动作）", () => {
   });
 });
 
+describe("actionFor 分集键（E / PageUp / PageDown，UI 单 B）", () => {
+  it("有分集（hasEpisodes:true）：E / PageUp / PageDown 全部命中", () => {
+    expect(actionFor({ key: "e" }, { hasEpisodes: true })).toEqual({
+      kind: "toggleEpisodes",
+    });
+    expect(actionFor({ key: "E" }, { hasEpisodes: true })).toEqual({
+      kind: "toggleEpisodes",
+    });
+    expect(actionFor({ key: "PageUp" }, { hasEpisodes: true })).toEqual({
+      kind: "episodeStep",
+      delta: -1,
+    });
+    expect(actionFor({ key: "PageDown" }, { hasEpisodes: true })).toEqual({
+      kind: "episodeStep",
+      delta: 1,
+    });
+  });
+
+  it("无分集（缺省 / 显式 false）：三键一律 null —— 不接管、不吞键", () => {
+    for (const key of ["e", "E", "PageUp", "PageDown"]) {
+      expect(actionFor({ key })).toBeNull();
+      expect(actionFor({ key }, { hasEpisodes: false })).toBeNull();
+    }
+  });
+
+  it("有分集也不吃修饰键：meta / alt / Ctrl+PageDown 一律放行", () => {
+    expect(actionFor({ key: "E", metaKey: true }, { hasEpisodes: true })).toBeNull();
+    expect(actionFor({ key: "E", altKey: true }, { hasEpisodes: true })).toBeNull();
+    expect(actionFor({ key: "PageDown", ctrlKey: true }, { hasEpisodes: true })).toBeNull();
+    expect(actionFor({ key: "PageUp", ctrlKey: true }, { hasEpisodes: true })).toBeNull();
+  });
+
+  it("Esc 口径不变：仍返回 exitFullscreen（面板开着由 Player 先判 episodesOpen）", () => {
+    expect(actionFor({ key: "Escape" }, { hasEpisodes: true })).toEqual({
+      kind: "exitFullscreen",
+    });
+    expect(actionFor({ key: "Escape" })).toEqual({ kind: "exitFullscreen" });
+  });
+});
+
 describe("stepRate（倍速档进）", () => {
   it("C 逐档加速、Z 逐档减速，两端夹住（不绕回）", () => {
     expect(stepRate(1, 1)).toBe(1.25);

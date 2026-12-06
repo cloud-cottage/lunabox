@@ -655,6 +655,10 @@ export default function Home() {
           onPrev={() => step(-1)}
           onNext={() => step(1)}
           onSwitchBy={(d) => step(d)}
+          /* 分集（UI 单 B）：线路分集透传；切集只改 epIndex → urn 变 → 照旧重取播放地址 */
+          episodes={line?.episodes}
+          episodeIndex={epIndex}
+          onSelectEpisode={(i) => selectEpisode(lineIndex, i)}
         />
 
         <p
@@ -717,6 +721,22 @@ export default function Home() {
             <h2 className="stage-title" data-testid="stage-title">
               {item.title}
             </h2>
+            {/* 同系列其它剧集入口（UI 单 B，照 HGhub）：>1 集才出现，点开播放器内的分集面板。
+                必须 stopPropagation —— `.stage-meta` 整块点击是「打开详情抽屉」。 */}
+            {(line?.episodes.length ?? 0) > 1 ? (
+              <button
+                type="button"
+                className="stage-eps-link"
+                data-testid="stage-eps-link"
+                title="选集：同系列其它剧集"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  playerRef.current?.openEpisodes();
+                }}
+              >
+                选集 · 共 {line?.episodes.length} 集 ›
+              </button>
+            ) : null}
           </div>
           <div className="stage-tools">
             <button

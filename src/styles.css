@@ -358,6 +358,31 @@ button {
   pointer-events: auto;
 }
 
+/* 全屏（元素全屏 / macOS 绿灯窗口全屏）时藏掉底部功能条 —— 标题 + 上下切换 + 提示
+   一起藏；侧栏与顶部「当前源 / 分区 / 更多信息」都不动。flag 只来自
+   `html[data-fullscreen]`（src/state/fullscreen.ts 的唯一落地通道）。 */
+html[data-fullscreen="1"] .stage-bottom {
+  display: none;
+}
+
+/* 底部标题行里的「选集」文字链接（UI 单 B 入口之一）：无边框无底色，
+   字号与 .stage-index 同级，行内排布不撑高底部条 */
+.stage-eps-link {
+  flex: 0 0 auto;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--accent);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.stage-eps-link:hover {
+  text-decoration: underline;
+}
+
 .stage-meta {
   display: flex;
   align-items: baseline;
@@ -550,6 +575,69 @@ button {
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--fade-out-ms) ease;
+}
+
+/* 分集面板（UI 单 B）：渲染在 .player 子树内（元素全屏里只有 .player 可见，不能 portal 到 body），
+   绝对定位在控制栏上方、z-index 高于控制栏（3）；不透明 token 底，避免透出视频字幕。
+   **宽度随内容收（`max-content`）再夹到 640px**：3 集时是一条紧凑的小面板，
+   几十集时自动换行铺开，不会变成「一条拉满的横带」。 */
+.episode-picker {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--player-h) + 8px);
+  width: max-content;
+  max-width: min(640px, calc(100% - 32px));
+  z-index: 6;
+  max-height: min(50vh, 320px);
+  overflow: auto;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: 0 8px 24px var(--stage-veil);
+}
+
+/* 面板打开时把 .player 抬到 .stage-bottom（z-index:4）之上：
+   否则面板会被底部功能条的渐变层盖住（.player 是 z-index:0 的层叠上下文，面板自己的
+   z-index 逃不出去）。抬起来的同时视频会把那条功能条挡在后面 —— 选集期间不抢视线。 */
+.player[data-eps-open="true"] {
+  z-index: 5;
+}
+
+/* 分集按钮：定宽 chip 自动换行（`max-content` 面板 + 换行 = 集数少时紧凑、多时铺满 640） */
+.episode-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.episode-chip {
+  flex: 0 0 auto;
+  min-width: 72px;
+  max-width: 160px;
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text);
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  padding: 6px 4px;
+  text-align: center;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.episode-chip:hover {
+  border-color: var(--accent);
+}
+
+/* 当前集：aria-current="true" + 高亮（两条都断言） */
+.episode-chip.is-current {
+  border-color: var(--accent);
+  background: var(--surface-2);
+  color: var(--accent-strong);
 }
 
 /* 进度：轨道 4px · 已播段 4px · 拖动手柄 10px */
