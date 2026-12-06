@@ -23,3 +23,6 @@ qa/.logs/
 
 # python cache
 __pycache__/
+
+# 内部文档（PRD / 施工图 / ppp CR）不随公开仓发布：本地 git 仓 ~/bistro/lunabox-docs
+/docs/
