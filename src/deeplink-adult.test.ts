@@ -722,3 +722,78 @@ describe("用时同意 store（弹框往返 + 清标记立即锁）", () => {
     expect(isSourceAvailable("plain")).toBe(true);
   });
 });
+
+/* ---------------- 7. ppp v1.0.5：评级由源文档判定（只收紧不放宽） ---------------- */
+
+describe("ppp v1.0.5 评级三档", () => {
+  /** L0 文档：带 `peer.mature` */
+  const l0 = (id: string, mature?: boolean) =>
+    JSON.stringify({
+      ppp: "1.0",
+      peer: { id, name: `夹具 ${id}`, riskLevel: "safe", ...(mature === undefined ? {} : { mature }) },
+      items: [],
+    });
+
+  /** manifest：一个插件 */
+  const manifest = (protocol: "hpp" | "ppp") =>
+    JSON.stringify({
+      name: "清单夹具",
+      plugins: [
+        {
+          id: `plugin-${protocol}`,
+          name: `插件 ${protocol}`,
+          version: "1.0.0",
+          url: "https://example.com/plugin.js",
+          protocol,
+          riskLevel: "safe",
+          priority: 10,
+          enabled: true,
+        },
+      ],
+    });
+
+  it("L0 `peer.mature: true` + 未分级字母 ⇒ 仍然成人（文档判定优先）", async () => {
+    stubFetch({ [URL_A]: l0("mature-l0", true) });
+    const plan = await fetchAndPlan([URL_A], `ppp://c?src=${SRC_A}`, { log: vi.fn() });
+    const row = plan.rows[0];
+    expect(row.ok).toBe(true);
+    expect(row.entry?.mature).toBe(true); // 源登记带成人标记
+    expect(row.adult).toBe(true); // 与字母成人同门禁（预览警示 + 同意 + 隐藏模式）
+  });
+
+  it("L0 `peer.mature` 缺省 ⇒ 不误伤（仍按字母，普通源）", async () => {
+    stubFetch({ [URL_A]: l0("plain-l0") });
+    const plan = await fetchAndPlan([URL_A], `ppp://c?src=${SRC_A}`, { log: vi.fn() });
+    expect(plan.rows[0].entry?.mature).toBeUndefined();
+    expect(plan.rows[0].adult).toBeUndefined();
+  });
+
+  it("HPP 插件恒 NC-17：即使 riskLevel=safe（meta.mature=false）也按成人", async () => {
+    stubFetch({ [URL_A]: manifest("hpp") });
+    const plan = await fetchAndPlan([URL_A], `ppp://c?src=${SRC_A}`, { log: vi.fn() });
+    const row = plan.rows[0];
+    expect(row.ok).toBe(true);
+    expect(row.entry?.risk).toBe("gray");
+    expect(row.entry?.mature).toBe(true);
+    expect(row.adult).toBe(true);
+  });
+
+  it("ppp 原生插件：正常接收（不再判 bad-payload），未声明成人则不收紧", async () => {
+    stubFetch({ [URL_A]: manifest("ppp") });
+    const plan = await fetchAndPlan([URL_A], `ppp://c?src=${SRC_A}`, { log: vi.fn() });
+    const row = plan.rows[0];
+    expect(row.ok).toBe(true); // v1.0.5 更正：ppp 不再是「无模块格式 / UNSUPPORTED」
+    expect(row.entry?.risk).toBe("safe");
+    expect(row.entry?.mature).toBeUndefined();
+  });
+
+  it("HPP 行在未同意成人时不得安装（与字母成人同门禁）", async () => {
+    setAdultEnabled(false);
+    stubFetch({ [URL_A]: manifest("hpp") });
+    const plan = await fetchAndPlan([URL_A], `ppp://c?src=${SRC_A}`, { log: vi.fn() });
+    expect(plan.rows.some((r) => r.adult === true)).toBe(true);
+    const summary = await installPlan(plan, { log: vi.fn() });
+    expect(summary.ok).toBe(0);
+    expect(summary.reasons[0]).toContain("成人");
+  });
+});

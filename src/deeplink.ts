@@ -678,6 +678,7 @@ function l0Entry(
   doc: StaticDocLike & { url: string },
   origin: string,
   adult?: boolean,
+  docMature?: boolean,
 ): SourceEntry {
   return {
     peerId: doc.peer.id,
@@ -691,7 +692,12 @@ function l0Entry(
     verify: "ok",
     enabled: true,
     importedAt: Date.now(),
-    ...(adult ? { mature: true } : {}),
+    // v1.0.5 只收紧不放宽：地址字母说成人 **或** 源文档说成人 ⇒ 成人。
+    // `parseStaticDoc` 只把 `peer.mature` 折成 `riskLevel: 'gray'`（字段本身不保留），
+    // 所以三个来源全看：原始 JSON 的 `peer.mature`、解析后的 `riskLevel`、显式字母。
+    ...(adult || docMature === true || doc.peer.riskLevel === "gray"
+      ? { mature: true }
+      : {}),
   };
 }
 
@@ -702,19 +708,30 @@ function l1Entry(
   manifest: ParsedManifest,
   adult?: boolean,
 ): SourceEntry {
+  /**
+   * v1.0.5 三档评级（源文档判定，客户端只收紧不放宽）：
+   *  - `hpp`（第三方模块，远程代码安装）**恒 NC-17** —— 即使 `meta.mature === false` 也不放宽，
+   *    导入即成人 ⇒ `gray` 风险 + `mature`，普通 / 无痕模式一律不可见；
+   *  - `ppp`（PPP 原生插件，加载路径与 hpp 相同）看插件 `meta.mature`：插件加载后
+   *    `hpp-bridge` 会把 `mature: true` 折成 `riskLevel='gray'`，这里跟随 manifest 的 `riskLevel`；
+   *  - 其余（含未知形态）按最严 —— 走到这里只剩 `ppp-static`，已在上游按 L0 处理。
+   */
+  const hpp = plugin.protocol === "hpp";
+  const gray = hpp || plugin.riskLevel === "gray";
+  const kind = hpp ? "HPP 脚本源" : "PPP 插件源";
   return {
     peerId: plugin.id,
     name: plugin.name,
     version: plugin.version,
     origin,
     tier: "L1",
-    risk: plugin.riskLevel === "gray" ? "gray" : "safe",
-    description: plugin.description ?? `HPP 1.0 脚本源 · ${manifest.name}`,
+    risk: gray ? "gray" : "safe",
+    description: plugin.description ?? `${kind} · ${manifest.name}`,
     capabilities: ["script", "playback"],
     verify: "pending",
     enabled: true,
     importedAt: Date.now(),
-    ...(adult ? { mature: true } : {}),
+    ...(adult || gray ? { mature: true } : {}),
   };
 }
 
@@ -724,9 +741,19 @@ async function inspectOne(
   gate?: HashGate,
   adult?: boolean,
 ): Promise<ImportRow[]> {
-  /** 成人标记落在每一行上（预览警示 + 装进注册表的 `mature: true`） */
+  /**
+   * 成人标记落在每一行上（预览警示 + 装进注册表的 `mature: true`）。
+   *
+   * v1.0.5 只收紧不放宽：除了地址字母（`w`/`x`），**源文档自己说的**也算 ——
+   * L0 `peer.mature === true`、HPP 恒 NC-17（`riskLevel='gray'`）、ppp 插件 `meta.mature`
+   * 折成的 `gray` 都在 `entry` 上体现。这类行必须和字母成人一样过同意 + 隐藏模式。
+   */
   const tagAdult = (rows: ImportRow[]): ImportRow[] =>
-    adult ? rows.map((r) => ({ ...r, adult: true as const })) : rows;
+    rows.map((r) => {
+      const flagged =
+        adult === true || r.entry?.mature === true || r.entry?.risk === "gray";
+      return flagged ? { ...r, adult: true as const } : r;
+    });
   try {
     const { text, mismatch } = await downloadFile(url, gate);
     let json: unknown;
@@ -751,12 +778,14 @@ async function inspectOne(
       } catch (err) {
         throw linkError("bad-payload", messageOf(err));
       }
+      const rawMature =
+        (json as { peer?: { mature?: unknown } }).peer?.mature === true;
       return tagAdult([
         stamp({
           url,
           ok: true,
           tier: "L0",
-          entry: l0Entry(doc, url, adult),
+          entry: l0Entry(doc, url, adult, rawMature),
           itemCount: doc.items.length,
           payload: { kind: "L0", doc },
         }),
@@ -770,7 +799,9 @@ async function inspectOne(
     }
     const rows: ImportRow[] = [];
     for (const plugin of manifest.plugins) {
-      if (plugin.protocol !== "hpp") {
+      // v1.0.5：`ppp` 是 PPP 原生插件模式，架构沿用 HPP（manifest + JS 模块 + 同一套 hg.*），
+      // 加载路径与 `hpp` 完全相同 ⇒ 一视同仁地收；只有解析期无法加载的形态才判 bad-payload。
+      if (plugin.protocol !== "hpp" && plugin.protocol !== "ppp") {
         rows.push({ url, ok: false, reason: "bad-payload" });
         continue;
       }
