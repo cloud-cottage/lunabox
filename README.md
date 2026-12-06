@@ -99,13 +99,21 @@ bash qa/run-all.sh --port 5304 --cdp 9344
 
 ## 八、许可证
 
-本仓库以 **CC BY-NC-SA 4.0**（署名—非商业性使用—相同方式共享 4.0 国际）发布，见 [`LICENSE`](LICENSE)。
+本仓库以 **GNU Affero 通用公共许可证 v3.0（AGPL-3.0-only）** 发布，完整条款见 [`LICENSE`](LICENSE)。
 
-- 这是**内容许可，不是 OSI 认可的开源许可**：NC 条款禁止商业用途，SA 条款要求衍生作品同许可发布。
-- **商用需另行授权。** 对外表述统一为「以 CC BY-NC-SA 4.0 发布」，禁止自称「OSI 开源」。
-- 仓库内引用的第三方依赖（Tauri 2、hls.js、React、axum/hyper 等）仍按各自原始许可证分发，
+```
+Copyright (C) 2026 流播 LunaBox contributors
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published
+by the Free Software Foundation, version 3 of the License.
+```
+
+- **OSI 认可的开源许可**：可自由使用、修改、再分发，包括商业使用。
+- 分发（含以网络服务方式提供）衍生作品时，必须以 AGPL-3.0 公开对应源代码，并保留版权与免责声明。
+- 仓库内引用的第三方依赖（Tauri 2、hls.js、React、axum/hyper、ppp 等）仍按各自原始许可证分发，
   不受本许可证约束，也不因本许可证而被再许可。
-- 本许可不含专利授权条款；非官方渠道的打包产物不受支持。
+- 本许可**不含**商标授权；非官方渠道的打包产物不受支持。
 
 ## 九、免责声明
 

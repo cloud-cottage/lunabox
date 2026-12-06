@@ -3,6 +3,7 @@ name = "flowplayer"
 version = "1.0.0"
 description = "流播 LunaBox — 空壳聚合播放器（PPP L0/L1 + 本地媒体代理）"
 edition = "2021"
+license = "AGPL-3.0-only"
 # cargo run 必须点名跑哪个 bin：本包有 flowplayer（主程序）与 proxy_probe（src/bin 探针）两个 bin，
 # 不写 default-run ⇒ `tauri dev` 的 DevCommand `cargo run` 直接报
 # "could not determine which binary to run" 并以 101 退出（整条 dev 树 4s 内死掉）。
