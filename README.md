@@ -10,7 +10,7 @@
 - 聚合播放器 + 双档接入引擎：把异构媒体源统一进同一套「浏览 → 搜索 → 详情 → 播放」体验。
 - **不内置源、不提供官方源列表**；无账号、无支付、无运营后台，不建设任何服务端。
 - 内容由用户自己导入的源在运行时提供，本产品不生产、不存储、不分发内容。
-- Tauri 2 单栈三端：**macOS（已发布）**、**Android（已出 arm64 APK）**、**iOS（CI 出未签名 IPA，签名分发待 Apple 账号）**。
+- 桌面优先（macOS → Windows），Tauri 2 桌面壳；移动端不入当前里程碑。
 
 ## 二、两档数据源
 
@@ -37,10 +37,8 @@
 
 ## 四、怎么跑
 
-前置：**没有外部依赖** —— `@ppp/core` / `@ppp/runtime` / `@ppp/hpp-bridge` 已随仓入库
-（`vendor/ppp/`，AGPL-3.0-only），clone 完直接 `pnpm install` 即可。
-
-上游 ppp 更新后同步：`scripts/sync-ppp.sh`（改的是 `vendor/ppp/`，勿手改其中代码）。
+前置：同级 `ppp` 仓已构建——本仓以 `file:../ppp/packages/*` 引用
+`@ppp/core` / `@ppp/hpp-bridge` / `@ppp/runtime` 三个依赖。
 
 ```bash
 pnpm install
@@ -51,17 +49,6 @@ pnpm tauri build  # 打包，产物 target/release/bundle/macos/LunaBox.app
 ```
 
 其他脚本：`pnpm build`（`tsc && vite build`）、`pnpm preview`（5296 预览）。
-
-### 三端构建
-
-| 端 | 命令 | 产物 |
-|---|---|---|
-| macOS | `pnpm tauri build --target universal-apple-darwin --bundles app` | `LunaBox.app`（universal）→ 自行 `hdiutil` 打 dmg |
-| Android | `pnpm tauri android build --apk --target aarch64` | `src-tauri/gen/android/app/build/outputs/apk/**/app-*-unsigned.apk` → `zipalign` + `apksigner` |
-| iOS | 见 `.github/workflows/ios.yml`（GitHub macOS runner） | `LunaBox-unsigned.ipa`（artifact） |
-
-Android 需要 JDK 17 + Android SDK/NDK（`ANDROID_HOME`、`NDK_HOME`）；iOS 需要 Xcode，
-**本机没有就走 CI**（runner 自带 Xcode）。
 
 ## 五、怎么验
 
