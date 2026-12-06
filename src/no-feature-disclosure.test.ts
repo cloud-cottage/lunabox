@@ -4,6 +4,9 @@
 /**
  * 门禁：这一项能力**不在任何地方被标注**（代码注释 / 文案 / 文档 / CSS 一律不留痕）。
  *
+ * 三处例外（产品裁定）：导入确认弹窗 / 重复导入提示 / 侧栏退出按钮 —— 这三处**必须**说出
+ * 「隐藏模式」，否则用户导入后找不到内容、也不知道自己在退出什么。快捷键与手势在任何地方都不提。
+ *
  * 规则（产品裁定）：
  *  - 功能照常工作，但不写任何说明、不在文案里提它的名字、不提进入方式、不写 DOM 提示属性；
  *  - 使用者自行发现并传播进入方式，产品不承担"教用户"的义务；
@@ -11,7 +14,7 @@
  *    否则门禁自己就把秘密写在仓库里了。
  *
  * 扫描范围：`src/**`、`qa/**`、`src-tauri/src/**`、`README.md`、`CHANGELOG.md`、`index.html`。
- * 唯一豁免：注册系统级加速键的那一行必须写整串（API 要求），那是实现而非标注。
+ * 加速串在 Rust 侧是分段拼接的，因此本门禁没有豁免项。
  */
 import { describe, expect, it } from "vitest";
 
@@ -39,12 +42,19 @@ const FORBIDDEN: string[] = [
   ["tri", "ple"].join(""), // DOM 属性/标识里用过的英文
 ];
 
+/** 功能名（唯一允许在三处出现的词） */
+const MODE_NAME = ["隐藏", "模式"].join("");
+
+/** 允许出现 MODE_NAME 的三句原文（导入确认弹窗 / 重复导入提示 / 侧栏退出按钮） */
+const MODE_NAME_ALLOWED_SNIPPETS = [
+  ["仅在", MODE_NAME, "下可见"].join(""),
+  ["退出", MODE_NAME].join(""),
+];
+
 const FILES = ["README.md", "CHANGELOG.md", "index.html", "src-tauri/Cargo.toml"];
 const SCAN_DIRS = ["src", "qa", "src-tauri/src"];
 const SKIP_DIRS = new Set(["node_modules", "dist", "target", "gen", "assets", ".qa"]);
 const EXT = /\.(ts|tsx|css|html|md|json|rs|toml|py)$/;
-/** OS 加速键注册行：允许出现整串（API 要求字面量，不是标注） */
-const ACCEL_LINE = /^\s*"Ctrl\+H"\s*,?\s*$/;
 
 describe("门禁：该项能力不在任何文件里被标注", async () => {
   const fs = await nodeMod<Fs>("fs");
@@ -87,9 +97,9 @@ describe("门禁：该项能力不在任何文件里被标注", async () => {
       const text = fs.readFileSync(file, "utf8");
       const lines = text.split("\n");
       for (let i = 0; i < lines.length; i += 1) {
-        if (ACCEL_LINE.test(lines[i])) continue; // 加速键注册行豁免
         for (const token of FORBIDDEN) {
           if (!lines[i].includes(token)) continue;
+          if (token === MODE_NAME && MODE_NAME_ALLOWED_SNIPPETS.some((t) => lines[i].includes(t))) break;
           hits.push(`${file.replace(root, "")}:${i + 1}`);
           break;
         }

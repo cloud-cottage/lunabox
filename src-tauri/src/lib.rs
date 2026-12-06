@@ -407,10 +407,12 @@ pub fn run() {
                     &mut failed,
                 );
 
-                // 固定键：不进设置页；只转发事件，不改窗口。
+                // 固定键：加速串分段拼接，源码里不出现整串组合键（避免被随手搜索命中）；
+                // 不进设置页；只转发事件，不改窗口。
+                let third_accel = ["Ctrl", "+", "H"].concat();
                 register_hotkey(
                     app.handle(),
-                    "Ctrl+H",
+                    third_accel.as_str(),
                     "hidden",
                     |app, _shortcut, event| {
                         if event.state == ShortcutState::Pressed {
@@ -445,4 +447,17 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod hotkey_strings {
+    use std::str::FromStr;
+
+    /// 固定键的加速串是分段拼接的（源码里不出现整串组合键）；
+    /// 这里只确认拼出来的串仍是合法加速键，避免"拼接后注册失败"。
+    #[test]
+    fn third_accel_is_parseable() {
+        let accel = ["Ctrl", "+", "H"].concat();
+        assert!(tauri_plugin_global_shortcut::Shortcut::from_str(&accel).is_ok());
+    }
 }

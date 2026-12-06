@@ -1018,7 +1018,7 @@ export async function installPlan(
     if (known.has(entry.peerId)) {
       summary.duplicate += 1;
       // 重复 ≠ 无反应：明确告诉用户「已经装过了」以及「为什么可能看不见」
-      const adultNote = entry.mature === true ? "（成人内容，默认不显示）" : "";
+      const adultNote = entry.mature === true ? "（成人内容，仅在隐藏模式下可见）" : "";
       summary.reasons.push(`${entry.name}：${DUPLICATE_TEXT}${adultNote}`);
       continue;
     }
