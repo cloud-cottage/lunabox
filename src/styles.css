@@ -702,6 +702,30 @@ html[data-fullscreen="1"] .stage-bottom {
   height: 32px;
 }
 
+/* 窄屏（≤480）：一行放不下全部控件（375 下内容宽 535px、可用 279px）——
+   收掉音量滑块（静音钮仍在，音量交给系统），让 ctl-row 换行；控制栏高度抬到 104px，
+   stage-bottom / 分集面板都吃同一个 `--player-h`，会自动让位、不会压住控制栏。 */
+@media (max-width: 480px) {
+  :root {
+    --player-h: 104px;
+  }
+
+  .ctl-vol {
+    display: none;
+  }
+
+  .ctl-row {
+    height: auto;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    justify-content: flex-start;
+  }
+
+  .ctl-spacer {
+    display: none;
+  }
+}
+
 .ctl-spacer {
   flex: 1 1 auto;
 }
@@ -3416,7 +3440,7 @@ button.card:hover {
   bottom: 9%;
   left: 6%;
   z-index: 3;
-  color: #fff;
+  color: var(--media-ink);
   font-size: clamp(15px, 1.9vw, 26px);
   font-weight: 500;
   line-height: 1.45;
@@ -3445,7 +3469,7 @@ button.card:hover {
   height: 90px;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
-  background: #000;
+  background: var(--media-solid);
   object-fit: cover;
 }
 
@@ -3453,7 +3477,7 @@ button.card:hover {
   padding: 1px 6px;
   border-radius: var(--r-sm);
   background: rgb(0 0 0 / 72%);
-  color: #fff;
+  color: var(--media-ink);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }

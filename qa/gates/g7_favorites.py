@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -48,7 +49,10 @@ from cdp import (  # noqa: E402
 
 GATE = "g7_favorites"
 EXIT = {"PASS": 0, "FAIL": 1, "SKIP": 2}
+# 2026-12-06 起地址带评级字母（`ppp://<字母>/<peerId>/<itemId>`，字母由 sha256(identity)%2 定）：
+# demo-peer-local 落在 `a`。断言用正则（不写死字母）—— 换 jar 包/换 identity 时不至于假红。
 URN = "ppp://demo-peer-local/item-1"
+URN_RE = re.compile(r"^ppp://[a-z]/demo-peer-local/item-1(?:#.*)?$")
 GRAY_PEER = "peer-demo-gray"
 
 
@@ -168,8 +172,8 @@ def main() -> int:
         c.click_selector("[data-testid=fav-toggle]")
         time.sleep(0.2)
         favs = favorites(c)
-        if favs != [URN]:
-            problems.append(f"flow.favorites={favs!r}（期望 [{URN!r}]）")
+        if len(favs) != 1 or not URN_RE.match(str(favs[0])):
+            problems.append(f"flow.favorites={favs!r}（期望 1 条且匹配 {URN_RE.pattern}）")
         pressed = c.eval(
             "(function(){var b=document.querySelector('[data-testid=fav-toggle]');"
             "return b?b.getAttribute('aria-pressed'):null;})()"

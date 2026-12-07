@@ -183,7 +183,7 @@ export function parseDeepLink(
   //   ① **导入源**：`ppp://i/<host>/<path>`（路径形式，无哈希）或
   //      `ppp://a?src=…[&sha256=…][&label=…]`（query 形式，可带内容哈希，1–5 条）；
   //   ② **分享条目**：`ppp://<peerId>/<itemId>[#<episodeId>]` —— **含带点号的 host**
-  //      （`bilibili.vod` / `hghub.huangguo` 都是现役 peerId）。
+  //      （现役 peerId 多数带点号，例如 `bilibili.vod`）。
   // 裁决一（PPP 规范 v0.5 起已否决）：**删除「host 含 `.` 即视为导入」的 scheme-swap 分支**，
   // 否则 `ppp://bilibili.vod/BV1xx` 会被当成 `https://bilibili.vod/BV1xx` 去抓，
   // 条目分享与定点播放全部失效。

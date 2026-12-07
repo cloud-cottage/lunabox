@@ -13,7 +13,8 @@
       属于允许出现的地方，不在断言范围（否则与 docs 自述的验收口径冲突）。
     * hex：#[0-9a-fA-F]{3,8} 且右侧不是十六进制字符（避免 "#abcdefg" 这类部分命中）；
       允许文件只有 src/theme.css（设计 token 的唯一出处）。
-    * 禁词：大小写敏感的 hghub|minireel（docs 里的大写 HGhub / Minireel 属正常引用）。
+    * 禁词：大小写敏感的 hghub|minireel（docs 里的大写 HGhub / Minireel 属正常引用）；
+      **测试文件（*.test.ts/tsx）不扫禁词** —— 深链用例里 `hghub.huangguo` 是真实 peerId 夹具，不是披露。
 
 本门不连 CDP、不碰服务器，但按统一契约仍接收 --base/--cdp（忽略）。
 """
@@ -38,8 +39,11 @@ def emit(state: str, reading: str) -> int:
     return EXIT[state]
 
 
+TEST_SUFFIXES = (".test.ts", ".test.tsx")
+
+
 def iter_files(root: Path):
-    """src/** 全量 + 根 index.html。"""
+    """src/** 全量 + 根 index.html；测试文件另走 iter_src_including_tests（禁词扫描要跳过它们）。"""
     src = root / "src"
     if src.is_dir():
         for p in sorted(src.rglob("*")):
@@ -66,6 +70,9 @@ def main() -> int:
     for p in iter_files(root):
         scanned += 1
         rel = p.relative_to(root).as_posix()
+        # 禁词（hghub/minireel）只扫产品代码：测试文件里用真实 peerId `hghub.huangguo`
+        # 当夹具（深链解析用例），那是数据不是披露，扫它就是假红。
+        scan_bad = not rel.endswith(TEST_SUFFIXES)
         try:
             text = p.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError) as err:
@@ -75,9 +82,9 @@ def main() -> int:
             for i, line in enumerate(text.splitlines(), 1):
                 if not allow_hex and HEX_RE.search(line):
                     hex_hits.append(f"{rel}:{i}:{line.strip()[:60]}")
-                if BAD_RE.search(line):
+                if scan_bad and BAD_RE.search(line):
                     bad_hits.append(f"{rel}:{i}:{line.strip()[:60]}")
-        else:
+        elif scan_bad:
             if BAD_RE.search(text):
                 bad_hits.append(f"{rel}: (json)")
 

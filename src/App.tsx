@@ -13,8 +13,10 @@ import SourcesPage, { PreviewModal } from "./pages/Sources";
 import SettingsPage from "./pages/Settings";
 import { applyStoredTheme, loadSettings, type StartupPage } from "./state/settings";
 import { ensureSeeded, loadSources } from "./state/sources";
+import { ensureFirstRunDemo } from "./state/first-run";
 import { requestAdultConsent } from "./state/adult";
 import AdultConsentHost from "./components/AdultConsent";
+import FirstRunNoticeHost from "./components/FirstRunNotice";
 import { FIXTURES } from "./flags";
 import { getRuntime } from "./data";
 import { useToast } from "./components/Toast";
@@ -321,6 +323,12 @@ export default function App() {
   useEffect(() => {
     if (!FIXTURES) ensureSeeded();
   }, []);
+  // 首次启动：写入演示源（按 origin 去重）并弹一次版权告知弹窗 ——
+  // 只在浏览器环境跑（Tauri / SSR / 单测的 node 环境没有 localStorage 语义）。
+  // manifest 404 不影响这里：条目只标 verify:"pending"，全程无网络请求。
+  useEffect(() => {
+    if (typeof window !== "undefined") ensureFirstRunDemo();
+  }, []);
   // 启动即预热 runtime：导入的源（含"文档缺失时自愈"）在首屏查询前注册好，
   // 否则第一次渲染会闪一下"没有内容"。
   useEffect(() => {
@@ -334,6 +342,8 @@ export default function App() {
       </Shell>
       {/* 用时同意对话框：深链（触发点 ①）与片库播放（触发点 ②）共用的全局单例 */}
       <AdultConsentHost />
+      {/* 首启版权告知（告知义务：只能二选一，无遮罩关闭） */}
+      <FirstRunNoticeHost />
       <DeepLinkBridge />
     </RouterProvider>
   );
