@@ -2,21 +2,18 @@
 // Copyright (C) 2026 流播 LunaBox contributors
 
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { Link, useRouter } from "../router";
+import { useRouter } from "../router";
 import {
   IconBookmark,
-  IconChevronLeft,
-  IconChevronRight,
+  IconEye,
   IconGear,
   IconGrid,
-  IconHome,
   IconMask,
   IconSearch,
   IconSource,
@@ -24,34 +21,26 @@ import {
 import Logo from "./Logo";
 import { applyModeAction, getMode, subscribeMode, type ModeAction } from "../state/mode";
 import { useFullscreenChrome } from "../state/fullscreen";
+import {
+  getCategoryPanel,
+  subscribeCategoryPanel,
+  toggleCategoryPanel,
+} from "../state/categoryPanel";
 
-const STORAGE_KEY = "flow.sidebar";
+/**
+ * 壳：没有侧栏，导航是撒在屏幕四角的图标 ——
+ *  左上 `.corner-tl`：LunaBox logo（单击开合二级菜单）/ 媒体源管理 / 无痕切换；
+ *  左下 `.corner-bl`：分类（在分类页开分区面板，别处点了先跳分类页）；
+ *  右上 / 右下留给页面自己的控件（播放舞台的「更多信息」等）。
+ * 窗口全屏时四角照常保留（它是唯一导航）；元素全屏时四角不在 `.player` 子树里，自然看不见。
+ */
 
-/** 退出无痕 / 恢复显示用的小眼睛（自绘，仅图标无文字） */
-function IconEye() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M2.6 12S6.2 5.6 12 5.6 21.4 12 21.4 12 17.8 18.4 12 18.4 2.6 12 2.6 12z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  );
-}
+type MenuLink = { to: string; label: string; icon: typeof IconSearch };
 
-
-type NavDef = { to: string; label: string; icon: typeof IconHome };
-
-const TOP_NAV: NavDef[] = [
-  { to: "/", label: "首页", icon: IconHome },
-  { to: "/category", label: "分类", icon: IconGrid },
-  { to: "/sources", label: "源管理", icon: IconSource },
+/** logo 二级菜单（隐私态只留「搜索」：设置与片库在隐私态不可见） */
+const LOGO_MENU: MenuLink[] = [
+  { to: "/search", label: "搜索", icon: IconSearch },
+  { to: "/library", label: "我的片库", icon: IconBookmark },
   { to: "/settings", label: "设置", icon: IconGear },
 ];
 
@@ -60,62 +49,81 @@ function isActive(path: string, to: string): boolean {
   return path === to || path.startsWith(`${to}/`);
 }
 
+/** ⌘K / Ctrl+K 落点：搜索页 + 聚焦输入框（Search.tsx 监听这个事件） */
+const FOCUS_SEARCH_EVENT = "flow:focus-search";
+
 export default function Shell({ children }: { children: ReactNode }) {
-  const { path, query, navigate } = useRouter();
+  const { path, navigate } = useRouter();
 
-  const [collapsed, setCollapsed] = useState<boolean>(() => {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored !== null) return stored === "collapsed";
-    return window.matchMedia("(max-width: 720px)").matches;
-  });
-  const [wantFocus, setWantFocus] = useState(false);
-  const [text, setText] = useState(() =>
-    path === "/search" ? query.get("q") ?? "" : "",
-  );
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const timerRef = useRef<number | null>(null);
-
-  // 模式订阅（纯内存 store；useSyncExternalStore 保证 getSnapshot 稳定）
   const mode = useSyncExternalStore(subscribeMode, getMode, getMode);
   const privacy = mode !== "normal";
+  // 分区面板 / 分区筛选（纯内存 store，分类页与左下角分类钮共用一份）
+  const panel = useSyncExternalStore(
+    subscribeCategoryPanel,
+    getCategoryPanel,
+    getCategoryPanel,
+  );
+  const filtering = panel.filter !== null;
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  /** 左上角簇：菜单与 logo 同簇，点簇内不算「点外面」 */
+  const clusterRef = useRef<HTMLDivElement | null>(null);
+
+  // 路由变化 → 二级菜单收起
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [path]);
+
+  // Esc 关菜单
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
+
+  // 点外面关菜单（logo 与菜单都在簇内，点它们不算外面 —— 否则「点 logo 关菜单」
+  // 会被 pointerdown 先关一次、click 再开一次，永远关不上）
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && clusterRef.current?.contains(target)) return;
+      setMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    return () => window.removeEventListener("pointerdown", onDown, true);
+  }, [menuOpen]);
 
   // 全屏态（UI 单 A）：元素全屏 + Tauri 窗口全屏两路接线，落地 html[data-fullscreen]；
   // 浏览器预览下 Tauri 那一路静默降级。Shell 只挂一次，卸载即清理监听。
   useFullscreenChrome();
 
-  const qFromRoute = path === "/search" ? query.get("q") ?? "" : "";
-
-  // 路由 query 变化（后退/前进/侧栏跳转）时回填输入框；
-  // 用户正聚焦输入时不回填，避免打字过程被旧值吞字。
+  // ⌘K / Ctrl+K：跳搜索页并让输入框拿到焦点。
+  // 派发不能紧跟 navigate()：那时 React 还没提交、Search 的监听还没挂上。
+  // 所以先把「待聚焦」记成 ref，再用一个 seq 状态触发 effect —— effect 在子树
+  // （Search 的被动 effect 先于 Shell）挂完之后才派发，事件必然有人接。
+  const [focusSeq, setFocusSeq] = useState(0);
+  const pendingFocusRef = useRef(false);
   useEffect(() => {
-    if (document.activeElement === inputRef.current) return;
-    setText(qFromRoute);
-  }, [qFromRoute]);
-
-  const setCollapsedAndStore = useCallback((next: boolean) => {
-    setCollapsed(next);
-    localStorage.setItem(STORAGE_KEY, next ? "collapsed" : "expanded");
-  }, []);
-
-  // ⌘K / Ctrl+K：聚焦全局搜索框（收起态先展开侧栏）
+    if (!pendingFocusRef.current) return;
+    pendingFocusRef.current = false;
+    window.dispatchEvent(new CustomEvent(FOCUS_SEARCH_EVENT));
+  }, [focusSeq]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (collapsed) setCollapsedAndStore(false);
-        setWantFocus(true);
+        pendingFocusRef.current = true;
+        navigate("/search");
+        setFocusSeq((n) => n + 1);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [collapsed, setCollapsedAndStore]);
-
-  useEffect(() => {
-    if (!wantFocus) return;
-    setWantFocus(false);
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, [wantFocus]);
+  }, [navigate]);
 
   // 模式事件：Tauri `mode-action`（Rust 全局热键）+ 浏览器 keydown 兜底（仅本地调试）。
   // 浏览器预览下 listen 必然 reject → 静默降级，不报错、不打断渲染。
@@ -152,156 +160,89 @@ export default function Shell({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  useEffect(
-    () => () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    },
-    [],
-  );
-
-  const goSearch = (q: string, replace: boolean) => {
-    navigate(`/search?q=${encodeURIComponent(q)}`, { replace });
+  /** 左下角分类钮：本页开面板；别处先跳分类页 */
+  const onCategoryClick = () => {
+    if (path === "/category") toggleCategoryPanel();
+    else navigate("/category");
   };
 
-  const onInputChange = (value: string) => {
-    setText(value);
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    const q = value.trim();
-    if (!q) return;
-    timerRef.current = window.setTimeout(() => {
-      goSearch(q, path === "/search");
-      timerRef.current = null;
-    }, 300);
-  };
-
-  const submitSearch = () => {
-    const q = text.trim();
-    if (!q) return;
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    goSearch(q, path === "/search");
-  };
+  const menuItems = privacy ? LOGO_MENU.slice(0, 1) : LOGO_MENU;
 
   return (
-    <div
-      className="shell"
-      data-collapsed={collapsed ? "true" : "false"}
-      data-mode={mode}
-      data-privacy={privacy ? "on" : "off"}
-    >
-      <aside className="sidebar">
-        <div className="sidebar-brand">
-          <Logo mode={mode} />
-        </div>
+    <div className="shell" data-mode={mode} data-privacy={privacy ? "on" : "off"}>
+      {/* 左上：logo / 源管理 / 无痕切换（竖列三枚圆钮）+ logo 二级菜单 */}
+      <div className="corner-tl" ref={clusterRef}>
+        <Logo
+          mode={mode}
+          expanded={menuOpen}
+          onActivate={() => setMenuOpen((o) => !o)}
+          onHidden={() => setMenuOpen(false)}
+        />
+        <button
+          type="button"
+          className={`corner-btn${isActive(path, "/sources") ? " is-active" : ""}`}
+          aria-label="媒体源管理"
+          aria-current={isActive(path, "/sources") ? "page" : undefined}
+          onClick={() => {
+            setMenuOpen(false);
+            navigate("/sources");
+          }}
+        >
+          <IconSource />
+        </button>
+        <button
+          type="button"
+          className="corner-btn"
+          data-testid="mode-mask"
+          aria-label={privacy ? "退出无痕" : "无痕模式"}
+          title={privacy ? "退出无痕" : "无痕模式"}
+          aria-pressed={privacy}
+          onClick={() => {
+            // 切换无痕后菜单**不关**：隐私态菜单只剩「搜索」，让用户当场接着走
+            applyModeAction("incognito");
+          }}
+        >
+          {privacy ? <IconEye /> : <IconMask />}
+        </button>
 
-        <div className="sidebar-search">
-          {collapsed ? (
-            <button
-              type="button"
-              className="search-toggle"
-              aria-label="打开全局搜索"
-              onClick={() => {
-                setCollapsedAndStore(false);
-                setWantFocus(true);
-              }}
-            >
-              <IconSearch />
-            </button>
-          ) : (
-            <>
-              <IconSearch className="search-icon" />
-              <input
-                ref={inputRef}
-                className="search-input"
-                value={text}
-                placeholder="搜索作品…"
-                aria-label="全局搜索"
-                spellCheck={false}
-                onChange={(e) => onInputChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") submitSearch();
-                }}
-              />
-              <kbd className="search-kbd">⌘K</kbd>
-            </>
-          )}
-        </div>
-
-        <nav className="nav" aria-label="主导航">
-          {/* 无痕 / 隐藏：设置入口收起（片库入口同理，见侧栏底部） */}
-          {TOP_NAV.filter(({ to }) => !privacy || to !== "/settings").map(
-            ({ to, label, icon: Icon }) => {
+        {menuOpen ? (
+          <div className="logo-menu" role="menu" aria-label="LunaBox 菜单">
+            {menuItems.map(({ to, label, icon: Icon }) => {
               const active = isActive(path, to);
               return (
-                <Link
+                <button
                   key={to}
-                  to={to}
-                  className={`nav-item${active ? " active" : ""}`}
+                  type="button"
+                  role="menuitem"
+                  className={`logo-menu-item${active ? " is-active" : ""}`}
                   aria-current={active ? "page" : undefined}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate(to);
+                  }}
                 >
                   <Icon />
-                  <span className="nav-label">{label}</span>
-                </Link>
+                  <span>{label}</span>
+                </button>
               );
-            },
-          )}
-        </nav>
+            })}
+          </div>
+        ) : null}
+      </div>
 
-        <div className="sidebar-foot">
-          <button
-            type="button"
-            className="collapse-btn"
-            aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
-            onClick={() => setCollapsedAndStore(!collapsed)}
-          >
-            {collapsed ? (
-              <IconChevronRight />
-            ) : (
-              <>
-                <IconChevronLeft />
-                <span className="collapse-label">收起侧栏</span>
-              </>
-            )}
-          </button>
-          {/* 无痕模式视觉入口（眼罩）：与「我的片库」同簇、置于其上方；
-              折叠态仍是图标条内一个可点热区，与 exit-privacy 幂等同源。 */}
-          <button
-            type="button"
-            className="mask-mode-btn"
-            data-testid="mode-mask"
-            aria-label={privacy ? "退出无痕" : "无痕模式"}
-            title={privacy ? "退出无痕" : "无痕模式"}
-            aria-pressed={privacy}
-            onClick={() => applyModeAction("incognito")}
-          >
-            <IconMask />
-            <span className="nav-label">{privacy ? "退出无痕" : "无痕模式"}</span>
-          </button>
-          {!privacy && (
-            <Link
-              to="/library"
-              className={`nav-item${isActive(path, "/library") ? " active" : ""}`}
-              aria-current={isActive(path, "/library") ? "page" : undefined}
-            >
-              <IconBookmark />
-              <span className="nav-label">我的片库</span>
-            </Link>
-          )}
-          {privacy && (
-            <button
-              type="button"
-              className="exit-mode-btn"
-              data-testid="exit-privacy"
-              aria-label={mode === "hidden" ? "退出隐藏模式" : "退出无痕"}
-              onClick={() => applyModeAction("incognito")}
-            >
-              <IconEye />
-            </button>
-          )}
-        </div>
-      </aside>
+      {/* 左下：分类（兼当前分区指示：筛选态 aria-pressed=true） */}
+      <div className="corner-bl">
+        <button
+          type="button"
+          className={`corner-btn${filtering ? " is-filtering" : ""}`}
+          data-testid="category-toggle"
+          aria-label="分类"
+          aria-pressed={filtering}
+          onClick={onCategoryClick}
+        >
+          <IconGrid />
+        </button>
+      </div>
 
       <main className="main">{children}</main>
     </div>

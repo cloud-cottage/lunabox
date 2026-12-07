@@ -11,7 +11,7 @@ import SearchPage from "./pages/Search";
 import LibraryPage from "./pages/Library";
 import SourcesPage, { PreviewModal } from "./pages/Sources";
 import SettingsPage from "./pages/Settings";
-import { applyStoredTheme, loadSettings } from "./state/settings";
+import { applyStoredTheme, loadSettings, type StartupPage } from "./state/settings";
 import { ensureSeeded, loadSources } from "./state/sources";
 import { requestAdultConsent } from "./state/adult";
 import AdultConsentHost from "./components/AdultConsent";
@@ -44,26 +44,31 @@ const KNOWN_ROUTES = [
 function Routes() {
   const { path, navigate } = useRouter();
 
-  // 未知路径 → 重定向首页（replace，不留历史垃圾）
+  // 未知路径 → 重定向分类页（replace，不留历史垃圾）
   useEffect(() => {
     if (!KNOWN_ROUTES.includes(path)) {
-      navigate("/", { replace: true });
+      navigate("/category", { replace: true });
     }
   }, [path, navigate]);
 
-  // 启动后打开（flow.settings.startup）：只在落到首页且设置非首页时接管一次，
-  // 深链（直接打开 /settings 等）不改写 —— 用 ref 保证每次会话只判一次。
+  // 启动落点（flow.settings.startup，默认 /category）：
+  //  裸 `/`（无 `?urn=`）一律 replace 到启动页 —— 首页不再是启动页；
+  //  带 `?urn=` 的 `/` 是播放页，原样保留（点卡片跳播的落点）。
+  // applyStoredTheme 只在挂载时跑一次。
   const bootRef = useRef(false);
+  const startupRef = useRef<StartupPage | null>(null);
   useEffect(() => {
-    if (bootRef.current) return;
-    bootRef.current = true;
-    applyStoredTheme();
-    const startup = loadSettings().startup;
-    if (path === "/" && startup !== "/") {
-      navigate(startup, { replace: true });
+    if (!bootRef.current) {
+      bootRef.current = true;
+      applyStoredTheme();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (startupRef.current === null) startupRef.current = loadSettings().startup;
+    if (path !== "/") return;
+    if (new URLSearchParams(window.location.search).has("urn")) return;
+    navigate(startupRef.current === "/" ? "/category" : startupRef.current, {
+      replace: true,
+    });
+  }, [path, navigate]);
 
   switch (path) {
     case "/":

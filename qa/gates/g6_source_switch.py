@@ -64,7 +64,7 @@ def main() -> int:
     problems: list[str] = []
     try:
         c.set_viewport(1280, 800)
-        c.navigate(a.base + "/")
+        c.navigate(a.base + "/?urn=")
         storage_reset(c)
         # 多源门不再种开关：demo-b 本身是 safe 源（成人开关已删除；gray 源默认不可见）
 

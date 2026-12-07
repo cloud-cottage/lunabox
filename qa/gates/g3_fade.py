@@ -107,9 +107,9 @@ def main() -> int:
     problems: list[str] = []
     try:
         c.set_viewport(1280, 800)
-        c.navigate(a.base + "/")
+        c.navigate(a.base + "/?urn=")
         storage_reset(c)
-        c.navigate(a.base + "/")
+        c.navigate(a.base + "/?urn=")
         ensure_stage(c)
         require(c, CONTROLS, 6, "控制栏")  # 探不到 → SKIP + DOM 片段，不崩门
         require(c, "[data-testid=player]", 6, "播放器（mousemove 回显要用它的盒子）")

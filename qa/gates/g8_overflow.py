@@ -36,7 +36,8 @@ EXIT = {"PASS": 0, "FAIL": 1, "SKIP": 2}
 WIDTH = 375
 HEIGHT = 812
 POLL_S = 2.0  # 施加覆盖后等 innerWidth 稳定的最长时间
-ROUTES = ["/", "/category", "/search", "/library", "/sources", "/settings"]
+# 2026-12-07「取消首页」：裸 `/` 会重定向到 `/category`，量溢出要显式带 `?urn=` 才是播放页
+ROUTES = ["/?urn=", "/category", "/search", "/library", "/sources", "/settings"]
 
 MEASURE_JS = """(function () {
   return {
@@ -105,7 +106,7 @@ def main() -> int:
             return {"error": str(err)}
 
     try:
-        c.navigate(a.base + "/")
+        c.navigate(a.base + "/?urn=")
         storage_reset(c)
         override = c.set_viewport(WIDTH, HEIGHT)  # 六路由都用 375×812（返回 CDP 原始值）
 

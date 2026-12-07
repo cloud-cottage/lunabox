@@ -6,7 +6,10 @@ import logoUrl from "../assets/logo.png";
 import { applyModeAction, type Mode } from "../state/mode";
 
 /**
- * 侧栏顶部 Logo 按钮（**品牌图** `src/assets/logo.png`，与 App 图标同源）。
+ * 左上角 LunaBox logo 按钮（**品牌图** `src/assets/logo.png`，与 App 图标同源）。
+ *  单击 = 立即开合二级菜单（`onActivate`，不做任何延迟等待）；
+ *  800ms 内连点三次且当前是无痕态 → 切进隐藏态（模式在本组件内切），
+ *  `onHidden` 只负责收尾（收起菜单）。
  * 点击走 CSS 回弹动画；动画 class 挂在 `.logo-frame`（React 渲染的 className 恒为常量
  * → 重渲染不会覆写它，挂在 button 上会被抹掉）。
  */
@@ -15,7 +18,22 @@ const CLICK_WINDOW_MS = 800;
 const PRESS_MS = 140; // 动画 120ms + 余量
 const PULSE_MS = 320; // 脉冲 300ms + 余量
 
-export default function Logo({ mode }: { mode: Mode }) {
+type Props = {
+  mode: Mode;
+  /** 二级菜单是否展开（写进按钮的 aria-expanded） */
+  expanded?: boolean;
+  /** 单击：开合二级菜单 */
+  onActivate?: () => void;
+  /** 连点三次命中后的收尾：收起二级菜单（模式切换仍走 applyModeAction） */
+  onHidden?: () => void;
+};
+
+export default function Logo({
+  mode,
+  expanded = false,
+  onActivate,
+  onHidden,
+}: Props) {
   const timesRef = useRef<number[]>([]);
   const frameRef = useRef<HTMLSpanElement | null>(null);
   const pressTimer = useRef<number | null>(null);
@@ -50,11 +68,19 @@ export default function Logo({ mode }: { mode: Mode }) {
     const kept = timesRef.current.filter((t) => now - t <= CLICK_WINDOW_MS);
     kept.push(now);
     timesRef.current = kept;
-    if (kept.length < 3) return;
+    if (kept.length < 3) {
+      onActivate?.(); // 单击（含第 1 / 第 2 下）：立即开合菜单
+      return;
+    }
 
     timesRef.current = [];
     restart("logo-pulse", PULSE_MS, "pulse");
-    if (mode === "incognito") applyModeAction("hidden");
+    if (mode === "incognito") {
+      applyModeAction("hidden");
+      onHidden?.(); // 收起菜单：连点命中的这一下不再当普通单击用
+      return;
+    }
+    onActivate?.();
   };
 
   return (
@@ -62,7 +88,9 @@ export default function Logo({ mode }: { mode: Mode }) {
       type="button"
       className={`logo-btn${mode === "hidden" ? " is-hidden-mode" : ""}`}
       data-testid="logo-btn"
-      aria-label="流播 Logo"
+      aria-label="LunaBox"
+      aria-haspopup="menu"
+      aria-expanded={expanded}
       onClick={onClick}
     >
       <span className="logo-frame" ref={frameRef}>

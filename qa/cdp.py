@@ -307,10 +307,16 @@ def settle(c: "CDP", ms: float = 50.0, frame_cap: float = 0.4) -> None:
 
 # ---------- 常用小工具 ----------
 def storage_reset(c: CDP, keys: list[str] | None = None) -> None:
-    """清 localStorage（默认清全部 flow.* 键）后重载页面。"""
+    """清 localStorage（默认清全部 flow.* 键）后重载页面。
+
+    额外预置 `flow.firstRunDemo="settled"`：首启版权告知弹窗（state/first-run.ts）在
+    「未 settled」时会盖住整页、吞掉门的点击 —— 门要验的是页面本身，不是首启引导，
+    所以统一从「已过首启」的状态开跑。专测首启的门（若有）要自己先删这个键。
+    """
     c.eval(
         "(function(keys){const rm = keys || Object.keys(localStorage).filter(k=>k.startsWith('flow.'));"
-        "rm.forEach(k=>localStorage.removeItem(k)); return rm;})(%s)" % json.dumps(keys)
+        "rm.forEach(k=>localStorage.removeItem(k));"
+        "localStorage.setItem('flow.firstRunDemo','settled'); return rm;})(%s)" % json.dumps(keys)
     )
     c.reload()
 

@@ -134,7 +134,7 @@ def main() -> int:
     problems: list[str] = []
     try:
         c.set_viewport(1280, 800)
-        c.navigate(a.base + "/")
+        c.navigate(a.base + "/?urn=")
         storage_reset(c)  # 清 flow.*（模式是纯内存，重载后必回普通态）
 
         # ---- 0) 独立子项：普通态 gray 源不可见、safe 源恒在（与后面的多源门分开） ----
@@ -159,7 +159,7 @@ def main() -> int:
             problems.append(f"普通态：/category 分栏={tabs_on}（期望出现 peer-demo-b）")
 
         # ---- 1) 收藏：抽屉 → flow.favorites ----
-        c.navigate(a.base + "/")
+        c.navigate(a.base + "/?urn=")
         ensure_stage(c)
         require(c, "[data-testid=more-info]", 6, "更多信息按钮")
         c.click_selector("[data-testid=more-info]")

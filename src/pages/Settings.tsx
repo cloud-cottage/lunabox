@@ -41,9 +41,8 @@ const AUTOPLAY_HINT = FIXTURES
  */
 
 const STARTUPS: { value: "/" | "/search" | "/category" | "/library"; label: string }[] = [
-  { value: "/", label: "首页" },
+  { value: "/category", label: "浏览" },
   { value: "/search", label: "搜索" },
-  { value: "/category", label: "分类" },
   { value: "/library", label: "我的片库" },
 ];
 

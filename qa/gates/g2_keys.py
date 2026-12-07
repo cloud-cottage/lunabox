@@ -168,9 +168,9 @@ def main() -> int:
     notes: list[str] = []
     try:
         c.set_viewport(1280, 800)
-        c.navigate(a.base + "/")
+        c.navigate(a.base + "/?urn=")
         storage_reset(c)
-        c.navigate(a.base + "/")
+        c.navigate(a.base + "/?urn=")
         ensure_stage(c)
         # 选择器先探到再用（缺 → SKIP，不崩门）
         require(c, VIDEO, 6, "播放器 <video>")
@@ -256,17 +256,16 @@ def main() -> int:
             problems.append(f"F aria-pressed {f0}→{f1}→{f2}（期望 false→true→false）")
 
         # ---- 输入框聚焦时快捷键整体失效 + 正对照（blur 回 body 能翻） ----
-        if not c.eval("!!document.querySelector('.search-input')"):
-            if c.eval("!!document.querySelector('.search-toggle')"):
-                c.click_selector(".search-toggle")
-                settle(c, 300)
-        require(c, ".search-input", 5, "侧栏全局搜索输入框")
+        # 2026-12-07 侧栏取消：全局搜索框已搬到 /search 页（与播放舞台不同页），
+        # 这里改为临时注入一个 <input> 验同一条守卫（Player 的 isEditable 只看 tagName），
+        # 验完即删 —— 断言语义与从前一致：「输入框聚焦时快捷键整体不生效」。
         focus_ok = c.eval(
-            "(function(){var i=document.querySelector('.search-input');"
-            "if(!i) return false; i.focus(); return document.activeElement===i;})()"
+            "(function(){var i=document.createElement('input');"
+            "i.id='qa-guard-input';document.body.appendChild(i);i.focus();"
+            "return document.activeElement===i;})()"
         )
         if not focus_ok:
-            problems.append("聚焦不了侧栏 .search-input")
+            problems.append("聚焦不了注入的 guard input")
         before = paused(c)
         c.key(" ", code="Space", vk=32)
         settle(c, 450)
@@ -280,6 +279,8 @@ def main() -> int:
         after_body = wait_paused(c, not bool(before), 2.0)
         if after_body is bool(before):
             problems.append(f"正对照：body 聚焦按 Space 后 paused={after_body!r}（应翻转）")
+        # 临时 input 用完就删，别污染后续选择器/焦点
+        c.eval("(function(){var i=document.getElementById('qa-guard-input'); if(i) i.remove();})()")
 
         reading = (
             f"Space {p0}→{p1}→{p2}; ArrowRight +{right:.1f}s; ArrowLeft {delta_left:+.1f}s; "

@@ -35,7 +35,7 @@ export function saveGridCols(value: GridCols): void {
 
 export const SETTINGS_KEY = "flow.settings";
 
-/** 启动后打开的页面（路由 path；未知值一律回落首页） */
+/** 启动后打开（路由 path；未知值回落 `/category`，存量 `"/"` 归一成 `/category`） */
 export type StartupPage = "/" | "/search" | "/category" | "/library";
 export type ThemeMode = "dark" | "light";
 export type DataSourceMode = "fixture" | "runtime";
@@ -56,7 +56,7 @@ export type FlowSettings = {
 };
 
 export const DEFAULT_SETTINGS: FlowSettings = {
-  startup: "/",
+  startup: "/category",
   autoplay: true,
   rateMemory: true,
   rate: 1,
@@ -64,6 +64,7 @@ export const DEFAULT_SETTINGS: FlowSettings = {
   theme: "dark",
 };
 
+/* "/" 仍受理（老数据），但 loadSettings 一律归一成 "/category"；设置页只罗列其余三项。 */
 const STARTUPS: readonly string[] = ["/", "/search", "/category", "/library"];
 
 function readStored(): Record<string, unknown> {
@@ -80,13 +81,15 @@ function readStored(): Record<string, unknown> {
 }
 
 /** 读设置：逐字段校验，坏值回落默认（存储不可用也回落默认）。
- * 旧数据里残留的已删除字段（成人开关）一律不读不写 —— 下次 saveSettings 合并时自然被淘汰。 */
+ * 旧数据里残留的已删除字段（成人开关）一律不读不写 —— 下次 saveSettings 合并时自然被淘汰。
+ * 存量 `startup: "/"`（老首页启动）一律归一成 `/category`：升级后不再把首页当启动页。 */
 export function loadSettings(): FlowSettings {
   const r = readStored();
-  const startup =
+  const stored =
     typeof r.startup === "string" && STARTUPS.includes(r.startup)
       ? (r.startup as StartupPage)
       : DEFAULT_SETTINGS.startup;
+  const startup: StartupPage = stored === "/" ? "/category" : stored;
   const dataSource: DataSourceMode =
     r.dataSource === "runtime" ? "runtime" : "fixture";
   const theme: ThemeMode = r.theme === "light" ? "light" : "dark";

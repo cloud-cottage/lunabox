@@ -6,6 +6,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentType,
 } from "react";
 import {
@@ -23,6 +24,12 @@ import {
   type SortKey,
 } from "../data";
 import { loadGridCols, type GridCols } from "../state/settings";
+import {
+  getCategoryPanel,
+  setCategoryFilter,
+  setCategoryPanel,
+  subscribeCategoryPanel,
+} from "../state/categoryPanel";
 import { isSourceVisible } from "../state/sources";
 import { FIXTURES } from "../flags";
 import EmptySources from "../components/EmptySources";
@@ -496,6 +503,39 @@ export default function Category() {
 
   const openCategory = categories.find((c) => c.id === openId) ?? null;
 
+  // 分区面板（左下角分类钮开合）+ 分区筛选：纯内存 store，与 Shell 左下角按钮共用一份
+  const panel = useSyncExternalStore(
+    subscribeCategoryPanel,
+    getCategoryPanel,
+    getCategoryPanel,
+  );
+  const filterId = panel.filter;
+  /** 筛选态：页内只渲染这一个分区的网格；筛不到（列表还没到 / id 失效）就回落总览 */
+  const filteredCategory =
+    filterId === null ? null : (categories.find((c) => c.id === filterId) ?? null);
+
+  // 面板开着时 Esc 关闭（遮罩点击与左下角分类钮各自关自己的）
+  useEffect(() => {
+    if (!panel.open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCategoryPanel(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [panel.open]);
+
+  // 离开分类页 → 面板收起（筛选保留：回来还是上次那个分区）
+  useEffect(() => () => setCategoryPanel(false), []);
+
+  /** 选分区：写筛选 + 收面板 + 回到页顶（.main 是滚动容器，window 也顺手归零） */
+  const pickFilter = (id: string | null) => {
+    setCategoryFilter(id);
+    setCategoryPanel(false);
+    const main = document.querySelector(".main");
+    if (main) main.scrollTop = 0;
+    window.scrollTo(0, 0);
+  };
+
   return (
     <div
       className="page page-browse"
@@ -503,8 +543,6 @@ export default function Category() {
       data-peer={peerId}
       data-cols={cols}
     >
-      <h1 className="page-title">分类</h1>
-
       {/* 顶部固定源分栏：按 peer 切换；只有一个源也保留 */}
       <div className="peer-tabs" role="tablist" aria-label="片源分栏">
         {peers.map((p) => (
@@ -538,7 +576,16 @@ export default function Category() {
         </p>
       ) : null}
 
-      {peers.length === 0 ? null : openCategory === null ? (
+      {peers.length === 0 ? null : filteredCategory !== null ? (
+        /* 分区筛选态：页内只渲染这一个分区的网格（复用完整网格，「全部分类」= 清筛选） */
+        <CategoryGrid
+          key={`${peerId}:${filteredCategory.id}`}
+          peerId={peerId}
+          category={filteredCategory}
+          cols={cols}
+          onBack={() => pickFilter(null)}
+        />
+      ) : openCategory === null ? (
         <div className="cat-overview" data-testid="cat-overview">
           {catStatus === "error" ? (
             <div
@@ -588,6 +635,50 @@ export default function Category() {
           onBack={() => setOpenId(null)}
         />
       )}
+
+      {/* 分区切换面板：从左侧滑出；遮罩点击 / Esc / 再点左下角分类钮 都能关 */}
+      {panel.open ? (
+        <>
+          <div
+            className="cat-mask"
+            data-testid="cat-mask"
+            onClick={() => setCategoryPanel(false)}
+          />
+          <div
+            className="cat-panel"
+            role="group"
+            aria-label="分区"
+            data-testid="cat-panel"
+          >
+            <ul className="cat-panel-list">
+              <li>
+                <button
+                  type="button"
+                  className="cat-panel-item"
+                  data-testid="cat-filter-all"
+                  aria-current={filterId === null ? "true" : undefined}
+                  onClick={() => pickFilter(null)}
+                >
+                  全部
+                </button>
+              </li>
+              {categories.map((cat) => (
+                <li key={cat.id}>
+                  <button
+                    type="button"
+                    className="cat-panel-item"
+                    data-testid={`cat-filter-${cat.id}`}
+                    aria-current={filterId === cat.id ? "true" : undefined}
+                    onClick={() => pickFilter(cat.id)}
+                  >
+                    {cat.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

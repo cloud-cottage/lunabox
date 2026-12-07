@@ -28,220 +28,217 @@ button {
   font-family: inherit;
 }
 
-/* ---------- 壳：左侧栏 + 主区 ---------- */
+/* ---------- 壳：全屏容器 + 四角导航（无侧栏） ---------- */
 
 .shell {
-  display: flex;
+  position: relative;
+  display: block;
   height: 100vh;
   width: 100vw;
   overflow: hidden;
 }
 
-.sidebar {
-  flex: 0 0 auto;
-  width: var(--sidebar-w);
-  display: flex;
-  flex-direction: column;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  transition: width 160ms ease;
-  overflow: hidden;
-}
-
-.shell[data-collapsed="true"] .sidebar {
-  width: var(--sidebar-w-min);
-}
-
-/* 顶部全局搜索框 */
-.sidebar-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 14px 12px 10px;
-}
-
-.search-icon {
-  position: absolute;
-  left: 22px;
-  width: 15px;
-  height: 15px;
-  color: var(--text-dim);
-  pointer-events: none;
-}
-
-.search-input {
-  width: 100%;
-  padding: 8px 44px 8px 30px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--border);
-  background: var(--surface-1);
-  color: var(--text);
-  font-size: 13px;
-  outline: none;
-}
-
-.search-input::placeholder {
-  color: var(--text-dim);
-}
-
-.search-input:focus {
-  border-color: var(--accent);
-}
-
-.search-kbd {
-  position: absolute;
-  right: 20px;
-  font-size: 10px;
-  color: var(--text-dim);
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  padding: 1px 4px;
-  pointer-events: none;
-}
-
-.shell[data-collapsed="true"] .search-input,
-.shell[data-collapsed="true"] .search-kbd,
-.shell[data-collapsed="true"] .search-icon {
-  display: none;
-}
-
-.search-toggle {
-  width: 100%;
-  height: 34px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--border);
-  background: var(--surface-1);
-  color: var(--text-dim);
-  display: none;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.search-toggle:hover {
-  color: var(--text);
-  border-color: var(--accent);
-}
-
-.search-toggle svg {
-  width: 16px;
-  height: 16px;
-}
-
-.shell[data-collapsed="true"] .search-toggle {
-  display: flex;
-}
-
-/* 导航 */
-.nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 8px;
-}
-
-.nav-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
-  border-radius: var(--r-md);
-  color: var(--text-dim);
-  text-decoration: none;
-  font-size: 14px;
-  white-space: nowrap;
-  cursor: pointer;
-  border: none;
-  background: transparent;
-  text-align: left;
-  width: 100%;
-}
-
-.nav-item:hover {
-  background: var(--surface-1);
-  color: var(--text);
-}
-
-.nav-item.active {
-  background: var(--surface-2);
-  color: var(--text);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-.nav-item svg {
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-}
-
-.shell[data-collapsed="true"] .nav-item {
-  justify-content: center;
-  padding: 10px 0;
-}
-
-.shell[data-collapsed="true"] .nav-label {
-  display: none;
-}
-
-/* 底部贴底：我的片库 + 收起开关 */
-.sidebar-foot {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px;
-  border-top: 1px solid var(--border);
-}
-
-.collapse-btn {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border: none;
-  background: transparent;
-  color: var(--text-dim);
-  font-size: 12px;
-  border-radius: var(--r-md);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.collapse-btn:hover {
-  background: var(--surface-1);
-  color: var(--text);
-}
-
-.collapse-btn svg {
-  width: 16px;
-  height: 16px;
-}
-
-.shell[data-collapsed="true"] .collapse-btn {
-  justify-content: center;
-  padding: 8px 0;
-}
-
-.shell[data-collapsed="true"] .collapse-label {
-  display: none;
-}
-
-/* 主区 */
+/* 主区：唯一滚动容器（四角钮是 .shell 的绝对定位子元素，不随它滚） */
 .main {
-  flex: 1 1 auto;
-  min-width: 0;
+  width: 100%;
   height: 100vh;
   overflow-x: hidden;
   overflow-y: auto;
   background: var(--bg);
 }
 
+/* ---------- 四角导航 ---------- */
+
+/* 左上簇：竖列三枚 44×44 圆钮（logo / 源管理 / 无痕切换）+ logo 二级菜单 */
+.corner-tl {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 左下簇：分类（兼当前分区指示） */
+.corner-bl {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.corner-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.corner-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+/* 当前页高亮（源管理） */
+.corner-btn.is-active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* 分区筛选态：分类钮兼做当前分区指示 */
+.corner-btn[aria-pressed="true"] {
+  background: var(--surface-2);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.corner-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* logo 二级菜单：挂在 logo **右侧**（不是下方）—— 下方是另两枚圆钮，
+   盖住它们会让这两枚点不到（真鼠标坐标点击就更点不到）。 */
+.logo-menu {
+  position: absolute;
+  top: 0;
+  left: 56px;
+  z-index: 41;
+  min-width: 148px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: 0 10px 26px var(--stage-veil);
+}
+
+.logo-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+  text-align: left;
+}
+
+.logo-menu-item:hover {
+  background: var(--surface-1);
+  color: var(--text);
+}
+
+.logo-menu-item.is-active {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.logo-menu-item svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+/* 分区切换面板：左下角分类钮展开，从左侧滑出（宽 280 / 最大高 70vh）。
+   面板顶到 168px —— 让开左上角三枚圆钮；遮罩压在内容之上、但在四角钮之下
+   （z-index 38 < 40），所以遮罩上再点分类钮是「关面板」而不是被遮罩吃掉。 */
+.cat-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 38;
+  background: var(--stage-veil);
+}
+
+.cat-panel {
+  position: fixed;
+  top: 168px;
+  left: 12px;
+  z-index: 45;
+  width: 280px;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: 0 12px 30px var(--stage-veil);
+  animation: cat-panel-in 160ms ease-out;
+}
+
+@keyframes cat-panel-in {
+  from {
+    transform: translateX(-16px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.cat-panel-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cat-panel-item {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cat-panel-item:hover {
+  background: var(--surface-1);
+  color: var(--text);
+}
+
+/* 当前分区 */
+.cat-panel-item[aria-current="true"] {
+  background: var(--surface-2);
+  color: var(--accent);
+}
+
 /* ---------- 通用页面（占位五页同版式） ---------- */
 
+/* 左侧让开左上角簇（簇右缘 12+44=56px）：首行内容从 x=68 起，绝不与圆钮相交 */
 .page {
   padding: var(--page-pad-y) var(--page-pad-x);
+  padding-left: 68px;
   max-width: 960px;
+}
+
+/* 分类页（取消首页后的启动页）：没有侧栏了，内容铺开到视口（上限 1440，超宽屏不无限拉伸） */
+.page-browse {
+  max-width: 1440px;
 }
 
 .page-title {
@@ -531,10 +528,11 @@ html[data-fullscreen="1"] .stage-bottom {
   border-color: var(--accent);
 }
 
-/* 窄屏：默认收起到图标模式（React 侧决定，此处只兜底） */
+/* 窄屏：页面让开左上角簇（簇高 12+44×3+8×2=160px → 首行从 168px 起），
+   横向不再让位（375 宽要留给网格） */
 @media (max-width: 720px) {
   .page {
-    padding: 20px 16px;
+    padding: 168px 16px 20px;
   }
 
   .empty-title {
@@ -2459,6 +2457,11 @@ button.card:hover {
   gap: 8px;
 }
 
+/* 首启版权告知弹窗：与用时同意同款双按钮间距 */
+.first-run-notice .scope-foot {
+  gap: 8px;
+}
+
 /* 哈希不一致行的显式覆盖块：默认阻断，只有点「仍要导入」才进安装队列 */
 .src-preview-warn {
   display: flex;
@@ -2814,11 +2817,12 @@ button.card:hover {
   text-align: center;
 }
 
-/* --- 首页舞台：当前源集合指示（docs §2.1 顶部当前源） --- */
+/* --- 首页舞台：当前源集合指示（docs §2.1 顶部当前源） ---
+   left 让开左上角导航簇（簇右缘 56px）：起始 x=68，绝不与圆钮相交 */
 .stage-sources {
   position: absolute;
   top: 12px;
-  left: 16px;
+  left: 68px;
   z-index: 5;
   display: flex;
   align-items: center;
@@ -2845,11 +2849,12 @@ button.card:hover {
   text-shadow: 0 2px 10px var(--stage-veil);
 }
 
-/* --- M2b：首页分区标题 + 错误面（两档同一结构；runtime 档显示 runtime 分区名 / 错误文案） --- */
+/* --- M2b：首页分区标题 + 错误面（两档同一结构；runtime 档显示 runtime 分区名 / 错误文案） ---
+   同 .stage-sources：left 让开左上角导航簇 */
 .stage-sections {
   position: absolute;
   top: 44px;
-  left: 16px;
+  left: 68px;
   right: 16px;
   z-index: 5;
   margin: 0;
@@ -2864,7 +2869,7 @@ button.card:hover {
 .stage-error {
   position: absolute;
   top: 64px;
-  left: 16px;
+  left: 68px;
   right: 16px;
   z-index: 5;
   margin: 0;
@@ -3168,32 +3173,23 @@ button.card:hover {
 
 /* ================= 模式：普通 / 无痕 / 隐藏 ================= */
 
-/* 侧栏顶部 Logo 按钮 */
-.sidebar-brand {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 12px 2px;
-}
-
-.shell[data-collapsed="true"] .sidebar-brand {
-  padding: 10px 0 2px;
-}
-
+/* 左上角 Logo 按钮（四角导航簇的第一枚） */
 .logo-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 6px;
-  border: 1px solid transparent;
-  border-radius: var(--r-md);
-  background: transparent;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
   color: var(--text);
   cursor: pointer;
 }
 
 .logo-btn:hover {
-  background: var(--surface-1);
+  border-color: var(--accent);
 }
 
 .logo-frame {
@@ -3272,82 +3268,11 @@ button.card:hover {
 }
 
 .logo-btn.is-hidden-mode:hover {
-  background: transparent;
+  background: var(--surface);
 }
 
-/* 退出无痕 / 退出隐藏：图标入口（不显眼，无文字） */
-.exit-mode-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding: 8px 10px;
-  border: none;
-  background: transparent;
-  color: var(--text-dim);
-  border-radius: var(--r-md);
-  cursor: pointer;
-  opacity: 0.55;
-}
-
-.exit-mode-btn:hover {
-  background: var(--surface-1);
-  color: var(--text);
-  opacity: 1;
-}
-
-.exit-mode-btn svg {
-  width: 16px;
-  height: 16px;
-}
-
-.shell[data-collapsed="true"] .exit-mode-btn {
-  justify-content: center;
-  padding: 8px 0;
-}
-
-/* 无痕模式视觉入口（眼罩）：与「我的片库」同簇、置于其上方；
-   折叠态仍在图标条内，热区 ≥32×32。 */
-.mask-mode-btn {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-width: 32px;
-  min-height: 32px;
-  padding: 9px 10px;
-  border: none;
-  background: transparent;
-  color: var(--text-dim);
-  font-size: 14px;
-  border-radius: var(--r-md);
-  cursor: pointer;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.mask-mode-btn:hover {
-  background: var(--surface-1);
-  color: var(--text);
-}
-
-.mask-mode-btn svg {
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-}
-
-/* 选中态：无痕 / 隐藏 */
-.mask-mode-btn[aria-pressed="true"] {
-  background: var(--surface-2);
-  color: var(--accent);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-.shell[data-collapsed="true"] .mask-mode-btn {
-  justify-content: center;
-  padding: 10px 0;
-}
+/* 无痕切换：左上角第三枚圆钮（.corner-btn，见「四角导航」段）——
+   普通态眼罩 / 隐私态小眼睛，aria-pressed 表示当前是否在隐私态。 */
 
 /* 设置页 · 快捷键小节（只展示，无开关） */
 .set-shortcuts {

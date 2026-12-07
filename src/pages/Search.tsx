@@ -252,10 +252,41 @@ export default function Search() {
     };
   }, []);
 
-  // 路由 q → 输入框回填（侧栏全局搜索同样走 /search?q=…）
+  // 路由 q → 输入框回填（⌘K / 菜单跳转同样走 /search?q=…）
   useEffect(() => {
     setText(routeQ);
   }, [routeQ]);
+
+  // ⌘K（Shell 派发 flow:focus-search）→ 聚焦搜索框。
+  // 从别的页跳过来时本页才刚挂载，输入框可能还没进 DOM / 还不可见：
+  // 先试一次，没成就以 25ms 轮询等它出现（上限 2s），拿到焦点即停。
+  useEffect(() => {
+    const SEL = "[data-testid=search-input]";
+    let timer: number | null = null;
+    const focusOnce = (): boolean => {
+      const el = document.querySelector<HTMLInputElement>(SEL);
+      if (!el || el.offsetParent === null) return false;
+      el.focus();
+      return document.activeElement === el;
+    };
+    const onFocusSearch = () => {
+      if (focusOnce()) return;
+      if (timer !== null) window.clearInterval(timer);
+      let tries = 0;
+      timer = window.setInterval(() => {
+        tries += 1;
+        if (focusOnce() || tries >= 80) {
+          if (timer !== null) window.clearInterval(timer);
+          timer = null;
+        }
+      }, 25);
+    };
+    window.addEventListener("flow:focus-search", onFocusSearch);
+    return () => {
+      window.removeEventListener("flow:focus-search", onFocusSearch);
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, []);
 
   // 模式即时生效：切到隐藏态 → gray 源进可搜集合；退出隐藏 → 立即重拉（直连 subscribeMode）
   useEffect(() => subscribeMode(() => setPeersEpoch((n) => n + 1)), []);

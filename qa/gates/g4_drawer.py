@@ -83,9 +83,9 @@ def main() -> int:
     problems: list[str] = []
     try:
         c.set_viewport(1280, 800)
-        c.navigate(a.base + "/")
+        c.navigate(a.base + "/?urn=")
         storage_reset(c)
-        c.navigate(a.base + "/")
+        c.navigate(a.base + "/?urn=")
         ensure_stage(c)
         require(c, "[data-testid=player]", 6, "播放器")
         w0 = width_of(c, "[data-testid=player]")
