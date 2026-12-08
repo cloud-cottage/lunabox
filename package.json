@@ -8,7 +8,8 @@
     "dev": "vite --port 5296 --strictPort",
     "build": "tsc && vite build",
     "preview": "vite preview --port 5296 --strictPort",
-    "test": "vitest run"
+    "test": "vitest run",
+    "tauri": "tauri"
   },
   "dependencies": {
     "@ppp0/core": "^0.2.1",

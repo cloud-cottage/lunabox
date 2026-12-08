@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 流播 LunaBox contributors
+name: Windows build
+
+# Windows 安装包（.msi + NSIS .exe）走 GitHub 托管的 windows-latest runner：
+# 本机是 macOS，交叉出 Windows 包要 MSVC + WebView2 工具链，不现实。
+# 依赖与 iOS workflow 同口径：@ppp0/{core,runtime,hpp-bridge} 已发布到 npm（AGPL-3.0-only），
+# 公开可拉，**不需要任何 secret**，也不需要 checkout ppp 仓。
+# 产物未签名：下载/运行会触发 SmartScreen 提示，签名需要证书（另议）。
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  windows-installers:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      # 不开 pnpm 缓存：本仓 pnpm-workspace.yaml 没有 packages 字段，
+      # setup-node 的 `pnpm store path` 会报「packages field missing or empty」
+      # （与 iOS workflow 同因，保持一致）
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Rust (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      # Rust 编译缓存（可选但值得开）：key 锁在 Cargo.lock 上，命中就跳过依赖重编。
+      # 冷跑主要耗时在 cargo release + LTO。
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Show toolchain
+        run: |
+          rustc -Vv
+          cargo -V
+          node -v
+          pnpm -v
+
+      - name: Install frontend deps
+        run: pnpm install --frozen-lockfile
+
+      # tauri-action 跑 `pnpm tauri build --bundles msi,nsis`：
+      #   前端 → build.beforeBuildCommand（pnpm build，含 tsc）→ cargo release → 打包。
+      # NSIS / WiX 工具链由 tauri-cli 首次使用时自动下载到 %LOCALAPPDATA%\tauri，
+      # runner 上无需预装；WebView2 由安装器在目标机器上处理（默认 downloadBootstrapper）。
+      # 不传 tagName/releaseId ⇒ tauri-action 只构建、不建 Release、不上传资产
+      # （它的日志会打 "No releaseId or tagName provided, skipping all uploads..."）。
+      - name: Build installers (msi + nsis)
+        uses: tauri-apps/tauri-action@v0
+        with:
+          tauriScript: pnpm tauri
+          args: --bundles msi,nsis
+
+      # tauri-action 找不到产物时自己不会失败（只打一行 log），
+      # 所以这里的 if-no-files-found: error 是真正的「有没有出包」闸门。
+      - name: Upload installers artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LunaBox-windows
+          path: |
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error

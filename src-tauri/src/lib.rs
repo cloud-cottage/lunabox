@@ -18,11 +18,30 @@ use tauri_plugin_global_shortcut::{
 
 /// `[deeplink]` 行的落盘位置：`open` 拉起的 .app 没有终端 stdout，
 /// 所以日志同时写 stdout（`cargo run` 调试）与这个固定文件（验收读它）。
+///
+/// 平台差异（Windows 移植时踩的点）：
+/// - macOS/Linux 仍是 `~/Library/Logs/LunaBox/deeplink.log`（验收读的就是它，路径不变）；
+/// - Windows 的 cmd/PowerShell **不设 `HOME`**，只设 `LOCALAPPDATA` / `USERPROFILE`，
+///   旧实现会退化成相对路径 `./Library/Logs/...`——装进 Program Files 后根本写不进去，
+///   深链日志直接丢。改走 `%LOCALAPPDATA%\LunaBox\logs\deeplink.log`。
 fn deeplink_log_path() -> std::path::PathBuf {
-    let mut path = std::path::PathBuf::from(
-        std::env::var("HOME").unwrap_or_else(|_| ".".to_string()),
-    );
-    path.push("Library/Logs/LunaBox/deeplink.log");
+    // 平台各自的首选根目录；取不到才退回 HOME，最后退回 "."（保持旧行为）。
+    let base = if cfg!(windows) {
+        std::env::var("LOCALAPPDATA").or_else(|_| std::env::var("HOME"))
+    } else {
+        std::env::var("HOME")
+    }
+    .unwrap_or_else(|_| ".".to_string());
+    let mut path = std::path::PathBuf::from(base);
+    if cfg!(windows) {
+        path.push("LunaBox");
+        path.push("logs");
+    } else {
+        path.push("Library");
+        path.push("Logs");
+        path.push("LunaBox");
+    }
+    path.push("deeplink.log");
     path
 }
 
@@ -278,8 +297,7 @@ fn save_screenshot(app: tauri::AppHandle, data_b64: String) -> Result<String, St
     }
     #[cfg(desktop)]
     {
-        let _ = &app;
-        write_screenshot_impl_desktop(&data_b64)
+        write_screenshot_impl_desktop(&app, &data_b64)
     }
 }
 
@@ -297,10 +315,20 @@ fn write_screenshot(dir: &std::path::Path, data_b64: &str) -> Result<String, Str
 }
 
 #[cfg(desktop)]
-fn write_screenshot_impl_desktop(data_b64: &str) -> Result<String, String> {
-    // 保留原有桌面行为：固定 ~/Pictures/LunaBox/
-    let home = std::env::var("HOME").map_err(|e| format!("HOME: {e}"))?;
-    let dir = std::path::Path::new(&home).join("Pictures").join("LunaBox");
+fn write_screenshot_impl_desktop(app: &tauri::AppHandle, data_b64: &str) -> Result<String, String> {
+    // 「图片」目录：macOS 是 ~/Pictures，Windows 是 Known Folder 的
+    // %USERPROFILE%\Pictures（`std::env::var("HOME")` 在 Windows 上通常不存在，
+    // 旧实现会直接 `HOME: environment variable not found` 报错，截图功能整条挂掉）。
+    // 优先用 tauri 的 picture_dir（跨平台解析），解析不到再退回环境变量。
+    let base = match app.path().picture_dir() {
+        Ok(dir) => dir,
+        Err(_) => std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .or_else(|_| std::env::var("LOCALAPPDATA"))
+            .map(std::path::PathBuf::from)
+            .map_err(|e| format!("picture dir: {e}"))?,
+    };
+    let dir = base.join("LunaBox");
     write_screenshot(&dir, data_b64)
 }
 
