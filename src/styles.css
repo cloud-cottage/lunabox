@@ -657,23 +657,20 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
   pointer-events: auto;
 }
 
-/* 热区唤出（Kevin ③）：左下角 160×160、贴边、圆角、不可见的 pointerenter/leave 热区。
-   `display:none` 在窗口态 ⇒ 不拦截任何点击（现有窗口态行为零变化）；全屏态才打开。
-   z-index 2 < 控制栏(3)：悬停 / 点击落在控制栏上时归控制栏（不吃掉控制栏的 click）；
-   z-index 2 = .stage-overlay 但 DOM 在其后 ⇒ 覆盖其左下角，点热区不冒泡到画面单击手势。 */
+/* 左侧侧边热区（Kevin 2026-12-08 改口径：整条左侧侧边都算，不再只是左下角 160×160）。
+   本元素只是**标记/读数锚点**：`pointer-events: none` ⇒ 绝不拦截画面点击与双击手势；
+   判定在 `Player` 根节点的 `onPointerMove`（指针进入左边缘 `HOT_EDGE_PX` 即唤出）。
+   `display:none` 在窗口态 ⇒ 全屏才有意义。 */
 .fs-hotcorner {
   position: absolute;
   left: 0;
+  top: 0;
   bottom: 0;
-  width: 160px;
-  height: 160px;
-  z-index: 2;
+  width: 120px;
+  z-index: 1;
   display: none;
   background: transparent;
-  border: 0;
-  /* 贴边圆角（不可见元素，仅为口径留痕） */
-  border-radius: 0 24px 0 0;
-  pointer-events: auto;
+  pointer-events: none;
 }
 
 html[data-fullscreen="1"] .fs-hotcorner {

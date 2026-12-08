@@ -142,6 +142,8 @@ const BRIGHTNESS_OSD_MS = 800;
 
 /** 离开热区 / 控制栏后到收起的宽限（Kevin ③：离开热区后 2s 无操作收起） */
 const HOT_GRACE_MS = 2000;
+/** 左侧热区宽度（px，从 `.player` 左边缘起算；Kevin 2026-12-08：整条左侧侧边都算） */
+const HOT_EDGE_PX = 120;
 /** 进入全屏请求后的状态宽限（headless 下 fullscreenElement 读数不可靠，见订阅处注释） */
 const FS_ENTER_GRACE_MS = 800;
 
@@ -415,6 +417,33 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   }, []);
   useEffect(() => () => window.clearTimeout(graceTimerRef.current), []);
 
+  /**
+   * 左侧侧边热区（Kevin 2026-12-08 改口径：**整个左侧侧边**都是热区，不再只是左下角 160×160）。
+   *
+   * 为什么用根节点 `pointermove` 而不是铺一个大 div：铺 div 会拦掉画面左侧的单击/双击手势
+   * （点左边 120px 不能播放暂停）。判定只看**指针是否在 `.player` 左边缘 `HOT_EDGE_PX` 内**，
+   * 于是「热区看得见、点得通」两件事互不干扰。
+   */
+  const onRootPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const r = hostRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const inside = e.clientX - r.left <= HOT_EDGE_PX;
+      if (inside) {
+        cancelHotGrace();
+        setHotIn(true);
+      } else if (hotIn) {
+        setHotIn(false);
+        beginHotGrace();
+      }
+    },
+    [hotIn, cancelHotGrace, beginHotGrace],
+  );
+  const onRootPointerLeave = useCallback(() => {
+    setHotIn(false);
+    beginHotGrace();
+  }, [beginHotGrace]);
+
   /** 暂停即显示（Kevin ④/规则4）：起播过、当前不在播、且没到 ended ——
    * 初始「从未起播」不算暂停（playStartedAt 为 null），默认仍隐藏。 */
   const paused = !playing && playStartedAt !== null && !endedHold;
@@ -429,6 +458,20 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   });
   /** 唤出总闸：自动显示窗口 / 热区 / hover / 离开后 2s 宽限 —— 落地 `html[data-fs-reveal]` */
   const reveal = autoShow || hotIn || hotGrace || ctlHover;
+
+  /**
+   * 中央控件三态（Kevin 2026-12-08）：
+   *   播放中 ⇒ `null`（不显示）；播完 ⇒ `replay`；停在开头（≤0.05s）⇒ `play`；其余 ⇒ `pause`。
+   * 用「播放位置」而不是「是否起播过」来分第一/第三态：自动起播后一暂停就回落成 play 是错的，
+   * 而「换了内容 / 刚进来还没播」时应当是 play 三角。
+   */
+  const centerState: "play" | "pause" | "replay" | null = playing
+    ? null
+    : endedHold
+      ? "replay"
+      : current <= 0.05
+        ? "play"
+        : "pause";
 
   // 起播窗口的关窗定时器：timeupdate 停摆（卡缓冲）时也能在 3s 边界关掉
   useEffect(() => {
@@ -1061,6 +1104,12 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         playStartedAt,
         current,
         duration,
+        /* 唤出四源（诊断用）：任一为真都 keep reveal=1 */
+        autoShow,
+        hotIn,
+        hotGrace,
+        ctlHover,
+        centerState,
       }),
     };
   }
@@ -1070,6 +1119,8 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       className="player"
       data-testid="player"
       ref={hostRef}
+      onPointerMove={onRootPointerMove}
+      onPointerLeave={onRootPointerLeave}
       role="region"
       aria-label={`播放器：${title}`}
       /* QA 读数通道：切集后 urn 变化直接可读（headless 下 aria-label 只有标题） */
@@ -1083,7 +1134,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         demoHint={demoHint}
         demoAction={demoAction}
         playing={playing}
-        started={playStartedAt !== null}
+        center={centerState}
         ended={endedHold}
         subtitles={subtitles}
         subtitleOffset={subOffset}
@@ -1095,28 +1146,10 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
           setMenu({ x: e.clientX, y: e.clientY });
         }}
       />
-      {/* 热区唤出（Kevin ③）：左下角 160×160、贴边、圆角、不可见。
-          `display` 只在全屏态打开（styles.css `html[data-fullscreen="1"] .fs-hotcorner`），
-          窗口态恒 display:none ⇒ 不拦截任何点击、现有窗口态行为零变化；
-          z-index 2 < 控制栏(3) ⇒ 悬停/点击落在控制栏上时归控制栏（不吃掉控制栏的 click）。
-          自身**没有 onClick**：点它不冒泡到 <video> 的单击手势（不触发画面单击暂停），
-          也就不需要 stopPropagation 去吞谁的 click；右键仍走画面同一张右键菜单。 */}
-      <div
-        className="fs-hotcorner"
-        data-testid="fs-hotcorner"
-        onPointerEnter={() => {
-          cancelHotGrace();
-          setHotIn(true);
-        }}
-        onPointerLeave={() => {
-          setHotIn(false);
-          beginHotGrace();
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          setMenu({ x: e.clientX, y: e.clientY });
-        }}
-      />
+      {/* 左侧侧边热区**标记**（Kevin 2026-12-08：整条左侧侧边都算热区）。
+          只作视觉/QA 留痕与读数锚点：`pointer-events: none` ⇒ 绝不拦截点击、也不吞画面手势；
+          真正的判定在根节点的 `onPointerMove`（见 `onRootPointerMove`）。 */}
+      <div className="fs-hotcorner" data-testid="fs-hotcorner" aria-hidden />
       {/* 亮度 OSD（裸 ↑/↓）：与续播提示同位同样式，800ms 自动消隐；不随画面 filter */}
       {osd && (
         <div className="player-osd" data-testid="player-osd" role="status">

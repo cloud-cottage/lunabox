@@ -45,10 +45,10 @@ type Props = {
    */
   subtitleOffset?: number;
   /**
-   * 是否已经起播过（`playStartedAt !== null`）。决定中央图标的第二态：
-   * 起播过 + 当前不在播 + 没到片尾 ⇒ pause 图标（中途暂停）。
+   * 中央控件当前该显示哪一态（由 `Player` 按「是否在播 / 是否到片尾 / 播到哪」算好）：
+   * `play`（未开始或停在开头）、`pause`（中途暂停）、`replay`（播完）、`null`（播放中不显示）。
    */
-  started?: boolean;
+  center?: "play" | "pause" | "replay" | null;
   /**
    * 播放已结束（`ended`）：中央控件是**略微透明的 replay 图标**（Kevin 2026-12-08）。
    * 点它仍然走 `onStart`（宿主在片尾会从头重播）。
@@ -73,23 +73,17 @@ export default function VideoSurface({
   onSurfaceClick,
   onSurfaceContextMenu,
   subtitleOffset = 0,
-  started = false,
+  center = null,
   ended = false,
 }: Props) {
   const overlay = demo || !playing;
 
   /**
-   * 中央控件的**三态**（Kevin 2026-12-08）：
-   *   未起播 ⇒ `play`（三角）；中途暂停 ⇒ `pause`；播完 ⇒ `replay`。
-   * 播放中不给中央控件（`null`）。图标一律半透明圆形按钮，不再用蓝色文字按钮。
+   * 中央控件的**三态**（Kevin 2026-12-08）：`play` / `pause` / `replay`，播放中不显示。
+   * 判定在 `Player`（要同时看 playing / ended / currentTime），这里只负责画。
+   * 图标一律半透明圆形按钮，不再用蓝色文字按钮。
    */
-  const centerState: "play" | "pause" | "replay" | null = playing
-    ? null
-    : ended
-      ? "replay"
-      : started
-        ? "pause"
-        : "play";
+  const centerState = center;
   const CENTER_ICON = {
     play: IconPlay,
     pause: IconPause,
