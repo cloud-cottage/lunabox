@@ -60,7 +60,7 @@ button {
   gap: 8px;
 }
 
-/* 左下簇：分类（兼当前分区指示） */
+/* 左下簇：分类（兼当前分区指示）—— 即 Kevin 定义的「主图标」（指向分类列表） */
 .corner-bl {
   position: absolute;
   left: 12px;
@@ -69,6 +69,21 @@ button {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* 主图标（左下角分类钮）在全屏态：**与控制栏同进同退**（Kevin 2026-12-09）。
+   窗口态不受影响（选择器只在 data-fullscreen=1 命中）；全屏下抬到控制栏之上，
+   避免和控制栏左边那一片挤在一起。 */
+html[data-fullscreen="1"] .corner-bl {
+  bottom: calc(var(--player-h) + 12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+html[data-fullscreen="1"][data-fs-reveal="1"] .corner-bl {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .corner-btn {

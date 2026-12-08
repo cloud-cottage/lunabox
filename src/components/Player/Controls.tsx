@@ -16,8 +16,8 @@ import {
   IconLock,
   IconMute,
   IconPip,
-  IconPause,
-  IconPlay,
+  IconPauseFill,
+  IconPlayFill,
   IconUnlock,
   IconVolume,
 } from "../../icons";
@@ -413,7 +413,7 @@ export default function Controls({
           title={playing ? "暂停（Space）" : "播放（Space）"}
           onClick={onTogglePlay}
         >
-          {playing ? <IconPause /> : <IconPlay />}
+          {playing ? <IconPauseFill /> : <IconPlayFill />}
         </button>
 
         <span className="ctl-time" data-testid="ctl-time">
