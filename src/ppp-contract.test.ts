@@ -26,6 +26,7 @@ import {
   ITEM_LETTERS,
   RATING_LETTERS,
   RESOLVE_ERROR_CODES,
+  addressIdentity,
   buildPppImportUri,
   isAdultLetter,
   isPppBatchUri,
@@ -36,7 +37,8 @@ import {
   parsePppUri,
   rateClass,
 } from "@ppp0/core";
-import { FAIL_TEXT } from "./deeplink";
+import { FAIL_TEXT, parseDeepLink } from "./deeplink";
+import { batchMirrors, parseEntryUri, parseImportUri, readMirrors } from "./ppp-addr";
 
 /** 契约点名的四个成人字母：条目 u/v、导入 w/x */
 const ADULT_LETTERS = ["u", "v", "w", "x"] as const;
@@ -287,5 +289,100 @@ describe("v1.0.6 · 评级字母边界", () => {
   it("24 个字母全可用（a–x），成人仍是 u/v/w/x", () => {
     expect(RATING_LETTERS).toHaveLength(24);
     expect(RATING_LETTERS.filter((l: string) => matureFromRate(l))).toEqual(["u", "v", "w", "x"]);
+  });
+});
+
+/* ========================================================================
+ * m= 兼容面（ppp 0.3.0 契约，宿主按「可选字段」前向兼容）
+ *
+ * 现状：已安装 @ppp0/core 是 0.2.x，`parsePppBatchUri()` **没有** `mirrors` 字段，
+ * `m=` 全量落进 `ignoredParams`。宿主侧 `readMirrors()` / `batchMirrors()` 按
+ * 「可选 + 降级读取」实现，0.2.x 下行为必须与升级前一模一样。
+ *
+ * ⇒ 本组断言钉的是 **0.2.x 的真实行为**；升 0.3.0 那一天这里必须红（红即是提醒
+ *    「契约变了，改成断言 mirrors」），按下方每条的「升 0.3.0 后」注释改写。
+ * ===================================================================== */
+describe("m= 兼容面 · parsePppBatchUri 把 m= 归 ignoredParams（0.2.x 现状）", () => {
+  const SHA = "a".repeat(64);
+  /** 主 + 两条镜像 + 哈希：ppp 认可的 `&m=` 重复参数形态（不用单字符分隔符） */
+  const BATCH_M = `ppp://c?src=https%3A%2F%2Fa.com%2Fs.json&m=https%3A%2F%2Fb.com%2Fs.json&m=https%3A%2F%2Fc.com%2Fs.json&sha256=${SHA}`;
+  const PLAIN = "ppp://c?src=https%3A%2F%2Fa.com%2Fs.json";
+
+  it("m= 每条都进 ignoredParams，srcs / rate / sha256 完全不受影响", () => {
+    const r = parsePppBatchUri(BATCH_M);
+    // 升 0.3.0 后：改成 `expect(r.ignoredParams).toEqual([])` + `expect(r.mirrors).toEqual([...])`
+    expect(r.ignoredParams).toEqual(["m", "m"]);
+    // 升 0.3.0 后：改成 `expect(r.mirrors).toEqual(["https://b.com/s.json","https://c.com/s.json"])`
+    expect((r as { mirrors?: unknown }).mirrors).toBeUndefined();
+    // 下面这几条升级后必须一字不变（m= 不许污染主地址 / 评级 / 哈希）
+    expect(r.srcs).toEqual(["https://a.com/s.json"]);
+    expect(r.rate).toBe("c");
+    expect((r as { sha256?: string }).sha256).toBe(SHA);
+  });
+
+  it("宿主 batchMirrors() 在 0.2.x 下恒为 []（不自己解析 query、不抛）", () => {
+    expect(() => batchMirrors(BATCH_M)).not.toThrow();
+    expect(batchMirrors(BATCH_M)).toEqual([]);
+    expect(batchMirrors(PLAIN)).toEqual([]);
+    // 非法地址同样回落 []（只读取、不校验）
+    expect(batchMirrors("ppp://nope")).toEqual([]);
+  });
+
+  it("m= 不进 addressIdentity：加/删镜像不多一条源", () => {
+    expect(addressIdentity(BATCH_M)).toBe(addressIdentity(PLAIN));
+  });
+
+  it("parseImportUri 的返回形态在 0.2.x 下不带 mirrors 字段（逐字不变）", () => {
+    const r = parseImportUri(BATCH_M);
+    expect(r).not.toBeNull();
+    expect(r?.src).toEqual(["https://a.com/s.json"]);
+    expect(r && "mirrors" in r).toBe(false);
+  });
+});
+
+describe("m= 兼容面 · 条目地址收到 m= 只忽略，行为与不带逐字一致", () => {
+  const ENTRY = "ppp://a/demo-peer-local/item-1";
+  const ENTRY_M = `${ENTRY}?m=https%3A%2F%2Fb.com%2Fs.json`;
+  /** 条目地址永远不触发镜像逻辑 —— 判别器就该把它挡在导入解析之外 */
+  const hasPeer = () => true;
+
+  it("条目解析（parseEntryUri / parseDeepLink）带不带 m= 完全一致", () => {
+    expect(parseEntryUri(ENTRY)).not.toBeNull();
+    expect(parseEntryUri(ENTRY_M)).toEqual(parseEntryUri(ENTRY));
+    // 深链层：urn / peerId / itemId 逐字相同（m 不进 urn、不进分集、不改 adult）
+    expect(parseDeepLink(ENTRY_M, hasPeer)).toEqual(parseDeepLink(ENTRY, hasPeer));
+  });
+
+  it("导入解析对条目地址双双 null（m= 不改变形态判定）", () => {
+    expect(parseImportUri(ENTRY)).toBeNull();
+    expect(parseImportUri(ENTRY_M)).toBe(parseImportUri(ENTRY));
+  });
+
+  it("条目的 m= 只进 ignoredParams，不产生任何镜像候选", () => {
+    const withM = parsePppUri(ENTRY_M);
+    expect(withM.ignoredParams).toEqual(["m"]);
+    expect(withM.params).toEqual({});
+    expect(parsePppUri(ENTRY).ignoredParams).toEqual([]);
+    // 镜像逻辑唯一的读数入口：条目地址喂批量解析器必须 INVALID_URI，镜像永不出现
+    expect(code(() => parsePppBatchUri(ENTRY_M))).toBe("INVALID_URI");
+    expect(batchMirrors(ENTRY_M)).toEqual([]);
+    expect(batchMirrors(ENTRY)).toEqual([]);
+  });
+});
+
+describe("m= 兼容面 · readMirrors 前向兼容（升 0.3.0 只需改口径，不改实现）", () => {
+  it("合法 mirrors 原序返回（声明顺序 = 回退顺序）", () => {
+    expect(readMirrors({ mirrors: ["https://a", "https://b"] })).toEqual([
+      "https://a",
+      "https://b",
+    ]);
+  });
+
+  it("缺字段 / null / 非数组 / 非字符串项 一律 []，全程不抛", () => {
+    const bad: unknown[] = [{}, null, { mirrors: "x" }, { mirrors: [1, null] }];
+    for (const input of bad) {
+      expect(() => readMirrors(input)).not.toThrow();
+      expect(readMirrors(input)).toEqual([]);
+    }
   });
 });
