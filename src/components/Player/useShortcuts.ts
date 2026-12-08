@@ -3,7 +3,7 @@
 
 import { useEffect, useRef } from "react";
 import { createArrowGesture } from "./arrowGesture";
-import { actionFor, dispatchAllowed, isBrightnessKey } from "./keymap";
+import { actionFor, planKey } from "./keymap";
 
 type ShortcutHandlers = {
   /** 锁定时为 false：播放类快捷键失效（仍会唤醒控制栏）；**全屏进出照旧放行**（`dispatchAllowed`） */
@@ -87,19 +87,20 @@ export function useShortcuts(handlers: ShortcutHandlers): void {
 
     const onKey = (e: KeyboardEvent) => {
       if (isEditable(document.activeElement)) return;
-      // 亮度键先过 gesture（要拿裸键、要自己判双击窗口）
-      if (isBrightnessKey(e) && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (!ref.current.enabled) return;
-        e.preventDefault();
+      const hasEpisodes = ref.current.hasEpisodes === true;
+      // 判定口收在 `planKey`（纯函数）：先认领（prevent）→ 再决定动不动手。
+      // 锁定态「Space 绕过」的根因就是早前先 return、后 preventDefault。
+      const plan = planKey(e, { hasEpisodes }, ref.current.enabled);
+      if (plan === "ignore") return;
+      e.preventDefault();
+      if (plan === "prevent-only") return;
+      if (plan === "brightness") {
+        // 亮度键先过 gesture（要拿裸键、要自己判双击窗口）
         gesture.press(e.key);
         return;
       }
-      const action = actionFor(e, { hasEpisodes: ref.current.hasEpisodes === true });
+      const action = actionFor(e, { hasEpisodes });
       if (!action) return;
-      // 锁定（enabled=false）时**只放行全屏进出**（exitFullscreen / toggleFullscreen）——
-      // 否则锁定态下 ESC 退不出全屏（Kevin ④a）。其余动作照旧整体禁用、不吞键。
-      if (!dispatchAllowed(action, ref.current.enabled)) return;
-      e.preventDefault();
       switch (action.kind) {
         case "togglePlay":
           ref.current.onTogglePlay();

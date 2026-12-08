@@ -2,7 +2,7 @@
 // Copyright (C) 2026 流播 LunaBox contributors
 
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { actionFor, dispatchAllowed, isBrightnessKey, stepRate, SEEK_STEP, SEEK_STEP_FAST } from "./keymap";
+import { actionFor, dispatchAllowed, isBrightnessKey, planKey, stepRate, SEEK_STEP, SEEK_STEP_FAST } from "./keymap";
 
 /**
  * 键位表（Kevin 定稿）：
@@ -259,5 +259,43 @@ describe("dispatchAllowed（锁定态的分发放行）", () => {
     expect(dispatchAllowed(null, true)).toBe(false);
     expect(dispatchAllowed(null, false)).toBe(false);
     expect(dispatchAllowed(actionFor({ key: "q" }), true)).toBe(false);
+  });
+});
+/**
+ * `planKey` 真值表（Kevin 2026-12-08 报的「锁定被 Space 绕过」的回归闸）：
+ * **属于我们的键必须先认领（preventDefault），再判权限** —— `prevent-only` 就是
+ * 「吃掉浏览器默认行为、但不执行动作」的那一态。
+ */
+describe("planKey（先认领、后判权限）", () => {
+  const opts = { hasEpisodes: true };
+
+  it("锁定：Space / ↑ / C / E / PageDown / Backspace 一律 prevent-only（不是 ignore）", () => {
+    for (const key of [" ", "ArrowUp", "ArrowDown", "c", "e", "PageDown", "Backspace"]) {
+      expect(planKey({ key }, opts, false)).toBe("prevent-only");
+    }
+  });
+
+  it("锁定：Esc / F 仍要 dispatch（否则锁在全屏里出不来）", () => {
+    expect(planKey({ key: "Escape" }, opts, false)).toBe("dispatch");
+    expect(planKey({ key: "f" }, opts, false)).toBe("dispatch");
+  });
+
+  it("未锁定：Space ⇒ dispatch、裸 ↑ ⇒ brightness", () => {
+    expect(planKey({ key: " " }, opts, true)).toBe("dispatch");
+    expect(planKey({ key: "ArrowUp" }, opts, true)).toBe("brightness");
+  });
+
+  it("不属于我们的键 ⇒ ignore（不吞键）", () => {
+    expect(planKey({ key: "k" }, opts, true)).toBe("ignore");
+    expect(planKey({ key: "k" }, opts, false)).toBe("ignore");
+    expect(planKey({ key: " ", metaKey: true }, opts, true)).toBe("ignore");
+    expect(planKey({ key: "ArrowUp", ctrlKey: true }, opts, true)).toBe("ignore");
+  });
+
+  it("无分集时 E / PageUp / PageDown 不接管（ignore），锁定与否都一样", () => {
+    for (const key of ["e", "PageUp", "PageDown"]) {
+      expect(planKey({ key }, { hasEpisodes: false }, true)).toBe("ignore");
+      expect(planKey({ key }, { hasEpisodes: false }, false)).toBe("ignore");
+    }
   });
 });

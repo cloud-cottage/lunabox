@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type RefObject } from "react";
 import type { PppSubtitle } from "../../data";
+import { IconReplay } from "../../icons";
 import { FIXTURES } from "../../flags";
 
 /** 占位层角标文字：QA 档是「演示模式」（逐字不变）；生产档没有演示态 → 空串，
@@ -43,6 +44,11 @@ type Props = {
    * `0` 时交给浏览器原生渲染；非 0 时关掉原生轨显示、自己按 cue 时间画在画面上。
    */
   subtitleOffset?: number;
+  /**
+   * 播放已结束（`ended`）：占位层不再给「开始播放」文字按钮，改给一个**略微透明的
+   * replay 图标**（Kevin 2026-12-08）。点它仍然走 `onStart`（宿主在片尾会从头重播）。
+   */
+  ended?: boolean;
 };
 
 /**
@@ -62,6 +68,7 @@ export default function VideoSurface({
   onSurfaceClick,
   onSurfaceContextMenu,
   subtitleOffset = 0,
+  ended = false,
 }: Props) {
   const overlay = demo || !playing;
 
@@ -143,6 +150,7 @@ export default function VideoSurface({
           className="stage-overlay"
           data-testid={demo ? "stage-demo" : "stage-start"}
           data-mode={demo ? "demo" : undefined}
+          data-ended={ended ? "1" : undefined}
           onClick={() => onSurfaceClick?.()}
           onContextMenu={onSurfaceContextMenu}
         >
@@ -163,6 +171,22 @@ export default function VideoSurface({
                 }}
               >
                 {demoAction.label}
+              </button>
+            ) : ended && !demo ? (
+              /* 播放完毕：中心给**略微透明的 replay 图标**，而不是实体文字按钮。
+                 点它仍走 onStart（宿主在片尾会从头重播）。 */
+              <button
+                type="button"
+                className="stage-replay"
+                data-testid="replay-btn"
+                aria-label="重新播放"
+                title="重新播放"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onStart();
+                }}
+              >
+                <IconReplay className="stage-replay-icon" />
               </button>
             ) : (
               <button

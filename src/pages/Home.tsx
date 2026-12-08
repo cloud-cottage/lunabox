@@ -368,8 +368,18 @@ export default function Home() {
   }, [runtimeMode, detailTarget, rtRetry]);
 
   // 3) 播放地址走 runtime.playback（换线路 / 换集 → urn 变 → 重新取址）
+  //
+  // 两条硬约束（Kevin 报「计数/标题变了、视频还是上一个」之后补的）：
+  //  ① **详情未到先不取址**：换片瞬间 `detail.playlists` 还是空的，`urn` 会退化成
+  //     没有 `#episodeId` 的半成品，取回来只会是 EPISODE_NOT_FOUND；
+  //  ② **身份一变就先清地址**：否则 `stream` 仍是上一条的字符串（引用相同）⇒ 播放器
+  //     的装载 effect 不会重挂，旧媒体继续播 = 「换片不换视频」。
+  const detailReady = !runtimeMode || rtDetailFresh !== null;
   useEffect(() => {
     if (!runtimeMode || !urn) return;
+    setRtStreams([]);
+    setRtStreamUrl("");
+    if (!detailReady) return;
     let alive = true;
     const startedAt = performance.now();
     getPlayback(urn)
@@ -387,7 +397,7 @@ export default function Home() {
     return () => {
       alive = false;
     };
-  }, [runtimeMode, urn, rtRetry]);
+  }, [runtimeMode, urn, detailReady, rtRetry]);
 
   /**
    * `?urn=` 直达（深链播放 / 分类页点条目）⇒ 地址一到位就**自动起播**。
@@ -796,7 +806,10 @@ export default function Home() {
           onLockChange={(next) => {
             lockedRef.current = next;
           }}
-          onEnded={() => nav(1)}
+          /* 播完**停在本集片尾**，不自动连播：中心给半透明 replay 图标（Kevin 2026-12-08）。
+             想继续看下一集走翻页 / PageDown；若以后要“自动连播”，把这里换回 nav(1)，
+             并把 replay 图标限制成「没有下一集时才出现」。 */
+          onEnded={() => undefined}
           onPrev={() => nav(-1)}
           onNext={() => nav(1)}
           onPrevPlay={goBack}

@@ -546,6 +546,44 @@ html[data-fullscreen="1"]:not([data-fs-reveal="1"]) .stage-bottom {
   background: var(--accent-strong);
 }
 
+/* 播放完毕态（ended）：占位纱帘压淡，让最后一帧透出来 —— 中心只留一个
+   略微透明的 replay 图标（Kevin 2026-12-08）。不用 hex，走 rgb() 保持 g9 门干净。 */
+.stage-overlay[data-ended="1"] {
+  background: rgb(0 0 0 / 18%);
+}
+
+.stage-replay {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 76px;
+  height: 76px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  opacity: 0.6;
+  cursor: pointer;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.stage-replay-icon {
+  width: 64px;
+  height: 64px;
+}
+
+.stage-replay:hover,
+.stage-replay:focus-visible {
+  opacity: 1;
+  transform: scale(1.04);
+}
+
+.stage-replay:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
 .btn-ghost {
   background: transparent;
   border-color: var(--border);

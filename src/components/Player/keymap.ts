@@ -142,6 +142,35 @@ export function dispatchAllowed(action: PlayerAction | null, enabled: boolean): 
   return action.kind === "exitFullscreen" || action.kind === "toggleFullscreen";
 }
 
+/** 一次按键的落点（`planKey` 的四态） */
+export type KeyPlan = "ignore" | "prevent-only" | "brightness" | "dispatch";
+
+/**
+ * 一次按键的落点（纯函数，`useShortcuts` 的唯一判定口）。
+ *
+ * **为什么要有 `prevent-only`**：只要这个键**属于播放器键位表**，调用方就必须先
+ * `preventDefault()` 再判权限 —— 否则锁定态下我们“认领”了 Space 却没吃掉默认行为，
+ * 浏览器会对已聚焦的 `<video>` 执行原生 play/pause（实测「锁定后被 Space 绕过」）。
+ * 所以顺序固定为：**先认领（prevent）→ 再决定动不动手**。
+ *
+ *  - `ignore`：不属于我们的键（不 prevent、不吞键，与既有红线一致）
+ *  - `brightness`：裸 ↑/↓ 且未锁定（交给 `arrowGesture` 判单击/双击）
+ *  - `dispatch`：`actionFor` 有动作且过了 `dispatchAllowed` 闸
+ *  - `prevent-only`：键是我们的、但被权限闸挡下（锁定且非全屏类；或锁定的亮度键）
+ */
+export function planKey(
+  e: KeyLike,
+  opts: KeyOptions = {},
+  enabled = true,
+): KeyPlan {
+  if (isBrightnessKey(e) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    return enabled ? "brightness" : "prevent-only";
+  }
+  const action = actionFor(e, opts);
+  if (!action) return "ignore";
+  return dispatchAllowed(action, enabled) ? "dispatch" : "prevent-only";
+}
+
 /** 倍速档位（与控制栏菜单同源；C/X/Z 在这条轴上级进） */
 export const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
