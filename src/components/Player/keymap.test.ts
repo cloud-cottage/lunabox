@@ -289,6 +289,8 @@ describe("planKey（先认领、后判权限）", () => {
     expect(planKey({ key: "k" }, opts, true)).toBe("ignore");
     expect(planKey({ key: "k" }, opts, false)).toBe("ignore");
     expect(planKey({ key: " ", metaKey: true }, opts, true)).toBe("ignore");
+    expect(planKey({ key: "k", metaKey: true }, opts, true)).toBe("ignore");
+    expect(planKey({ key: "k", metaKey: true }, opts, false)).toBe("ignore");
     expect(planKey({ key: "ArrowUp", ctrlKey: true }, opts, true)).toBe("ignore");
   });
 
