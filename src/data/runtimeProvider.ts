@@ -81,6 +81,16 @@ import type {
 } from "../fixtures/browse";
 import type { StageItem } from "../fixtures/ppp-view";
 import { loadSettings } from "../state/settings";
+import {
+  DETAIL_TTL_MS,
+  LIST_TTL_MS,
+  cachedFetch,
+  categoryKey,
+  detailKey,
+  invalidateAll,
+  sectionKey,
+  stageKey,
+} from "./listCache";
 
 /* ---------------- 自造 L0 夹具文档（同一份，既注册进 runtime 也供同步只读面） ---------------- */
 
@@ -734,6 +744,8 @@ async function attachHppPeer(
   else runtime.disablePeer(peer.id);
   ensureAdultOn(runtime);
   categoryIndex = null;
+  // 源集合变了：本地清单缓存整份作废（分区 / 分类 / 舞台 / 详情都可能变）
+  void invalidateAll();
 
   if (options.persist !== false) {
     const saved = readSavedHppSources();
@@ -790,6 +802,8 @@ export async function setPeerEnabled(peerId: string, enabled: boolean): Promise<
     if (enabled) runtime.enablePeer(peerId);
     else runtime.disablePeer(peerId);
     categoryIndex = null;
+    // 启停即换可见集合：清单缓存整份作废
+    void invalidateAll();
   } catch {
     /* peer 还没注册 / runtime 起不来：源注册表仍是唯一真相，下次启动再对齐 */
   }
@@ -840,6 +854,7 @@ export function saveL0Source(peerId: string, doc: unknown, url?: string): void {
   const saved = readSavedL0Sources();
   saved[peerId] = { doc, url };
   writeSavedL0Sources(saved);
+  void invalidateAll();
 }
 
 /** 删除源时同步清掉落盘文档 */
@@ -848,6 +863,7 @@ export function forgetL0Source(peerId: string): void {
   if (!(peerId in saved)) return;
   delete saved[peerId];
   writeSavedL0Sources(saved);
+  void invalidateAll();
 }
 
 /** 注册表里的 L0 源（用于「文档缺失时自愈」） */
@@ -1156,25 +1172,29 @@ export async function sections(): Promise<PppSection[]> {
   const runtime = await getRuntime();
   ensureAdultOn(runtime);
   const peers = (await activePeers()).filter((peer) => peer.has("home"));
-  const out: PppSection[] = [];
-  const seen = new Set<string>();
-  let lastError: unknown = null;
-  for (const peer of peers) {
-    try {
-      const result = await run(runtime.home({ peerId: peer.id }));
-      for (const section of result.sections) {
-        const key = `${peer.id}:${section.id}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push(section);
+  // 缓存口径：分区按「参与聚合的 peer 集合」分 key（源增删 / 启停即换 key）
+  const key = sectionKey(peers.map((peer) => peer.id));
+  return cachedFetch(key, LIST_TTL_MS, async () => {
+    const out: PppSection[] = [];
+    const seen = new Set<string>();
+    let lastError: unknown = null;
+    for (const peer of peers) {
+      try {
+        const result = await run(runtime.home({ peerId: peer.id }));
+        for (const section of result.sections) {
+          const sectionKeyId = `${peer.id}:${section.id}`;
+          if (seen.has(sectionKeyId)) continue;
+          seen.add(sectionKeyId);
+          out.push(section);
+        }
+      } catch (error) {
+        lastError = error;
       }
-    } catch (error) {
-      lastError = error;
     }
-  }
-  if (out.length > 0) return out;
-  if (lastError) return toUiError(lastError);
-  throw new PppError("NOT_FOUND", "没有支持 home 的源");
+    if (out.length > 0) return out;
+    if (lastError) return toUiError(lastError);
+    throw new PppError("NOT_FOUND", "没有支持 home 的源");
+  });
 }
 
 /** 分区更多（游标原样透传；按分区归属路由到拥有它的那个源） */
@@ -1204,12 +1224,17 @@ export async function catalog(params: {
   cursor?: string | null;
   peerId?: string;
 } = {}): Promise<PppPage<PppItem>> {
-  const runtime = await getRuntime();
-  ensureAdultOn(runtime);
   const wanted = params.categoryId && params.categoryId !== "all" ? params.categoryId : undefined;
   const fallback = params.peerId ?? RUNTIME_PEER_ID;
   const peerId = wanted ? await ownerPeerId(wanted, fallback) : fallback;
-  return run(runtime.catalog({ ...params, peerId })).then((r) => r.page);
+  const sortKey = params.sort === "hot" || params.sort === "name" ? params.sort : "new";
+  // 分类页缓存：一页一 key（含游标），分类页 10 分钟 TTL、SWR
+  const key = categoryKey(peerId, wanted ?? "all", sortKey, params.cursor ?? null);
+  return cachedFetch(key, LIST_TTL_MS, async () => {
+    const runtime = await getRuntime();
+    ensureAdultOn(runtime);
+    return run(runtime.catalog({ ...params, peerId })).then((r) => r.page);
+  });
 }
 
 /**
@@ -1251,11 +1276,13 @@ export async function search(
   return { peerId: null, items: [], next: null };
 }
 
-/** 详情（urn：`ppp://peer/item[#ep]`） */
+/** 详情（urn：`ppp://peer/item[#ep]`）：本地缓存 24 小时，SWR */
 export async function getDetail(urn: string): Promise<PppDetail> {
-  const runtime = await getRuntime();
-  ensureAdultOn(runtime);
-  return run(runtime.detail(urn));
+  return cachedFetch(detailKey(urn), DETAIL_TTL_MS, async () => {
+    const runtime = await getRuntime();
+    ensureAdultOn(runtime);
+    return run(runtime.detail(urn));
+  });
 }
 
 /** 播放地址（严格绑定 peer，不跨源重试） */
@@ -1350,6 +1377,8 @@ export function breakerRetryAt(peerId: string | undefined | null): number | null
  * 旧实例的 peer 逐个 `dispose()`，不漏 worker。
  */
 export async function clearRuntimeCaches(): Promise<void> {
+  // 「清空缓存」= runtime 内存缓存 + 本地清单缓存一起清
+  await invalidateAll();
   const previous = runtimePromise ? await runtimePromise.catch(() => null) : null;
   if (previous) {
     try {
@@ -1419,23 +1448,27 @@ export async function fetchCategories(peerId?: string): Promise<BrowseCategory[]
 export async function fetchStage(
   visiblePeerIds?: readonly string[],
 ): Promise<{ sections: PppSection[]; items: StageItem[] }> {
-  const secs = await sections();
-  const allow = visiblePeerIds && visiblePeerIds.length > 0 ? new Set(visiblePeerIds) : null;
-  const allowed = (item: PppItem): boolean => !allow || allow.has(item.peerId);
-  // 分区标题也可能来自不可见源：分区按「过滤后还有条目」保留
-  const kept = secs
-    .map((s) => ({ ...s, items: s.items.filter(allowed) }))
-    .filter((s) => s.items.length > 0);
-  const items: StageItem[] = [];
-  const seen = new Set<string>();
-  for (const s of kept) {
-    for (const raw of s.items.slice(0, 3)) {
-      if (seen.has(raw.urn)) continue;
-      seen.add(raw.urn);
-      items.push(toStageItem(raw));
+  // 舞台清单也落本地缓存（key 带上可见源集合：模式切换 / 源启停即换 key）
+  const allowedIds = visiblePeerIds && visiblePeerIds.length > 0 ? [...visiblePeerIds] : [];
+  return cachedFetch(stageKey(allowedIds), LIST_TTL_MS, async () => {
+    const secs = await sections();
+    const allow = allowedIds.length > 0 ? new Set(allowedIds) : null;
+    const allowed = (item: PppItem): boolean => !allow || allow.has(item.peerId);
+    // 分区标题也可能来自不可见源：分区按「过滤后还有条目」保留
+    const kept = secs
+      .map((s) => ({ ...s, items: s.items.filter(allowed) }))
+      .filter((s) => s.items.length > 0);
+    const items: StageItem[] = [];
+    const seen = new Set<string>();
+    for (const s of kept) {
+      for (const raw of s.items.slice(0, 3)) {
+        if (seen.has(raw.urn)) continue;
+        seen.add(raw.urn);
+        items.push(toStageItem(raw));
+      }
     }
-  }
-  return { sections: kept, items };
+    return { sections: kept, items };
+  });
 }
 
 /** 分类块横滑预览：按「最新」排序取前 12 条（分类归属的源优先于传入的 peerId） */

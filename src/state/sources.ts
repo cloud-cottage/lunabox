@@ -11,6 +11,7 @@
  *  - 纯 localStorage，无网络。
  */
 import { BROWSE_PEERS, FIXTURE_ORIGIN_BROWSE, FIXTURE_ORIGIN_STAGE } from "../data";
+import { invalidateAll } from "../data/listCache";
 import { FIXTURES } from "../flags";
 import { getMode } from "./mode";
 import { isAdultEnabled } from "./adult";
@@ -237,6 +238,8 @@ export function upsertSource(entry: SourceEntry): SourceEntry[] {
       ? [...list, entry]
       : list.map((s, idx) => (idx === i ? { ...entry } : s));
   saveSources(next);
+  // 源增删改 ⇒ 本地清单缓存整份作废（分区 / 分类 / 舞台 / 详情都可能变）
+  void invalidateAll();
   return next;
 }
 
@@ -246,6 +249,7 @@ export function removeSource(peerId: string): SourceEntry[] {
     s.peerId === peerId ? { ...s, deleted: true, enabled: false } : s,
   );
   saveSources(next);
+  void invalidateAll();
   return next;
 }
 
@@ -257,6 +261,7 @@ export function setSourceEnabled(
     s.peerId === peerId ? { ...s, enabled } : s,
   );
   saveSources(next);
+  void invalidateAll();
   return next;
 }
 

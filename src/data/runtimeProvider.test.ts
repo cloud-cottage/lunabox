@@ -8,7 +8,7 @@
  * 播放地址是本地占位 `http://127.0.0.1:5316/demo.m3u8`。
  */
 import { entryUri } from "../ppp-addr";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PppError, type PppCategory, type PppItem } from "@ppp0/core";
 import {
   RUNTIME_PEER_ID,
@@ -17,14 +17,21 @@ import {
   fetchCategoryGrid,
   fetchCategoryPreview,
   fetchSearch,
+  fetchStage,
   getDetail,
   getPlayback,
+  getRuntime,
   sections,
   toBrowseCategory,
   toBrowseItem,
   toStageItem,
   uiErrorOf,
 } from "./runtimeProvider";
+import {
+  __setBackendForTests,
+  createMemoryBackend,
+  invalidateAll,
+} from "./listCache";
 
 const DEMO_URL = "http://127.0.0.1:5316/demo.m3u8";
 
@@ -196,5 +203,72 @@ describe("自造 L0 夹具 → @ppp0/runtime 真数据链", () => {
     );
     // v1.0：首段必须是评级字母，`ppp://bad` 属裸/非法形态 ⇒ core 直接 INVALID_URI
     await expect(getDetail("ppp://bad")).rejects.toThrow(/地址语法非法|INVALID_URI/);
+  });
+});
+
+describe("本地清单缓存接入：第二次取数不再触底 runtime", () => {
+  it("fetchStage()：第二次调用命中缓存，runtime.home 不再被调用", async () => {
+    __setBackendForTests(createMemoryBackend());
+    await invalidateAll();
+    const runtime = await getRuntime();
+    const home = vi.spyOn(runtime, "home");
+
+    const first = await fetchStage([RUNTIME_PEER_ID]);
+    const callsAfterFirst = home.mock.calls.length;
+    expect(callsAfterFirst).toBeGreaterThan(0);
+    expect(first.items.length).toBeGreaterThan(0);
+
+    const second = await fetchStage([RUNTIME_PEER_ID]);
+    expect(home.mock.calls.length).toBe(callsAfterFirst);
+    expect(second).toEqual(first);
+    home.mockRestore();
+  });
+
+  it("getDetail()：第二次调用命中缓存，runtime.detail 不再被调用", async () => {
+    __setBackendForTests(createMemoryBackend());
+    await invalidateAll();
+    const runtime = await getRuntime();
+    const detail = vi.spyOn(runtime, "detail");
+    const urn = entryUri(RUNTIME_PEER_ID, "s01");
+
+    await getDetail(urn);
+    const callsAfterFirst = detail.mock.calls.length;
+    expect(callsAfterFirst).toBeGreaterThan(0);
+
+    await getDetail(urn);
+    expect(detail.mock.calls.length).toBe(callsAfterFirst);
+    detail.mockRestore();
+  });
+
+  it("fetchCategoryPreview()：第二次调用命中分类页缓存，runtime.catalog 不再被调用", async () => {
+    __setBackendForTests(createMemoryBackend());
+    await invalidateAll();
+    const runtime = await getRuntime();
+    const catalog = vi.spyOn(runtime, "catalog");
+
+    const first = await fetchCategoryPreview(RUNTIME_PEER_ID, "cat-demo-series");
+    const callsAfterFirst = catalog.mock.calls.length;
+    expect(callsAfterFirst).toBeGreaterThan(0);
+    expect(first.length).toBeGreaterThan(0);
+
+    const second = await fetchCategoryPreview(RUNTIME_PEER_ID, "cat-demo-series");
+    expect(catalog.mock.calls.length).toBe(callsAfterFirst);
+    expect(second).toEqual(first);
+    catalog.mockRestore();
+  });
+
+  it("invalidateAll() 之后重新取数：runtime.home 再被调用", async () => {
+    __setBackendForTests(createMemoryBackend());
+    await invalidateAll();
+    const runtime = await getRuntime();
+    const home = vi.spyOn(runtime, "home");
+
+    await fetchStage([RUNTIME_PEER_ID]);
+    const callsAfterFirst = home.mock.calls.length;
+
+    await invalidateAll();
+    await fetchStage([RUNTIME_PEER_ID]);
+    expect(home.mock.calls.length).toBeGreaterThan(callsAfterFirst);
+    home.mockRestore();
   });
 });
