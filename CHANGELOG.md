@@ -8,6 +8,19 @@
 
 ### Added
 
+- **全屏控制栏自动显示窗口**：**起播窗口（start window，起播后 0–3s）**与**收尾窗口（end window，距结束 ≤3s）**
+  自动显示菜单图标；其余时间全屏只靠**热区唤出（hot-corner reveal，左下 160×160）**，离开热区 2s 宽限收起，
+  悬停控制栏常驻，暂停即显示，`ended` 后保持到下一次播放，退出全屏恢复常驻。
+- **ESC 退出全屏（双路修复）**：锁定态不再连带禁用全屏键；退出通道同时覆盖元素全屏与 Tauri 窗口全屏
+  （原实现只走 `document.exitFullscreen()`，从窗口全屏进入时 ESC 完全无反应）；`requestFullscreen()` 失败
+  给出「当前环境不支持全屏」OSD，不再静默吞掉。
+- **节目清单本地持久缓存**：IndexedDB 优先（→ localStorage → 内存）＋ stale-while-revalidate，列表 10 分钟、
+  详情 24 小时、离线兜底 7 天；源增删改/启停整份失效；LRU 300 条 / 20MB；无痕态不写盘、缓存前清洗
+  URL 与签名参数。再次查看列表不再每次重新拉取。
+- **导入地址镜像调度（ppp 0.3.0 `m=` 契约，兼容 0.2.x）**：候选顺序 `src → URI mirrors → 文档内 mirrors`，
+  每个候选独立走「2xx → JSON → 长度 → sha256」才采用；主 src 不符仍是可覆盖的 `hash-mismatch`，
+  镜像不符只记「镜像失效」并继续；全失败报 `upstream-error` 且列出试过的域名；
+  `(addressIdentity, host)` 健康度按 1min→5min→30min→1h 退避调序（不跳候选）；有 mirrors 无 sha256 直接拒导。
 - **Windows 安装包**：新增 GitHub Actions `windows-latest` 构建（`.msi` + NSIS `.exe`），`workflow_dispatch`
   或推 `v*` tag 触发；产物在该次 run 的 Artifacts 里下载。`bundle.targets` 增 `msi`/`nsis`
   （与各平台原生类型求交，macOS 仍只出 `.app`）。
@@ -175,4 +188,3 @@
 - m3u8 主清单与分片 URI 全部改写为经本地代理的地址，播放链路不出 WebView 直连上游。
 - 上游请求头走白名单（Range / Accept），UA 与 Referer 由原生层专用通道注入，第三方脚本不可篡改。
 - 成人（`gray`）源默认关闭、启用需显式二次确认；`forbidden` 源永不调度，用户手动启用也拒绝。
-
