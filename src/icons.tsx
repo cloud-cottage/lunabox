@@ -94,6 +94,22 @@ export function IconPause({ className }: IconProps) {
   return glyph("M525-200v-560h235v560H525Zm-325 0v-560h235v560H200Zm385-60h115v-440H585v440Zm-325 0h115v-440H260v440Zm0-440v440-440Zm325 0v440-440Z", className);
 }
 
+/**
+ * 播放 · 实心（Material Symbols: `play_arrow` fill1）
+ *
+ * 专供播放器**中央控件**：中央三态（play / pause / replay）统一用「实心」一族，
+ * 避免「三角空心、两根柱子实心、圆弧细线」三种质感混在一起（Kevin 2026-12-09）。
+ * 控制栏仍用空心 `IconPlay`，不跟着变。
+ */
+export function IconPlayFill({ className }: IconProps) {
+  return glyph("M320-200v-560l440 280-440 280Z", className);
+}
+
+/** 暂停 · 实心（Material Symbols: `pause` fill1）——只给中央控件用 */
+export function IconPauseFill({ className }: IconProps) {
+  return glyph("M560-200v-560h160v560H560Zm-320 0v-560h160v560H240Z", className);
+}
+
 /** 音量开（Material Symbols: `volume_up`） */
 export function IconVolume({ className }: IconProps) {
   return glyph("M560-131v-62q97-28 158.5-107.5T780-481q0-101-61-181T560-769v-62q124 28 202 125.5T840-481q0 127-78 224.5T560-131ZM120-360v-240h160l200-200v640L280-360H120Zm420 48v-337q55 17 87.5 64T660-480q0 57-33 104t-87 64ZM420-648 307-540H180v120h127l113 109v-337Zm-94 168Z", className);

@@ -3,7 +3,7 @@
 
 import { useEffect, useState, type RefObject } from "react";
 import type { PppSubtitle } from "../../data";
-import { IconPause, IconPlay, IconReplay } from "../../icons";
+import { IconPauseFill, IconPlayFill, IconReplay } from "../../icons";
 import { FIXTURES } from "../../flags";
 
 /** 占位层角标文字：QA 档是「演示模式」（逐字不变）；生产档没有演示态 → 空串，
@@ -84,9 +84,13 @@ export default function VideoSurface({
    * 图标一律半透明圆形按钮，不再用蓝色文字按钮。
    */
   const centerState = center;
+  /**
+   * 中央三态统一用**实心**一族（Kevin 2026-12-09：不允许「空心三角 + 实心双柱 + 细线圆弧」混搭）：
+   * `play_arrow` fill1 / `pause` fill1 / `replay`（Material 的 replay 本身即实心弧）。
+   */
   const CENTER_ICON = {
-    play: IconPlay,
-    pause: IconPause,
+    play: IconPlayFill,
+    pause: IconPauseFill,
     replay: IconReplay,
   } as const;
   const CENTER_LABEL = {
