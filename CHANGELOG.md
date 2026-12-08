@@ -8,6 +8,15 @@
 
 ### Added
 
+- **Windows 安装包**：新增 GitHub Actions `windows-latest` 构建（`.msi` + NSIS `.exe`），`workflow_dispatch`
+  或推 `v*` tag 触发；产物在该次 run 的 Artifacts 里下载。`bundle.targets` 增 `msi`/`nsis`
+  （与各平台原生类型求交，macOS 仍只出 `.app`）。
+- **跨平台落盘修复**：深链日志改 `%LOCALAPPDATA%\LunaBox\logs\deeplink.log`（Windows 无 `HOME`）；
+  截图目录改 `app.path().picture_dir()`（原实现 Windows 上 `HOME` 直接报错，截图整条挂）。
+- **翻页单序列**：同一作品内先按集翻（1..n），最后一集再翻才跳到作品池下一条（OSD「▶ 下一部」）；
+  `?urn=` 降级为「初始定位」，用户一导航就不再钉死舞台（原实现舞台恒锁在深链条目上，翻页全哑）。
+- **返回上一个**：`◀ 上一个` 按钮 + `Alt+←` / `Backspace`，按集回退、可连退，内存栈上限 20。
+- **亮度持久化**：写进 `flow.settings`，跨集 / 跨作品 / 重启沿用；不再随 urn 变化归零。
 - **全屏时隐藏首页底部功能条**：「全屏」两种都算 —— `F` / 双击画面的**元素全屏**，以及 macOS 绿灯的
   **窗口全屏**；进入后只藏舞台底部（标题 + 上一条/下一条 + 「双击↑↓切换作品」提示），
   侧栏与顶部信息行（当前源/分区/更多信息）照旧可见，退出全屏即还原。
