@@ -1,9 +1,10 @@
 {
   "identifier": "default",
-  "description": "默认窗口能力（M1 只用 app 自有 command）",
+  "description": "默认窗口能力（app 自有 command + 窗口全屏读写）",
   "windows": ["main"],
   "permissions": [
     "core:default",
+    "core:window:allow-set-fullscreen",
     "global-shortcut:allow-is-registered",
     "deep-link:allow-get-current"
   ]
