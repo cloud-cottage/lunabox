@@ -552,7 +552,9 @@ html[data-fullscreen="1"]:not([data-fs-reveal="1"]) .stage-bottom {
   background: rgb(0 0 0 / 18%);
 }
 
-.stage-replay {
+/* 中央控件（三态：play 三角 / pause / replay）：半透明圆形图标按钮，
+   无背景无边框，hover / focus 提亮。取代原先的蓝色文字按钮「开始播放」。 */
+.stage-center-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -568,18 +570,18 @@ html[data-fullscreen="1"]:not([data-fs-reveal="1"]) .stage-bottom {
   transition: opacity 140ms ease, transform 140ms ease;
 }
 
-.stage-replay-icon {
+.stage-center-icon {
   width: 64px;
   height: 64px;
 }
 
-.stage-replay:hover,
-.stage-replay:focus-visible {
+.stage-center-btn:hover,
+.stage-center-btn:focus-visible {
   opacity: 1;
   transform: scale(1.04);
 }
 
-.stage-replay:focus-visible {
+.stage-center-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
 }

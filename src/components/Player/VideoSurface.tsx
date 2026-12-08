@@ -3,7 +3,7 @@
 
 import { useEffect, useState, type RefObject } from "react";
 import type { PppSubtitle } from "../../data";
-import { IconReplay } from "../../icons";
+import { IconPause, IconPlay, IconReplay } from "../../icons";
 import { FIXTURES } from "../../flags";
 
 /** 占位层角标文字：QA 档是「演示模式」（逐字不变）；生产档没有演示态 → 空串，
@@ -45,8 +45,13 @@ type Props = {
    */
   subtitleOffset?: number;
   /**
-   * 播放已结束（`ended`）：占位层不再给「开始播放」文字按钮，改给一个**略微透明的
-   * replay 图标**（Kevin 2026-12-08）。点它仍然走 `onStart`（宿主在片尾会从头重播）。
+   * 是否已经起播过（`playStartedAt !== null`）。决定中央图标的第二态：
+   * 起播过 + 当前不在播 + 没到片尾 ⇒ pause 图标（中途暂停）。
+   */
+  started?: boolean;
+  /**
+   * 播放已结束（`ended`）：中央控件是**略微透明的 replay 图标**（Kevin 2026-12-08）。
+   * 点它仍然走 `onStart`（宿主在片尾会从头重播）。
    */
   ended?: boolean;
 };
@@ -68,9 +73,33 @@ export default function VideoSurface({
   onSurfaceClick,
   onSurfaceContextMenu,
   subtitleOffset = 0,
+  started = false,
   ended = false,
 }: Props) {
   const overlay = demo || !playing;
+
+  /**
+   * 中央控件的**三态**（Kevin 2026-12-08）：
+   *   未起播 ⇒ `play`（三角）；中途暂停 ⇒ `pause`；播完 ⇒ `replay`。
+   * 播放中不给中央控件（`null`）。图标一律半透明圆形按钮，不再用蓝色文字按钮。
+   */
+  const centerState: "play" | "pause" | "replay" | null = playing
+    ? null
+    : ended
+      ? "replay"
+      : started
+        ? "pause"
+        : "play";
+  const CENTER_ICON = {
+    play: IconPlay,
+    pause: IconPause,
+    replay: IconReplay,
+  } as const;
+  const CENTER_LABEL = {
+    play: "播放",
+    pause: "继续播放",
+    replay: "重新播放",
+  } as const;
 
   /**
    * 字幕叠加（仅在 `subtitleOffset !== 0` 时启用）：原生轨不认偏移，只能自己画。
@@ -172,35 +201,26 @@ export default function VideoSurface({
               >
                 {demoAction.label}
               </button>
-            ) : ended && !demo ? (
-              /* 播放完毕：中心给**略微透明的 replay 图标**，而不是实体文字按钮。
-                 点它仍走 onStart（宿主在片尾会从头重播）。 */
+            ) : centerState ? (
+              /* 中央控件三态：未起播 = play 三角 / 中途暂停 = pause / 播完 = replay。
+                 一律半透明圆形图标（无背景、无文字），点它都走 onStart。 */
               <button
                 type="button"
-                className="stage-replay"
-                data-testid="replay-btn"
-                aria-label="重新播放"
-                title="重新播放"
+                className="stage-center-btn"
+                data-testid={`center-${centerState}`}
+                aria-label={CENTER_LABEL[centerState]}
+                title={CENTER_LABEL[centerState]}
                 onClick={(e) => {
                   e.stopPropagation();
                   onStart();
                 }}
               >
-                <IconReplay className="stage-replay-icon" />
+                {(() => {
+                  const Icon = CENTER_ICON[centerState];
+                  return <Icon className="stage-center-icon" />;
+                })()}
               </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-primary"
-                data-testid="start-play"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onStart();
-                }}
-              >
-                开始播放
-              </button>
-            ))}
+            ) : null)}
         </div>
       )}
     </>

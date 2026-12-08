@@ -1083,6 +1083,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         demoHint={demoHint}
         demoAction={demoAction}
         playing={playing}
+        started={playStartedAt !== null}
         ended={endedHold}
         subtitles={subtitles}
         subtitleOffset={subOffset}
