@@ -38,6 +38,12 @@ export type ImportAddr = {
   /** 待导入的源地址（query 形态可 1–5 条；path 形态恒 1 条） */
   src: string[];
   adult: boolean;
+  /**
+   * 导入地址声明的镜像（`m=`，ppp 0.3.0 契约）：按声明顺序、**已解码**；
+   * 没有声明时**不带该字段**（不是空数组）。0.2.x 的 `parsePppBatchUri()` 没有这个字段
+   * ⇒ 恒缺席（`m=` 落在 `ignoredParams`，行为与现状一致）。
+   */
+  mirrors?: string[];
 };
 
 export type EntryAddr = {
@@ -170,11 +176,41 @@ export function bareToEntryUri(bare: string, adult = false): string | null {
 }
 
 /**
+ * `parsePppBatchUri()` 的返回值 → 镜像数组（**0.2.x 没有该字段 ⇒ `[]`**）。
+ *
+ * 单独抽出来是为了升 0.3.0 的那一天**只改这一处口径**：那时解析器会给出
+ * `mirrors: string[]`（按声明顺序、已解码），这里原样透传；形态不对（非数组 /
+ * 非字符串项）一律丢弃，绝不抛。
+ */
+export function readMirrors(parsed: unknown): string[] {
+  const raw = (parsed as { mirrors?: unknown } | null)?.mirrors;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((m): m is string => typeof m === "string" && m.length > 0);
+}
+
+/**
+ * 导入地址声明的镜像列表（`m=`）：**只从 `parsePppBatchUri()` 读**，不自己解析 query。
+ *
+ * 0.2.x 的 `parsePppBatchUri()` 没有 `mirrors` 字段（`m=` 只会进 `ignoredParams`），
+ * 这里用局部类型断言按「可选字段」读：没有 / 形态不对 ⇒ `[]`（行为等同现状）。
+ * 升 0.3.0 后同一个函数自动拿到按声明顺序、已解码的镜像数组，本文件其余部分不用动。
+ * 解析失败（非法地址）同样回落 `[]` —— 这条函数**只做读取，不做校验 / 不抛**。
+ */
+export function batchMirrors(input: string): string[] {
+  try {
+    return readMirrors(parsePppBatchUri(input));
+  } catch {
+    return [];
+  }
+}
+
+/**
  * 导入地址拆解（**先按首段字母判别形态，不用 try/catch 猜**）：
  *   `ppp://<导入字母>?src=…`        → `parsePppBatchUri()` → `{ srcs, ignoredParams, rate }`
  *   `ppp://<导入字母>/<host>/<path>` → `parsePppImportUri()` → `{ url, rate }`
  * 字母与形态不符 / 非法地址 ⇒ `null`（契约语义：INVALID_URI）。
  * 两个解析器与条目解析器的 `rate` 语义完全一致，成人一律 `matureFromRate(rate)`。
+ * query 形态的 `mirrors`（`m=`）原样透传（**可选字段，没有就不带**）。
  */
 export function parseImportUri(input: string): ImportAddr | null {
   const letter = firstLetter(input);
@@ -182,10 +218,20 @@ export function parseImportUri(input: string): ImportAddr | null {
 
   if (isPppBatchUri(input)) {
     const parsed = parsePppBatchUri(input);
-    return { rate: parsed.rate, letter: parsed.rate, src: parsed.srcs, adult: matureFromRate(parsed.rate) };
+    const mirrors = batchMirrors(input);
+    const out: ImportAddr = {
+      rate: parsed.rate,
+      letter: parsed.rate,
+      src: parsed.srcs,
+      adult: matureFromRate(parsed.rate),
+    };
+    // 没有声明就不带字段（保持既有返回形态逐字不变；0.2.x 恒走这条）
+    if (mirrors.length > 0) out.mirrors = mirrors;
+    return out;
   }
   if (isPppImportUri(input)) {
     const parsed = parsePppImportUri(input);
+    // path 形态不带 `m=`（query 归一进源地址）⇒ 没有镜像
     return { rate: parsed.rate, letter: parsed.rate, src: [parsed.url], adult: matureFromRate(parsed.rate) };
   }
   return null; // 形态与字母不符

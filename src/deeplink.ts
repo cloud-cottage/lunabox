@@ -27,7 +27,24 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { assertFetchableUrl } from "@ppp0/core";
-import { entryUri, isAdultUri, letterKind, parseEntryUri } from "./ppp-addr";
+import {
+  addressKey,
+  batchMirrors,
+  entryUri,
+  isAdultUri,
+  letterKind,
+  parseEntryUri,
+} from "./ppp-addr";
+import {
+  MAX_HASH_BODY_BYTES,
+  buildCandidates,
+  docMirrorsOf,
+  head12,
+  orderByHealth,
+  pickVerified,
+  type CandidateResponse,
+} from "./data/importCandidates";
+import { healthFor, recordHealth } from "./state/sourceHealth";
 import {
   createStaticPeer,
   isStaticDoc,
@@ -105,8 +122,9 @@ export const MAX_FILE_BYTES = 2 * 1024 * 1024;
  * §3.8 规则 4 的**前置校验**上限：带声明哈希时，响应体必须 `0 < n ≤ 1 MiB`，
  * 超过即判 `upstream-error`（不进哈希比对）——比 2 MiB 的通用上限更严，
  * 因为这一门管的是「这份响应值不值得拿去算哈希」。
+ * 实现在 `data/importCandidates.ts`（多候选调度与单候选共用同一门），这里只做透出。
  */
-export const MAX_HASH_BODY_BYTES = 1024 * 1024;
+export { MAX_HASH_BODY_BYTES, isJsonContentType } from "./data/importCandidates";
 /** 播放形态：整串 ≤ 2048 */
 export const MAX_PLAY_URL = 2048;
 /** 播放形态：peerId / itemId 各 ≤ 256 */
@@ -126,6 +144,12 @@ export type ParsedImport = {
   urls: string[];
   /** §3.8 `a` 形式声明的内容哈希（已归一为小写 64 hex；缺省 = 不声明） */
   sha256?: string;
+  /**
+   * 导入地址声明的镜像（`m=`，ppp 0.3.0）：按声明顺序、已解码。
+   * **没有声明时不带该字段**；0.2.x 的 `parsePppBatchUri()` 不给这个字段 ⇒ 恒缺席
+   * （`m=` 落在 `ignoredParams`，行为与现状一致）。
+   */
+  mirrors?: string[];
   /** ppp v0.8：`ppp://x/` 前缀 ⇒ 成人内容（与文档自身 `mature` 标记无关） */
   adult?: true;
 };
@@ -274,9 +298,21 @@ function parseImport(input: string, url: URL): ParsedDeepLink {
   //    且拒绝发生在解析阶段（下面 `handleDeepLink` 直接返回 ⇒ 零网络请求）。
   const sha256 = parseSha256Param(rawValues(url.search, "sha256"));
   if (sha256 === null) return { ok: false, reason: "sha256-invalid" };
-  return sha256 === undefined
-    ? { ok: true, kind: "import", urls }
-    : { ok: true, kind: "import", urls, sha256 };
+  /**
+   * ⑤ 导入地址镜像（`m=`，ppp 0.3.0）：**只从 `parsePppBatchUri()` 读**（`batchMirrors()`），
+   *    不自己解析 query。0.2.x 下 `m=` 落 `ignoredParams` ⇒ 这里恒为 `[]`（行为等同现状）。
+   *
+   *    **破契约**：声明了镜像却没有 `sha256` ⇒ 没有任何东西能约束镜像内容 ⇒ 整条拒绝
+   *    （零网络、留日志）。升 0.3.0 后同一段代码自动生效。
+   */
+  const mirrors = batchMirrors(input);
+  if (mirrors.length > 0 && sha256 === undefined) {
+    return { ok: false, reason: "sha256-invalid" };
+  }
+  const out: ParsedImport = { ok: true, kind: "import", urls };
+  if (sha256 !== undefined) out.sha256 = sha256;
+  if (mirrors.length > 0) out.mirrors = mirrors;
+  return out;
 }
 
 /**
@@ -458,11 +494,6 @@ export function hostOf(raw: string): string {
 /** 抓取期的 `sha256` 门（§3.8 规则 4）：声明值（小写 64 hex）+ 日志出口 */
 type HashGate = { sha256: string; log: (line: string) => void };
 
-/** 摘要展示：前 12 位十六进制（日志里「声明 vs 实测」的可比对片段） */
-function head12(hex: string): string {
-  return hex.slice(0, 12);
-}
-
 /** 导出给预览面板：两组哈希各取前 12 位（「内容与发布时不一致」那一行用） */
 export function hashHead12(m: {
   declared: string;
@@ -509,23 +540,6 @@ export function mutableRefNotice(url: string): string | null {
 
 /* ---------------- 抓取前置校验（「响应可用性」三门） ---------------- */
 
-/**
- * `content-type` 是否 JSON 类：`application/json` · `application/manifest+json` ·
- * 任意 `…/+json`（如 `application/ld+json`）· `text/json`；**空 content-type 一律拒**。
- */
-export function isJsonContentType(raw: string | null | undefined): boolean {
-  const ct = (raw ?? "").split(";")[0].trim().toLowerCase();
-  if (!ct) return false;
-  if (ct === "application/json" || ct === "text/json") return true;
-  return ct.endsWith("+json"); // 覆盖 application/manifest+json 与一切 */+json
-}
-
-/** 抓取失败 → `upstream-error`：只报「响应不可用」，**不进哈希比对**（日志固定一行） */
-function upstreamUnavailable(gate: HashGate, detail: string): LinkError {
-  gate.log(`响应不可用（${detail}）→ upstream-error，不参与哈希校验`);
-  return linkError("upstream-error", detail);
-}
-
 /** 哈希不一致（默认阻断、预览可显式覆盖）：两组值都是小写 64 hex */
 export type HashMismatch = { declared: string; actual: string };
 
@@ -547,122 +561,77 @@ function toHex(bytes: ArrayBuffer): string {
     .join("");
 }
 
-/**
- * §3.8 规则 4：对**原始字节**（UTF-8 编码后的响应体）算 SHA-256 并与声明值小写比对。
- *  - 一致 ⇒ `null`；
- *  - 不一致 ⇒ 返回两组哈希而**不抛**（默认阻断由上层做，预览给显式覆盖入口）；
- *  - 算不出哈希（拿不到 Web Crypto）⇒ 仍抛 `hash-mismatch`（失败关闭：没有可展示的实测值）。
- */
-async function verifySha256(
-  bytes: ArrayBuffer,
-  gate: HashGate,
-): Promise<HashMismatch | null> {
-  const declared = gate.sha256;
-  let actual: string;
-  try {
-    actual = toHex(await crypto.subtle.digest("SHA-256", bytes));
-  } catch (err) {
-    gate.log(
-      `哈希校验：无法计算 SHA-256（${messageOf(err)}）→ 拒绝导入（hash-mismatch）`,
-    );
-    throw linkError("hash-mismatch", "无法计算 SHA-256");
-  }
-  if (actual !== declared) {
-    gate.log(
-      `哈希校验：声明 ${head12(declared)}… vs 实测 ${head12(actual)}… → 不匹配，默认阻断（hash-mismatch），可在预览中显式覆盖`,
-    );
-    return { declared, actual };
-  }
-  gate.log(
-    `哈希校验通过：声明 ${head12(declared)}… vs 实测 ${head12(actual)}… → 一致`,
-  );
-  return null;
+/** SHA-256（Web Crypto）→ 小写 hex；拿不到 Web Crypto 时抛错，由调度器按失败关闭处理 */
+async function digestBytes(bytes: ArrayBuffer): Promise<string> {
+  return toHex(await crypto.subtle.digest("SHA-256", bytes));
 }
 
 /**
- * 下载一个文件，返回正文（+ 可选的哈希不一致信息）。
- *
- * **带声明哈希时先过「响应可用性」三门**，任一不满足 ⇒ `upstream-error`
- * （抓取失败，**不进哈希比对**）：
- *   ① HTTP 2xx（含 3xx 未跟随）；② `content-type` 是 JSON 类（空值也拒）；
- *   ③ `0 < 响应体 ≤ 1 MiB`。
- * 三门都过才算 SHA-256。
- *
- * **无声明哈希时走既有管线**（HTTP 状态 → 2 MiB → 重定向后出口复检 → UTF-8），
- * 行为与改动前逐字一致。
- *
- * 失败抛带 `code` 的错（调用方映射成拒绝码）。
+ * 网络层适配：把 `Response` 归一成调度器吃的 `CandidateResponse`。
+ * **判定一条都不在这里做**（2xx / content-type / 1 MiB 门 / 哈希比对全在
+ * `data/importCandidates.ts` 里，单候选与多候选共用同一套），这里只负责搬运：
+ *  - 网络错误 ⇒ `upstream-error`（`网络错误：…`）；
+ *  - 读体失败 ⇒ `upstream-error`（`读取响应体失败：…`）；
+ *  - `content-length` 已声明 > 1 MiB ⇒ **不读体**（只回报声明长度，省一次下载）。
+ * 这些码与文案与旧单路径逐字一致。
  */
-async function downloadFile(
-  url: string,
-  gate?: HashGate,
-): Promise<DownloadResult> {
+async function fetchCandidate(url: string): Promise<CandidateResponse> {
   let res: Response;
   try {
     res = await fetch(url, { redirect: "follow" });
   } catch (err) {
-    if (gate) throw upstreamUnavailable(gate, `网络错误：${messageOf(err)}`);
+    throw linkError("upstream-error", `网络错误：${messageOf(err)}`);
+  }
+  const clRaw = res.headers.get("content-length");
+  const contentLength = clRaw === null ? null : Number(clRaw);
+  const oversize =
+    contentLength !== null &&
+    Number.isFinite(contentLength) &&
+    contentLength > MAX_HASH_BODY_BYTES;
+  let body: ArrayBuffer | null = null;
+  if (!oversize) {
+    try {
+      body = await res.arrayBuffer();
+    } catch (err) {
+      throw linkError("upstream-error", `读取响应体失败：${messageOf(err)}`);
+    }
+  }
+  return {
+    status: res.status,
+    contentType: res.headers.get("content-type"),
+    contentLength,
+    finalUrl: res.url || null,
+    body,
+  };
+}
+
+/**
+ * 下载一个文件（**无声明哈希的既有安装管线**）。
+ *
+ * 管线一字未改：HTTP 状态 → 2 MiB → 重定向后出口复检 → UTF-8。
+ * 带声明哈希的下载已迁到 `data/importCandidates.ts` 的多候选调度
+ * （单候选时判定顺序、错误码与日志文案与这条旧单路径完全一致）。
+ *
+ * 失败抛带 `code` 的错（调用方映射成拒绝码）。
+ */
+async function downloadFile(url: string): Promise<DownloadResult> {
+  let res: Response;
+  try {
+    res = await fetch(url, { redirect: "follow" });
+  } catch (err) {
     throw linkError("fetch-failed", messageOf(err));
   }
   const status = res.status;
-  const ctRaw = (res.headers.get("content-type") ?? "").trim();
-  const ctName = ctRaw ? ctRaw.split(";")[0].trim().toLowerCase() : "";
   const clRaw = res.headers.get("content-length");
   const declaredLen = clRaw === null ? Number.NaN : Number(clRaw);
 
-  if (!gate) {
-    // —— 无声明哈希：既有安装管线，一字不改 ——
-    if (!res.ok) throw linkError("fetch-failed", `HTTP ${status}`);
-    if (Number.isFinite(declaredLen) && declaredLen > MAX_FILE_BYTES) {
-      throw linkError(
-        "too-large",
-        `${(declaredLen / MAX_FILE_BYTES).toFixed(1)} MiB`,
-      );
-    }
-    // 重定向后的最终地址按同一口径复检（https-only / 无 userinfo / 非 IP·内网）
-    if (res.url) {
-      try {
-        assertFetchableUrl(res.url, { allowIpLiterals: false });
-      } catch {
-        throw linkError("insecure", `被重定向到 ${res.url}`);
-      }
-    }
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength > MAX_FILE_BYTES) {
-      throw linkError(
-        "too-large",
-        `${(buf.byteLength / MAX_FILE_BYTES).toFixed(1)} MiB`,
-      );
-    }
-    return { text: decodeUtf8(buf) };
+  if (!res.ok) throw linkError("fetch-failed", `HTTP ${status}`);
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_FILE_BYTES) {
+    throw linkError(
+      "too-large",
+      `${(declaredLen / MAX_FILE_BYTES).toFixed(1)} MiB`,
+    );
   }
-
-  // —— 带声明哈希：先拿到体的字节数（只为量大小，不参与任何判定）——
-  let buf: ArrayBuffer | null = null;
-  let bytes: number;
-  let sizeLabel: string;
-  if (Number.isFinite(declaredLen) && declaredLen > MAX_HASH_BODY_BYTES) {
-    bytes = declaredLen; // 已声明超限 ⇒ 不必真读，直接按 1 MiB 门判失败
-    sizeLabel = `${declaredLen}B`;
-  } else {
-    try {
-      buf = await res.arrayBuffer();
-    } catch (err) {
-      throw upstreamUnavailable(gate, `读取响应体失败：${messageOf(err)}`);
-    }
-    bytes = buf.byteLength;
-    sizeLabel = `${bytes}B`;
-  }
-
-  const detail = `HTTP ${status} / ${ctName || "(空)"} / ${sizeLabel}`;
-  const problems: string[] = [];
-  if (status < 200 || status >= 300) problems.push(`HTTP ${status}`);
-  if (!isJsonContentType(ctRaw)) problems.push(ctName || "(空)");
-  if (bytes <= 0 || bytes > MAX_HASH_BODY_BYTES) problems.push(sizeLabel);
-  if (problems.length > 0 || !buf) {
-    throw upstreamUnavailable(gate, detail);
-  }
-
   // 重定向后的最终地址按同一口径复检（https-only / 无 userinfo / 非 IP·内网）
   if (res.url) {
     try {
@@ -671,9 +640,79 @@ async function downloadFile(
       throw linkError("insecure", `被重定向到 ${res.url}`);
     }
   }
-  // §3.8 规则 4（J-6）：三门都过 ⇒ 才对原始字节算哈希
-  const mismatch = await verifySha256(buf, gate);
-  return mismatch ? { text: decodeUtf8(buf), mismatch } : { text: decodeUtf8(buf) };
+  const buf = await res.arrayBuffer();
+  if (buf.byteLength > MAX_FILE_BYTES) {
+    throw linkError(
+      "too-large",
+      `${(buf.byteLength / MAX_FILE_BYTES).toFixed(1)} MiB`,
+    );
+  }
+  return { text: decodeUtf8(buf) };
+}
+
+/* ---------------- 多候选调度（导入地址镜像 `m=`） ---------------- */
+
+/**
+ * 调度上下文：URI 镜像 + 健康度归属。
+ * `identity` = 整条导入地址的 `addressIdentity`（健康度 key 的前半段，`host` 是后半段）。
+ */
+type SchedCtx = {
+  uriMirrors: string[];
+  identity: string;
+  health: Record<string, { backoffUntil?: number } | undefined>;
+};
+
+/**
+ * 抓取一个 src 的最终正文。
+ *
+ * - **没有声明哈希** ⇒ 走旧管线（`downloadFile`），镜像一律不参与 —— 没有哈希就没法校验镜像，
+ *   「有 mirrors 但没 sha256」是破契约输入，直接拒导（不静默放行）。
+ * - **有声明哈希** ⇒ `pickVerified` 跑候选链：
+ *   `[src, ...URI mirrors]` → 文档内 mirrors（清单自带，拿到可解析 JSON 时追加到队尾），
+ *   每个候选独立跑 `2xx → JSON 类 ct → 长度 → sha256` 全链，采用第一个全过的。
+ *   主 src 哈希不符 ⇒ `hash-mismatch`（现有语义，可预览覆盖）；镜像不符 ⇒ 记「镜像失效」继续。
+ */
+async function fetchVerified(
+  url: string,
+  gate: HashGate | undefined,
+  sched: SchedCtx | undefined,
+  log: (line: string) => void,
+): Promise<DownloadResult> {
+  if (!gate) {
+    if (sched && sched.uriMirrors.length > 0) {
+      // 破契约：声明了镜像却没有内容哈希 ⇒ 无法校验任何候选 ⇒ 拒导（并留一行日志）
+      log(`声明了 mirrors 但未携带 sha256（破契约）→ 拒导（sha256-invalid）`);
+      throw linkError(
+        "sha256-invalid",
+        "声明了 mirrors 但未携带 sha256（破契约，拒绝导入）",
+      );
+    }
+    return { text: (await downloadFile(url)).text };
+  }
+  const candidates = orderByHealth(
+    buildCandidates({ src: url, uriMirrors: sched?.uriMirrors ?? [] }),
+    sched?.health,
+    Date.now(),
+  );
+  const result = await pickVerified(candidates, {
+    sha256: gate.sha256,
+    fetch: fetchCandidate,
+    digest: digestBytes,
+    log,
+    onAttempt: sched
+      ? (candidate, ok, at) => recordHealth(sched.identity, candidate.host, ok, at)
+      : undefined,
+  });
+  // 单候选（无镜像）时这两行都不会出现 ⇒ 日志与旧单路径逐字一致
+  if (result.used.source !== "primary") {
+    log(
+      `镜像命中：${result.used.url}（${result.used.source}，试过 ${result.tried.length} 个候选）`,
+    );
+  }
+  for (const f of result.mirrorFailures) {
+    log(`镜像失效：${f.host}（${f.reason}）`);
+  }
+  return result.ok ? { text: result.text } : { text: result.text, mismatch: result.mismatch };
 }
 
 /** L0 静态档 → 预览行 */
@@ -738,12 +777,18 @@ function l1Entry(
   };
 }
 
+/** inspectOne 的输入（抓取策略全在这里注入，便于逐条独立地走镜像调度） */
+type InspectOpts = {
+  gate?: HashGate;
+  adult?: boolean;
+  /** 镜像调度上下文（URI 镜像 + 健康度归属）；缺省 = 只有主 src 一个候选 */
+  sched?: SchedCtx;
+  log: (line: string) => void;
+};
+
 /** 一条 src → 0..N 行（manifest 可含多个插件）；任何失败都只影响这一条 */
-async function inspectOne(
-  url: string,
-  gate?: HashGate,
-  adult?: boolean,
-): Promise<ImportRow[]> {
+async function inspectOne(url: string, opts: InspectOpts): Promise<ImportRow[]> {
+  const { gate, adult } = opts;
   /**
    * 成人标记落在每一行上（预览警示 + 装进注册表的 `mature: true`）。
    *
@@ -758,12 +803,25 @@ async function inspectOne(
       return flagged ? { ...r, adult: true as const } : r;
     });
   try {
-    const { text, mismatch } = await downloadFile(url, gate);
+    const { text, mismatch } = await fetchVerified(url, gate, opts.sched, opts.log);
     let json: unknown;
     try {
       json = JSON.parse(text);
     } catch (err) {
       throw linkError("bad-payload", `JSON 解析失败：${messageOf(err)}`);
+    }
+    /**
+     * 破契约输入：文档自带 `mirrors` 却没带 `sha256` ⇒ **拒导并记日志**（不静默放行）。
+     * 没有声明哈希就没有任何东西能约束镜像内容，宁可整条不收。
+     */
+    if (!gate && docMirrorsOf(json).length > 0) {
+      opts.log(
+        `${hostOf(url)} 的文档声明了 mirrors 但深链未携带 sha256（破契约）→ 拒导（sha256-invalid）`,
+      );
+      throw linkError(
+        "sha256-invalid",
+        "文档声明了 mirrors 但未携带 sha256（破契约，拒绝导入）",
+      );
     }
     /**
      * 哈希不一致的行**照样解析并产出预览行** —— 预览里才有「仍要导入」的显式覆盖入口；
@@ -835,6 +893,12 @@ export type FetchPlanOpts = {
    * 一条不符只废一条，不中断其余条（D-8 同口径）。
    */
   sha256?: string;
+  /**
+   * 导入地址声明的镜像（`m=`，ppp 0.3.0）：按声明顺序，**整条导入地址共用**，
+   * 逐条 src 各建一棵候选树（`[src, ...mirrors]` → 文档内 mirrors）。
+   * 判重 / 去重 / host 抽取由 `buildCandidates()` 做；没有镜像时行为与旧单路径一致。
+   */
+  mirrors?: string[];
   /** 日志出口（缺省 `defaultLog`）：哈希校验行写这里 */
   log?: (line: string) => void;
   /** ppp v0.8：整条链接带 `x/` ⇒ 每一行都打成人标记（预览警示 + 源元数据 `mature`） */
@@ -851,12 +915,22 @@ export async function fetchAndPlan(
   const gate: HashGate | undefined = opts.sha256
     ? { sha256: opts.sha256, log }
     : undefined;
+  /**
+   * 健康度按 `(addressIdentity, host)` 记账：identity 取整条深链的地址身份
+   * （评级字母不参与），host 由候选自己给。没有 localStorage / 无痕态时全部降级为空表。
+   */
+  const identity = addressKey(origin);
+  const sched: SchedCtx = {
+    uriMirrors: opts.mirrors ?? [],
+    identity,
+    health: healthFor(identity),
+  };
   const rows: ImportRow[] = [];
   for (const url of urls) {
     // 任务 3：可变分支引用在**日志**里也标注（预览那侧由 previewNote 出同一句）
     const notice = mutableRefNotice(url);
     if (notice) log(`${url} → ${notice}`);
-    rows.push(...(await inspectOne(url, gate, opts.adult)));
+    rows.push(...(await inspectOne(url, { gate, adult: opts.adult, sched, log })));
   }
   return { origin, rows };
 }
@@ -1199,6 +1273,7 @@ export async function handleDeepLink(
   );
   const plan = await fetchAndPlan(parsed.urls, input, {
     sha256: parsed.sha256,
+    mirrors: parsed.mirrors,
     adult: parsed.adult === true,
     log,
   });

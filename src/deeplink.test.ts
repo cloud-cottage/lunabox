@@ -1046,3 +1046,240 @@ describe("v0.7.1 关键契约（新增 8 条）", () => {
     expect(writes).toContain("flow.sources");
   });
 });
+
+
+/**
+ * 导入地址镜像（`m=`）候选调度（ppp 0.3.0 契约，0.2.x 下按「可选字段」实现）。
+ *
+ * 钉的是**端到端**行为：`fetchAndPlan(urls, origin, { sha256, mirrors })` 里
+ * `src → URI mirrors → 文档 mirrors` 的顺序、主 / 备 sha256 的不同处置、
+ * 全失败时的域名清单，以及「有 mirrors 没 sha256 ⇒ 拒导」的破契约门。
+ */
+describe("导入地址镜像（m=）候选调度", () => {
+  const SRC = "https://example.com/a.json";
+  const M1 = "https://m1.example.com/a.json";
+  const M2 = "https://m2.example.com/a.json";
+  const ZERO64 = "0".repeat(64);
+
+  const doc = (id: string, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      ppp: "0.2",
+      peer: { id, name: `镜像夹具 ${id}`, riskLevel: "safe" },
+      items: [],
+      ...extra,
+    });
+
+  async function digest(text: string): Promise<string> {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  /** 按 URL 返回固定响应的 fetch 桩（零真实网络） */
+  function stubFetch(byUrl: Record<string, { body: string; contentType?: string; status?: number }>) {
+    const spy = vi.fn(async (input: unknown) => {
+      const hit = byUrl[String(input)];
+      if (!hit) return new Response("missing", { status: 404 });
+      return new Response(hit.body, {
+        status: hit.status ?? 200,
+        headers: { "content-type": hit.contentType ?? "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", spy);
+    return spy;
+  }
+
+  /** 可计数的 digest 透传桩（真哈希照算，只数次数） */
+  function spyDigest() {
+    const real = globalThis.crypto;
+    const bound = real.subtle.digest.bind(real.subtle);
+    const fn = vi.fn((...args: unknown[]) =>
+      (bound as (...a: unknown[]) => Promise<ArrayBuffer>)(...args),
+    );
+    vi.stubGlobal("crypto", {
+      subtle: { digest: fn },
+      getRandomValues: real.getRandomValues.bind(real),
+    } as unknown as Crypto);
+    return fn;
+  }
+
+  const logText = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.map((c) => String(c[0])).join("\n");
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("src 成功时零额外请求（即使声明了镜像，fetch 计数 = 1）", async () => {
+    const body = doc("mirror-skip");
+    const fetchSpy = stubFetch({ [SRC]: { body } });
+    const log = vi.fn();
+    const plan = await fetchAndPlan([SRC], `ppp://c?src=${SRC}`, {
+      sha256: await digest(body),
+      mirrors: [M1, M2],
+      log,
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(plan.rows).toHaveLength(1);
+    expect(plan.rows[0]).toMatchObject({ url: SRC, ok: true, tier: "L0" });
+    expect(plan.rows[0].entry?.peerId).toBe("mirror-skip");
+    expect(logText(log)).not.toContain("镜像命中");
+  });
+
+  it("src 404 ⇒ 依次试 URI mirrors，命中即止（后续镜像零请求）", async () => {
+    const body = doc("via-m1");
+    const fetchSpy = stubFetch({ [M1]: { body } });
+    const log = vi.fn();
+    const plan = await fetchAndPlan([SRC], `ppp://c?src=${SRC}`, {
+      sha256: await digest(body),
+      mirrors: [M1, M2],
+      log,
+    });
+    expect(fetchSpy.mock.calls.map((c) => String(c[0]))).toEqual([SRC, M1]);
+    expect(plan.rows).toHaveLength(1);
+    expect(plan.rows[0]).toMatchObject({ url: SRC, ok: true });
+    expect(plan.rows[0].entry?.peerId).toBe("via-m1");
+    const text = logText(log);
+    expect(text).toContain("镜像命中：");
+    expect(text).toContain(M1);
+  });
+
+  it("全部失败 ⇒ upstream-error，日志列出按尝试顺序去重后的域名", async () => {
+    stubFetch({});
+    const log = vi.fn();
+    const plan = await fetchAndPlan([SRC], `ppp://c?src=${SRC}`, {
+      sha256: ZERO64,
+      mirrors: [M1, M2],
+      log,
+    });
+    expect(plan.rows[0]).toMatchObject({ url: SRC, ok: false, reason: "upstream-error" });
+    const text = logText(log);
+    expect(text).toContain("候选全部失败");
+    expect(text).toContain("example.com");
+    expect(text).toContain("m1.example.com");
+    expect(text).toContain("m2.example.com");
+    expect(text.indexOf("example.com")).toBeLessThan(text.indexOf("m1.example.com"));
+  });
+
+  it("主 src sha256 不符 ⇒ hash-mismatch（现有语义），且不再试镜像", async () => {
+    const primary = doc("tampered");
+    const mirror = doc("authentic");
+    const fetchSpy = stubFetch({ [SRC]: { body: primary }, [M1]: { body: mirror } });
+    const log = vi.fn();
+    const plan = await fetchAndPlan([SRC], `ppp://c?src=${SRC}`, {
+      sha256: await digest(mirror), // 声明值 = 镜像内容 ⇒ 主 src 不符
+      mirrors: [M1],
+      log,
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const row = plan.rows[0];
+    expect(row).toMatchObject({ ok: false, reason: "hash-mismatch" });
+    expect(row.hashMismatch?.declared).toBe(await digest(mirror));
+    expect(row.hashMismatch?.actual).toBe(await digest(primary));
+    expect(row.entry?.peerId).toBe("tampered");
+    expect(isPreviewable(row)).toBe(true); // 预览里仍可显式覆盖
+    expect(logText(log)).not.toContain("镜像失效");
+  });
+
+  it("镜像 sha256 不符 ⇒ 只记「镜像失效」并继续，后续候选通过即导入成功", async () => {
+    const stale = doc("stale-on-m1");
+    const good = doc("good-on-m2");
+    stubFetch({ [M1]: { body: stale }, [M2]: { body: good } });
+    const log = vi.fn();
+    const plan = await fetchAndPlan([SRC], `ppp://c?src=${SRC}`, {
+      sha256: await digest(good),
+      mirrors: [M1, M2],
+      log,
+    });
+    const row = plan.rows[0];
+    expect(row).toMatchObject({ url: SRC, ok: true });
+    expect(row.entry?.peerId).toBe("good-on-m2");
+    const text = logText(log);
+    expect(text).toContain("镜像失效：m1.example.com");
+    expect(text).not.toContain("hash-mismatch");
+  });
+
+  it("文档内 mirrors：拿到可解析 JSON 后追加到队尾，最终被采用", async () => {
+    const staleWithMirrors = doc("stale", { mirrors: [M2] });
+    const good = doc("doc-mirror-hit");
+    const fetchSpy = stubFetch({ [M1]: { body: staleWithMirrors }, [M2]: { body: good } });
+    const log = vi.fn();
+    const plan = await fetchAndPlan([SRC], `ppp://c?src=${SRC}`, {
+      sha256: await digest(good),
+      mirrors: [M1],
+      log,
+    });
+    expect(plan.rows[0]).toMatchObject({ ok: true });
+    expect(plan.rows[0].entry?.peerId).toBe("doc-mirror-hit");
+    expect(fetchSpy.mock.calls.map((c) => String(c[0]))).toEqual([SRC, M1, M2]);
+    const text = logText(log);
+    expect(text).toContain("文档声明镜像");
+    expect(text).toContain("doc-mirror");
+  });
+
+  it("非 JSON content-type / 0 字节的候选被跳过并继续下一个（零白算摘要）", async () => {
+    const good = doc("after-bad-gates");
+    const declared = await digest(good); // 先算好声明值，再装计数桩（否则会把这次也算进去）
+    stubFetch({
+      [SRC]: { body: "<html>bad gateway</html>", contentType: "text/html" },
+      [M1]: { body: "" },
+      [M2]: { body: good },
+    });
+    const digestSpy = spyDigest();
+    const log = vi.fn();
+    const plan = await fetchAndPlan([SRC], `ppp://c?src=${SRC}`, {
+      sha256: declared,
+      mirrors: [M1, M2],
+      log,
+    });
+    expect(plan.rows[0]).toMatchObject({ ok: true });
+    expect(plan.rows[0].entry?.peerId).toBe("after-bad-gates");
+    // 两次门失败（html / 0B）都在算哈希之前 ⇒ 只对通过的 M2 算了一次
+    expect(digestSpy).toHaveBeenCalledTimes(1);
+    const text = logText(log);
+    expect(text).toContain("text/html");
+    expect(text).toContain("/ 0B");
+    expect(text).not.toContain("哈希校验：声明");
+  });
+
+  it("有 mirrors 但没 sha256 ⇒ 拒导 + 日志（不抓取、不静默放行）", async () => {
+    const fetchSpy = stubFetch({ [SRC]: { body: doc("no-sha") } });
+    const log = vi.fn();
+    const plan = await fetchAndPlan([SRC], `ppp://c?src=${SRC}`, {
+      mirrors: [M1],
+      log,
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(plan.rows[0]).toMatchObject({ ok: false, reason: "sha256-invalid" });
+    expect(isPreviewable(plan.rows[0])).toBe(false);
+    expect(logText(log)).toContain("mirrors 但未携带 sha256");
+  });
+
+  it("文档自带 mirrors 但深链没带 sha256 ⇒ 拒导 + 日志（破契约输入）", async () => {
+    const body = doc("doc-with-mirrors", { mirrors: [M1] });
+    stubFetch({ [SRC]: { body } });
+    const log = vi.fn();
+    const plan = await fetchAndPlan([SRC], `ppp://c?src=${SRC}`, { log });
+    expect(plan.rows[0]).toMatchObject({ ok: false, reason: "sha256-invalid" });
+    expect(logText(log)).toContain("破契约");
+    expect(logText(log)).toContain("拒导");
+  });
+
+  it("多 src 逐条独立：一条全失败、另一条照常成功（镜像列表共用，互不污染）", async () => {
+    const OTHER = "https://other.example.com/b.json";
+    const body = doc("multi-src");
+    stubFetch({ [OTHER]: { body } }); // SRC 与 M1/M2 全部 404
+    const log = vi.fn();
+    const plan = await fetchAndPlan([SRC, OTHER], `ppp://c?src=${SRC}`, {
+      sha256: await digest(body),
+      mirrors: [M1, M2],
+      log,
+    });
+    expect(plan.rows).toHaveLength(2);
+    expect(plan.rows[0]).toMatchObject({ url: SRC, ok: false, reason: "upstream-error" });
+    expect(plan.rows[1]).toMatchObject({ url: OTHER, ok: true });
+    expect(plan.rows[1].entry?.peerId).toBe("multi-src");
+  });
+});
