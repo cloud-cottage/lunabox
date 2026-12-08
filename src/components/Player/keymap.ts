@@ -14,11 +14,14 @@
  *   ↑ / ↓            亮度（不在这里处理：交给 `arrowGesture` 的双击判定）
  *   E                分集面板开关（**仅手上有 >1 集时接管**，见 `KeyOptions`）
  *   PageUp/PageDown  上一集 / 下一集（同上；无分集时不吞键）
+ *   Alt + ← / Backspace  返回上一个播放（`prevPlay`，宿主接返回栈；见下「早退规则」的例外）
  *
  * Esc 的冲突规则：面板打开时 **Player 先判 `episodesOpen`** —— Esc 只关面板、不退全屏。
  *
- * 早退规则：输入框聚焦由调用方判；meta / alt 一律不接管（系统快捷键优先）。
- * Ctrl **只在方向键上**有意义，其余组合放行给系统。
+ * 早退规则：输入框聚焦由调用方判；meta 一律不接管（系统快捷键优先）、alt 原则上也不接管，
+ * **唯一例外是 Alt+←（macOS / 浏览器「后退」的键面）** —— 它要派发 `prevPlay`，
+ * 故在 meta/alt 早退之前单独放行（仍要求不带 meta/ctrl）。Ctrl **只在方向键上**有意义，
+ * 其余组合放行给系统。
  */
 
 export type PlayerAction =
@@ -31,7 +34,9 @@ export type PlayerAction =
   /** E：开关分集面板（只有手上有 >1 集才接管，见 `KeyOptions.hasEpisodes`） */
   | { kind: "toggleEpisodes" }
   /** PageUp / PageDown：上一集 / 下一集（同样只在有多集时接管） */
-  | { kind: "episodeStep"; delta: -1 | 1 };
+  | { kind: "episodeStep"; delta: -1 | 1 }
+  /** Alt+← / Backspace：返回上一个播放（宿主的返回栈，见 Home 的 `goBack`） */
+  | { kind: "prevPlay" };
 
 export type KeyLike = {
   key: string;
@@ -66,6 +71,11 @@ export function isBrightnessKey(e: KeyLike): boolean {
 
 /** 键 → 动作；不接管返回 null（调用方据此早退，绝不 preventDefault） */
 export function actionFor(e: KeyLike, opts: KeyOptions = {}): PlayerAction | null {
+  // 早退规则的**唯一例外**：Alt+←（且不带 meta/ctrl）= 返回上一个播放。
+  // 放在 meta/alt 早退之前，否则「后退」永远进不来；meta+← 仍归系统（浏览器历史后退）。
+  if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === "ArrowLeft") {
+    return { kind: "prevPlay" };
+  }
   if (e.metaKey || e.altKey) return null;
   const k = e.key;
 
@@ -109,6 +119,9 @@ export function actionFor(e: KeyLike, opts: KeyOptions = {}): PlayerAction | nul
       return hasEpisodes ? { kind: "episodeStep", delta: -1 } : null;
     case "PageDown":
       return hasEpisodes ? { kind: "episodeStep", delta: 1 } : null;
+    case "Backspace":
+      // 返回上一个播放（输入框聚焦的早退在 useShortcuts；Ctrl/Alt+Backspace 归系统）
+      return { kind: "prevPlay" };
     default:
       return null;
   }

@@ -5,12 +5,15 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "../router";
 import { useToast } from "../components/Toast";
 import {
+  BRIGHTNESS_MAX,
+  BRIGHTNESS_MIN,
   DEFAULT_SETTINGS,
   GRID_COLS_KEY,
   SETTINGS_KEY,
   applyTheme,
   loadGridCols,
   loadSettings,
+  normalizeBrightness,
   saveGridCols,
   saveSettings,
   type FlowSettings,
@@ -317,6 +320,36 @@ export default function Settings() {
             testid="set-ratememory-switch"
             onToggle={() => update({ rateMemory: !s.rateMemory })}
           />
+        </Row>
+        {/* 画面亮度（口径④）：与播放器裸 ↑/↓ 同一档位、同一条持久化（flow.settings.brightness），
+            换集 / 换作品 / 重启都沿用；仍只作用于视频画面的 filter。 */}
+        <Row
+          label="画面亮度"
+          hint={`跨内容与重启沿用（${BRIGHTNESS_MIN}–${BRIGHTNESS_MAX}）；播放中按 ↑ / ↓ 也可调`}
+          testid="set-brightness"
+        >
+          <span className="set-brightness-value" data-testid="set-brightness-value">
+            {Math.round(s.brightness * 100)}%
+          </span>
+          <input
+            type="range"
+            className="set-brightness-range"
+            data-testid="set-brightness-range"
+            aria-label="画面亮度"
+            min={BRIGHTNESS_MIN}
+            max={BRIGHTNESS_MAX}
+            step={0.1}
+            value={s.brightness}
+            onChange={(e) => update({ brightness: normalizeBrightness(Number(e.target.value)) })}
+          />
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid="set-brightness-reset"
+            onClick={() => update({ brightness: DEFAULT_SETTINGS.brightness })}
+          >
+            重置
+          </button>
         </Row>
         <Row label="每行卡片数" hint="auto = 断点自适应；分类/搜索网格与横滑预览共用" testid="set-gridcols">
           <Chips

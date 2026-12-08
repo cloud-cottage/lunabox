@@ -39,6 +39,11 @@ type ShortcutHandlers = {
   onToggleEpisodes?: () => void;
   /** PageUp / PageDown：-1 上一集、+1 下一集（同样只在有多集时派发） */
   onEpisodeStep?: (delta: -1 | 1) => void;
+  /**
+   * Alt+← / Backspace：返回上一个播放（宿主的返回栈）。
+   * 不传 ⇒ 这两键返回 null 动作、不接管（与其它可选动作同口径）。
+   */
+  onPrevPlay?: () => void;
 };
 
 function isEditable(el: Element | null): boolean {
@@ -56,7 +61,8 @@ function isEditable(el: Element | null): boolean {
  * 桌面快捷键（键位表的唯一入口，纯映射在 `keymap.ts`）：
  * Space 播放暂停 · ←/→ ±5s · Ctrl+←/→ ±30s · M 静音 · F 全屏 · Esc 退全屏 ·
  * C/X/Z 倍速 · **裸 ↑/↓ = 单按调亮度、双击换片**（判定与计时器都收在 `arrowGesture`）·
- * **E = 分集面板、PageUp/PageDown = 上/下一集**（只在 `hasEpisodes` 为 true 时接管，分发见下）。
+ * **E = 分集面板、PageUp/PageDown = 上/下一集**（只在 `hasEpisodes` 为 true 时接管，分发见下）·
+ * **Alt+← / Backspace = 返回上一个播放**（派发到 `onPrevPlay`）。
  * 两条硬规则：输入框/文本域聚焦时全部禁用；锁定（locked=false）时整体禁用。
  */
 export function useShortcuts(handlers: ShortcutHandlers): void {
@@ -115,6 +121,9 @@ export function useShortcuts(handlers: ShortcutHandlers): void {
           break;
         case "episodeStep":
           ref.current.onEpisodeStep?.(action.delta);
+          break;
+        case "prevPlay":
+          ref.current.onPrevPlay?.();
           break;
       }
     };

@@ -109,6 +109,36 @@ describe("actionFor 分集键（E / PageUp / PageDown，UI 单 B）", () => {
   });
 });
 
+describe("actionFor 返回上一个播放（prevPlay：Alt+← / Backspace）", () => {
+  it("Alt+← ⇒ prevPlay（早退规则的唯一例外）", () => {
+    expect(actionFor({ key: "ArrowLeft", altKey: true })).toEqual({ kind: "prevPlay" });
+  });
+
+  it("Backspace ⇒ prevPlay（无修饰键；输入框聚焦的早退在 useShortcuts）", () => {
+    expect(actionFor({ key: "Backspace" })).toEqual({ kind: "prevPlay" });
+  });
+
+  it("meta+← 仍不接管（浏览器历史后退归系统）；alt/meta+Backspace 同样放行", () => {
+    expect(actionFor({ key: "ArrowLeft", metaKey: true })).toBeNull();
+    expect(actionFor({ key: "ArrowLeft", metaKey: true, altKey: true })).toBeNull();
+    expect(actionFor({ key: "Backspace", metaKey: true })).toBeNull();
+    expect(actionFor({ key: "Backspace", altKey: true })).toBeNull();
+  });
+
+  it("Ctrl 组合不接管：Ctrl+← 仍是 ±30s 快进、Ctrl+Backspace 放行", () => {
+    expect(actionFor({ key: "ArrowLeft", ctrlKey: true, altKey: true })).toBeNull();
+    expect(actionFor({ key: "Backspace", ctrlKey: true })).toBeNull();
+    expect(actionFor({ key: "ArrowLeft", ctrlKey: true })).toEqual({
+      kind: "seek",
+      delta: -SEEK_STEP_FAST,
+    });
+  });
+
+  it("Alt+→ 不接管（例外只给 ←）", () => {
+    expect(actionFor({ key: "ArrowRight", altKey: true })).toBeNull();
+  });
+});
+
 describe("stepRate（倍速档进）", () => {
   it("C 逐档加速、Z 逐档减速，两端夹住（不绕回）", () => {
     expect(stepRate(1, 1)).toBe(1.25);

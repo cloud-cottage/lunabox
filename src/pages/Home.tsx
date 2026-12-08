@@ -2,6 +2,7 @@
 // Copyright (C) 2026 流播 LunaBox contributors
 
 import { entryUri, parseEntryUri } from "../ppp-addr";
+import { nextNav, popNav, pushNav, type NavEntry } from "./navStep";
 import {
   useCallback,
   useEffect,
@@ -168,6 +169,12 @@ export default function Home() {
   const [rtSections, setRtSections] = useState<PppSection[]>([]);
   const [rtItems, setRtItems] = useState<StageItem[]>([]);
   const [rtDetail, setRtDetail] = useState<PppDetail | null>(null);
+  /**
+   * `rtDetail` 是为哪个 `detailTarget` 取的（取数发起时记下）。
+   * 目标已翻页 / 已恢复而详情还没回来时，旧详情一律视为**过期**（见 `rtDetailFresh`）——
+   * 否则会有一帧「新作品 + 旧分集」拼出的错 urn（进度记录与取址都会吃到它）。
+   */
+  const [rtDetailTarget, setRtDetailTarget] = useState("");
   const [rtStreams, setRtStreams] = useState<PppStream[]>([]);
   const [rtStreamUrl, setRtStreamUrl] = useState("");
   const [rtError, setRtError] = useState<string | null>(null);
@@ -176,6 +183,16 @@ export default function Home() {
   const [rtRetry, setRtRetry] = useState(0);
   /** 错误面入口：`?urn=` 深链（仅 runtime 档生效；非法 urn → 详情失败 → 文案可见） */
   const urnOverride = runtimeMode ? query.get("urn") ?? "" : "";
+  /**
+   * B 口径（Kevin 2026-12-07）：`?urn=` 只是**初始定位**，不再是永久钉死。
+   * 任一用户导航（翻页 / 选集 / 返回）后置 true，此后舞台条目随池走。
+   */
+  const [overrideReleased, setOverrideReleased] = useState(false);
+  /**
+   * 返回栈恢复出来的 override 目标（该 urn 不在当前作品池时走这条通道）；null = 无。
+   * 与 `overrideReleased` 正交：恢复后 overrideReleased 仍为 true ⇒ 翻页不再被压制。
+   */
+  const [restoreUrn, setRestoreUrn] = useState<string | null>(null);
 
   /**
    * 三条取数（分区 / 详情 / 播放地址）共用的失败落点：
@@ -195,24 +212,29 @@ export default function Home() {
   /** fixture 档舞台 = 内置夹具；runtime 档 = `runtime.home()` 的分区首条 */
   const items: StageItem[] = runtimeMode ? rtItems : fixtureStageItems;
   const sections: PppSection[] = runtimeMode ? rtSections : fixtureSections;
-  /**
-   * 当前集 urn。**`?urn=` 直达时以覆盖地址为基准**（否则详情来自 override、
-   * 播放地址仍取默认条目 ⇒ 点分类进去播的却是首页默认视频）。
-   */
-  const overrideAddr = urnOverride ? parseEntryUri(urnOverride) : null;
 
   const staged = items[Math.min(index, Math.max(items.length - 1, 0))];
-  /** 详情 / 播放的**目标 urn**：`?urn=` 直达优先，否则当前舞台条目 */
-  const detailTarget = urnOverride || staged?.urn || "";
+  /**
+   * 当前生效的覆盖地址：`?urn=` 初始定位（未被导航解除）或返回栈恢复目标。
+   * 解除后两者皆空 ⇒ `overrideAddr` 为 null ⇒ 舞台条目回到池（staged）。
+   */
+  const pinnedUrn = restoreUrn ?? (overrideReleased ? "" : urnOverride);
+  /** 覆盖地址拆解（**深链首播的 `entryUri` 字母逻辑照旧**：只换「谁在覆盖」，不换拼法） */
+  const overrideAddr = pinnedUrn ? parseEntryUri(pinnedUrn) : null;
+  /** 详情 / 播放的**目标 urn**：覆盖地址优先，否则当前舞台条目 */
+  const detailTarget = pinnedUrn || staged?.urn || "";
+  /** 与当前目标匹配的详情；目标已翻转而新详情未到 ⇒ null（等取数回来） */
+  const rtDetailFresh = rtDetailTarget === detailTarget ? rtDetail : null;
 
   /**
    * `?urn=` 直达（深链播放 / 分类点条目）时，**舞台条目就是被点的那一条**：
    * 标题 / 封面 / 线路 / 分集 / 播放地址全部以 `rtDetail` 为准。
    * 早前只让「详情」跟随覆盖地址而舞台仍停在随机条目 ⇒ 点进去看到的还是首页默认视频。
+   * 只认 `rtDetailFresh`：目标已翻页 / 已恢复时不拿旧详情顶着（B / C 口径）。
    */
   const overrideItem =
-    overrideAddr && rtDetail
-      ? ({ ...rtDetail, streamUrl: "" } as unknown as StageItem)
+    overrideAddr && rtDetailFresh
+      ? ({ ...rtDetailFresh, streamUrl: "" } as unknown as StageItem)
       : null;
   const item = overrideItem ?? staged;
   /** 加载期兜底（runtime 档首帧 items 可能为空；fixture 档恒等于 item） */
@@ -220,7 +242,7 @@ export default function Home() {
 
   // 详情 = 舞台条目字段 + 分区线路/分集（fixture 档 = 内置详情；runtime 档 = `runtime.detail()`）
   const detail: PppDetail = runtimeMode
-    ? (rtDetail ?? { ...baseItem, playlists: [] })
+    ? (rtDetailFresh ?? { ...baseItem, playlists: [] })
     : {
         ...fixtureDetail,
         urn: baseItem.urn,
@@ -237,6 +259,9 @@ export default function Home() {
   const episode =
     line?.episodes[Math.min(epIndex, line.episodes.length - 1)] ??
     line?.episodes[0];
+  /** 本剧集数 + 夹取后的当前集下标（底部「第 k/n 集」用；epIndex 换作品那一帧可能越界） */
+  const epCount = line?.episodes.length ?? 0;
+  const epShown = epCount > 0 ? Math.min(Math.max(0, epIndex), epCount - 1) : 0;
   /**
    * 当前集 urn：`ppp://peer/item#<episodeId>`（进度键 `flow.progress:<urn>`）。
    *
@@ -315,15 +340,18 @@ export default function Home() {
     };
   }, [runtimeMode, rtRetry, readSources]);
 
-  // 2) 当前条目详情（`?urn=` 深链覆盖目标 → 非法 urn 走错误面：文案可见、舞台不塌）
+  // 2) 当前条目详情（覆盖地址目标 → 非法 urn 走错误面：文案可见、舞台不塌）
   //
   // 依赖**只认字符串 urn**（`detailTarget`）：舞台 `item` 在覆盖态下是 `rtDetail` 派生的，
   // 若把 `item` 放进依赖会「setRtDetail → item 变 → 重新取数 → 清空 → item 变」自激循环。
+  // 同时记下这份详情属于哪个 target：目标翻转而新详情未到时，旧详情一概当过期处理
+  // （`rtDetailFresh`），避免「新作品 + 旧分集」拼出一帧错 urn。
   useEffect(() => {
     if (!runtimeMode || !detailTarget) return;
     const target = detailTarget;
     let alive = true;
     setRtDetail(null);
+    setRtDetailTarget(target);
     const startedAt = performance.now();
     getDetail(target)
       .then((d) => {
@@ -386,31 +414,148 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urn, sources.length]);
 
-  // 换片：不手动 seek(0)——urn 变化时 useProgress 先存旧集进度、再按新集进度归零/续播
-  const step = useCallback(
+  /* ================= 导航轴（口径①「单序列」）+ 返回栈（口径③） ================= */
+
+  /** 返回栈：跳转**之前**压入当前位置（不靠 urn effect —— 否则自动起播 / 续播会误入栈） */
+  const [navStack, setNavStack] = useState<NavEntry[]>([]);
+  const stackTop: NavEntry | null =
+    navStack.length > 0 ? navStack[navStack.length - 1] : null;
+
+  /** 压当前快照（urn 还没出来 = 还在加载，不压） */
+  const pushNavNow = useCallback(() => {
+    if (!urn || !item) return;
+    setNavStack((s) => pushNav(s, { urn, title: item.title, index, lineIndex, epIndex }));
+  }, [urn, item, index, lineIndex, epIndex]);
+
+  /**
+   * B 口径：任一用户导航后 `?urn=` 降级为「初始定位」—— override 不再压制翻页。
+   * 落点由 nav / goBack 自己 setIndex，这里只解除钉死并清掉恢复通道。
+   */
+  const releasePinForNav = useCallback(() => {
+    setOverrideReleased(true);
+    setRestoreUrn(null);
+  }, []);
+
+  /**
+   * 选集 / 换线路：留在**当前作品**上解除钉死。
+   * 当前条目在池里 ⇒ index 指到它（池接管，舞台条目不跳走）；
+   * 不在池（搜索 / 深链进来的）⇒ 维持 restore 通道显示它，但 overrideReleased 已为 true，
+   * 之后的翻页一律按池走（不再被钉死）。
+   */
+  const releasePinKeepWork = useCallback(() => {
+    setOverrideReleased(true);
+    if (items.length === 0) return;
+    const base = baseUrn.split("#")[0];
+    if (!base) return;
+    const hit = items.findIndex((it) => (it.urn || "").split("#")[0] === base);
+    if (hit >= 0) {
+      setRestoreUrn(null);
+      setIndex(hit);
+    } else {
+      setRestoreUrn(base);
+    }
+  }, [items, baseUrn]);
+
+  /**
+   * 翻页唯一入口：滚轮 / 双击 ↑↓ / 上下按钮 / onEnded / onPrev / onNext 全走这里。
+   * 落点计算在纯函数 `nextNav`（`navStep.ts`，单测直打）；换片不手动 seek(0) ——
+   * urn 变化时 useProgress 先存旧集进度、再按新集进度归零 / 续播。
+   */
+  const nav = useCallback(
     (delta: number) => {
       if (lockedRef.current) return;
       if (items.length === 0) return; // runtime 档首帧未加载（fixture 档恒有条目）
-      setIndex((prev) => (prev + delta + items.length) % items.length);
+      const epCount = line?.episodes.length ?? 0;
+      const res = nextNav(
+        { index, lineIndex, epIndex },
+        { poolCount: items.length, epCount },
+        delta,
+      );
+      if (res.kind === "edge") {
+        // 边界也要有话说（池只有 1 条且单集时的提示），绝不哑键
+        if (res.hint) playerRef.current?.showOsd(res.hint);
+        return;
+      }
+      pushNavNow(); // 跳转之前压栈（C）
+      releasePinForNav(); // ?urn= 解除钉死（B）
       setPlayError(null);
+      if (res.kind === "episode") {
+        setEpIndex(res.epIndex);
+        playerRef.current?.showOsd(res.hint ?? `第 ${res.epIndex + 1}/${epCount} 集`);
+        return;
+      }
+      setIndex(res.index);
+      setLineIndex(res.lineIndex);
+      setEpIndex(res.epIndex);
+      const title = items[res.index]?.title ?? "";
+      playerRef.current?.showOsd(`${delta > 0 ? "▶ 下一部" : "◀ 上一部"}：${title}`);
     },
-    [items.length],
+    [items, line, index, lineIndex, epIndex, pushNavNow, releasePinForNav],
   );
 
-  /** 换线路：该线路第 1 集（新 urn，各自续播） */
-  const selectLine = useCallback((next: number) => {
-    setLineIndex(next);
-    setEpIndex(0);
-  }, []);
+  /** 换线路：该线路第 1 集（新 urn，各自续播）——跳转前压栈、留在本作品上解除钉死 */
+  const selectLine = useCallback(
+    (next: number) => {
+      if (next === lineIndex) return;
+      pushNavNow();
+      releasePinKeepWork();
+      setLineIndex(next);
+      setEpIndex(0);
+    },
+    [lineIndex, pushNavNow, releasePinKeepWork],
+  );
 
   /** 切分集：旧集进度由 useProgress 在 urn 变化时先落盘，跨集不沿用时间 */
-  const selectEpisode = useCallback((line: number, ep: number) => {
-    setLineIndex(line);
-    setEpIndex(ep);
-  }, []);
+  const selectEpisode = useCallback(
+    (lineNo: number, ep: number) => {
+      if (lineNo === lineIndex && ep === epIndex) return;
+      pushNavNow();
+      releasePinKeepWork();
+      setLineIndex(lineNo);
+      setEpIndex(ep);
+    },
+    [lineIndex, epIndex, pushNavNow, releasePinKeepWork],
+  );
+
+  /**
+   * C 口径：「◀ 上一个」（按钮 / Alt+← / Backspace）——按集回退、可连退到底。
+   * 恢复直接用栈里存的 lineIndex / epIndex（不反查 detail）；池内条目按 urn 定位，
+   * 不在池（搜索 / 深链）则走 override 通道恢复 —— 但 overrideReleased 保持 true，
+   * 恢复后翻页依然按池走（不再被钉死）。
+   */
+  const goBack = useCallback(() => {
+    if (lockedRef.current) return;
+    const popped = popNav(navStack);
+    if (!popped) return;
+    const top = popped.entry;
+    setNavStack(popped.rest);
+    setOverrideReleased(true);
+    setPlayError(null);
+    const base = top.urn.split("#")[0];
+    const hit =
+      items[top.index] && (items[top.index].urn || "").split("#")[0] === base
+        ? top.index
+        : items.findIndex((it) => (it.urn || "").split("#")[0] === base);
+    if (hit >= 0) {
+      setRestoreUrn(null);
+      setIndex(hit);
+    } else if (base) {
+      setRestoreUrn(base); // 不在当前池 → override 通道恢复
+    }
+    setLineIndex(top.lineIndex);
+    setEpIndex(top.epIndex);
+    // OSD：同一部作品内按集回退报集数；跨作品报「◀ 上一部」（复用 Player 的 800ms 通道）
+    const currentBase = baseUrn.split("#")[0];
+    const epCount = base === currentBase ? (line?.episodes.length ?? 0) : 0;
+    playerRef.current?.showOsd(
+      epCount > 1
+        ? `第 ${Math.min(top.epIndex, epCount - 1) + 1}/${epCount} 集`
+        : `◀ 上一部：${top.title}`,
+    );
+  }, [navStack, items, index, baseUrn, line]);
 
   // Ctrl+↑/↓ = **次选**触发器（主口径是播放器内的连续双击 ↑/↓，见 useShortcuts）。
-  // 输入框聚焦时不拦截；锁定时由 step 拦截。必须显式判 `ctrlKey && !metaKey && !altKey`：
+  // 输入框聚焦时不拦截；锁定时由 nav 拦截。必须显式判 `ctrlKey && !metaKey && !altKey`：
   // 裸 ↑/↓ 归播放器（单按亮度 / 双击换片），⌘/⌥+方向键是系统与浏览器的语义，
   // 一律不拿来切片；本监听与双击判定各看各的修饰键，互不串台。
   useEffect(() => {
@@ -427,15 +572,15 @@ export default function Home() {
       if (!e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        step(1);
+        nav(1);
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        step(-1);
+        nav(-1);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step]);
+  }, [nav]);
 
   /**
    * 播放地址：
@@ -495,7 +640,7 @@ export default function Home() {
     const now = Date.now();
     if (now - lastWheelRef.current < 400) return;
     lastWheelRef.current = now;
-    step(e.deltaY > 0 ? 1 : -1);
+    nav(e.deltaY > 0 ? 1 : -1);
   };
 
   /**
@@ -651,10 +796,11 @@ export default function Home() {
           onLockChange={(next) => {
             lockedRef.current = next;
           }}
-          onEnded={() => step(1)}
-          onPrev={() => step(-1)}
-          onNext={() => step(1)}
-          onSwitchBy={(d) => step(d)}
+          onEnded={() => nav(1)}
+          onPrev={() => nav(-1)}
+          onNext={() => nav(1)}
+          onPrevPlay={goBack}
+          onSwitchBy={(d) => nav(d)}
           /* 分集（UI 单 B）：线路分集透传；切集只改 epIndex → urn 变 → 照旧重取播放地址 */
           episodes={line?.episodes}
           episodeIndex={epIndex}
@@ -715,15 +861,22 @@ export default function Home() {
             title="查看详情"
             onClick={() => setDrawerOpen(true)}
           >
-            <span className="stage-index">
+            {/* 底部计数：作品 `N/M`（原有）+ 多集作品右侧补 `第 k/n 集`（口径 E：看清在翻什么） */}
+            <span className="stage-index" data-testid="stage-index">
               {index + 1} / {items.length}
+              {epCount > 1 ? (
+                <span className="stage-ep-index" data-testid="stage-ep-index">
+                  {` 第 ${epShown + 1}/${epCount} 集`}
+                </span>
+              ) : null}
             </span>
             <h2 className="stage-title" data-testid="stage-title">
               {item.title}
             </h2>
             {/* 同系列其它剧集入口（UI 单 B，照 HGhub）：>1 集才出现，点开播放器内的分集面板。
+                集数已由左侧「第 k/n 集」给出，这里只留入口不再重复计数（口径 E）。
                 必须 stopPropagation —— `.stage-meta` 整块点击是「打开详情抽屉」。 */}
-            {(line?.episodes.length ?? 0) > 1 ? (
+            {epCount > 1 ? (
               <button
                 type="button"
                 className="stage-eps-link"
@@ -734,16 +887,28 @@ export default function Home() {
                   playerRef.current?.openEpisodes();
                 }}
               >
-                选集 · 共 {line?.episodes.length} 集 ›
+                选集 ›
               </button>
             ) : null}
           </div>
           <div className="stage-tools">
+            {/* C 口径：◀ 上一个 —— 按集回退、可连退到底；空栈 disabled */}
+            <button
+              type="button"
+              className="stage-step stage-prev-play"
+              data-testid="prev-play"
+              aria-label="上一个播放"
+              title={stackTop ? `上一个播放：${stackTop.title}` : "上一个播放（还没有可回退的记录）"}
+              disabled={!stackTop}
+              onClick={goBack}
+            >
+              ◀ 上一个
+            </button>
             <button
               type="button"
               className="stage-step"
               aria-label="上一条"
-              onClick={() => step(-1)}
+              onClick={() => nav(-1)}
             >
               <IconChevronUp />
             </button>
@@ -752,7 +917,7 @@ export default function Home() {
               type="button"
               className="stage-step"
               aria-label="下一条"
-              onClick={() => step(1)}
+              onClick={() => nav(1)}
             >
               <IconChevronDown />
             </button>

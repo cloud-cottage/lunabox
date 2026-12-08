@@ -53,6 +53,11 @@ export type FlowSettings = {
   dataSource: DataSourceMode;
   /** 主题（写 <html data-theme>） */
   theme: ThemeMode;
+  /**
+   * 画面亮度 0.3–2.0（默认 1.0）：**观看习惯，跨内容与重启沿用**
+   * （播放器裸 ↑/↓ 调档时回写；换集 / 换作品不再重置）。
+   */
+  brightness: number;
 };
 
 export const DEFAULT_SETTINGS: FlowSettings = {
@@ -62,7 +67,21 @@ export const DEFAULT_SETTINGS: FlowSettings = {
   rate: 1,
   dataSource: "fixture",
   theme: "dark",
+  brightness: 1,
 };
+
+/** 画面亮度上下界（与 Player 的 clampBrightness 同口径） */
+export const BRIGHTNESS_MIN = 0.3;
+export const BRIGHTNESS_MAX = 2;
+
+/**
+ * 亮度归一：缺失 / 非 number / NaN 回落 1.0；±Infinity 与越界值夹到 0.3–2.0。
+ * 读（loadSettings）与写（saveSettings 合并）都过这一道，保证落盘的永远是合法档。
+ */
+export function normalizeBrightness(v: unknown): number {
+  if (typeof v !== "number" || Number.isNaN(v)) return DEFAULT_SETTINGS.brightness;
+  return Math.min(BRIGHTNESS_MAX, Math.max(BRIGHTNESS_MIN, v));
+}
 
 /* "/" 仍受理（老数据），但 loadSettings 一律归一成 "/category"；设置页只罗列其余三项。 */
 const STARTUPS: readonly string[] = ["/", "/search", "/category", "/library"];
@@ -104,15 +123,18 @@ export function loadSettings(): FlowSettings {
     rate,
     dataSource,
     theme,
+    brightness: normalizeBrightness(r.brightness),
   };
 }
 
 /**
  * 合并写入：先读盘再合并，避免页面间互相覆盖
- * （设置页 state 与播放器倍速回写都走这里）。
+ * （设置页 state 与播放器倍速 / 亮度回写都走这里）。
+ * `brightness` 合并后再归一一次：调用方传越界值也只落合法档。
  */
 export function saveSettings(patch: Partial<FlowSettings>): FlowSettings {
   const next: FlowSettings = { ...loadSettings(), ...patch };
+  next.brightness = normalizeBrightness(next.brightness);
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
   } catch {

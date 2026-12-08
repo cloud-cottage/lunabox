@@ -22,6 +22,7 @@ import { useProgress } from "./useProgress";
 import { useShortcuts } from "./useShortcuts";
 import type { PppSubtitle } from "../../data";
 import { FIXTURES } from "../../flags";
+import { loadSettings, saveSettings } from "../../state/settings";
 
 /** `MediaSource` 不可用时的提示：QA 档沿用原话（含「演示占位」）；
  * 生产档没有演示占位这回事，措辞跟着换 —— 否则演示字样会留在产物里。 */
@@ -95,7 +96,7 @@ function hlsState(h: Hls): string {
 
 /* ============ 画面亮度（裸 ↑/↓）：纯函数，便于单测 ============ */
 
-/** 默认亮度（不持久化：只活在组件 state，换片 / 退出播放器即回 1.0） */
+/** 默认亮度（持久化在 `flow.settings.brightness`；缺省 / 坏值都回落到这一档） */
 export const DEFAULT_BRIGHTNESS = 1;
 /** 每按一次的步进（0.1 档） */
 export const BRIGHTNESS_STEP = 0.1;
@@ -143,8 +144,10 @@ export type PlayerHandle = {
   seekBy: (delta: number) => void;
   prev: () => void;
   next: () => void;
-  /** 画面亮度 ±档（裸 ↑/↓；0.3–2.0 夹取、不持久化） */
+  /** 画面亮度 ±档（裸 ↑/↓；0.3–2.0 夹取，写回 flow.settings 持久化） */
   brightnessBy: (delta: number) => void;
+  /** 弹一条 OSD（复用亮度那条通道：800ms 自动消隐）——宿主翻页提示用 */
+  showOsd: (text: string) => void;
   getVideo: () => HTMLVideoElement | null;
   /** 内部全屏态（headless 读不到 document.fullscreenElement，故以内部状态为准） */
   isFullscreen: () => boolean;
@@ -172,6 +175,8 @@ type Props = {
   onEnded?: () => void;
   onPrev?: () => void;
   onNext?: () => void;
+  /** Alt+← / Backspace：返回上一个播放（宿主返回栈；不传则两键不接管） */
+  onPrevPlay?: () => void;
   /**
    * 连续双击 ↑/↓（350ms 窗口内同方向两下）⇒ 换片；判定在 `useShortcuts` 内部
    * （唯一一份）。不传 ⇒ 双击退化为两次单按亮度（不吞键、不报错）。
@@ -218,6 +223,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     onEnded,
     onPrev,
     onNext,
+    onPrevPlay,
     onSwitchBy,
     demo = false,
     demoHint = "",
@@ -267,17 +273,15 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     setEpisodesOpen((o) => !o);
   }, []);
 
-  // ---- 画面亮度（裸 ↑/↓）：步进 0.1、夹在 0.3–2.0、不持久化（只在本组件 state） ----
-  const [brightness, setBrightness] = useState(DEFAULT_BRIGHTNESS);
+  // ---- 画面亮度（裸 ↑/↓）：步进 0.1、夹在 0.3–2.0；**初值读 settings、改档写回**
+  // （亮度是观看习惯：换集 / 换作品 / 重启都沿用，见 state/settings.ts 的 brightness） ----
+  const [brightness, setBrightness] = useState(() =>
+    clampBrightness(loadSettings().brightness),
+  );
   /** 亮度 OSD 文案（800ms 自动消隐）；null = 隐藏 */
   const [osd, setOsd] = useState<string | null>(null);
   const osdTimerRef = useRef(0);
-  const brightnessRef = useRef(DEFAULT_BRIGHTNESS);
-
-  const hideOsd = useCallback(() => {
-    window.clearTimeout(osdTimerRef.current);
-    setOsd(null);
-  }, []);
+  const brightnessRef = useRef(brightness);
 
   const showOsd = useCallback((text: string) => {
     setOsd(text);
@@ -285,12 +289,13 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     osdTimerRef.current = window.setTimeout(() => setOsd(null), BRIGHTNESS_OSD_MS);
   }, []);
 
-  /** 亮度 ±档：夹取后的下一档写进 state 并弹 OSD；不写 settings/localStorage */
+  /** 亮度 ±档：夹取后的下一档写进 state、弹 OSD，并**持久化到 settings**（下次启动沿用） */
   const brightnessBy = useCallback(
     (delta: number) => {
       const next = stepBrightness(brightnessRef.current, delta);
       brightnessRef.current = next;
       setBrightness(next);
+      saveSettings({ brightness: next });
       showOsd(brightnessLabel(next));
     },
     [showOsd],
@@ -318,12 +323,9 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     [episodes, episodeIndex, onSelectEpisode, showOsd],
   );
 
-  // 换片（urn 变）→ 亮度回 1.0、OSD 收掉（不跨作品沿用）；退出播放器靠卸载自然回默认
-  useEffect(() => {
-    brightnessRef.current = DEFAULT_BRIGHTNESS;
-    setBrightness(DEFAULT_BRIGHTNESS);
-    hideOsd();
-  }, [urn, hideOsd]);
+  // 亮度**不随 urn 重置**（Kevin 口径④）：它是观看习惯，换集 / 换作品 / 重启都沿用
+  // （`flow.settings.brightness`）。换片时也不强清 OSD —— 翻页提示（`第 k/n 集` /
+  // `▶ 下一部：…`）由宿主经 `showOsd` 弹出，要能活过 urn 变化那一帧。
 
   // OSD 计时器随卸载清理（否则 800ms 回调打在已卸载组件上）
   useEffect(() => () => window.clearTimeout(osdTimerRef.current), []);
@@ -558,6 +560,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     hasEpisodes,
     onToggleEpisodes: toggleEpisodes,
     onEpisodeStep: episodeStep,
+    onPrevPlay,
   });
 
   // 画面点击手势（单/双击）：实例只建一次，回调经 ref 取最新值
@@ -883,13 +886,14 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       prev: () => cbRef.current.onPrev?.(),
       next: () => cbRef.current.onNext?.(),
       brightnessBy,
+      showOsd,
       getVideo: () => videoRef.current,
       isFullscreen: () => fsStateRef.current,
       openEpisodes,
       closeEpisodes,
       isEpisodesOpen: () => episodesOpenRef.current,
     }),
-    [togglePlay, seekTo, seekBy, hasMedia, brightnessBy, openEpisodes, closeEpisodes],
+    [togglePlay, seekTo, seekBy, hasMedia, brightnessBy, showOsd, openEpisodes, closeEpisodes],
   );
 
   return (
