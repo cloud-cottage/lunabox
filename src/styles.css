@@ -575,6 +575,14 @@ html[data-fullscreen="1"]:not([data-fs-reveal="1"]) .stage-bottom {
   height: 64px;
 }
 
+/* 光学配平（Kevin 2026-12-08「pause 风格不统一」）：Material 的 pause 是两根封闭柱，
+   同样 64px 下正面积天然大于 play 三角与 replay 细线弧 ⇒ 压到 52px 让三者看起来一样重。
+   三枚仍是同一套 outline 语言（不换图标族、不自己画图形）。 */
+.stage-center-btn[data-state="pause"] .stage-center-icon {
+  width: 52px;
+  height: 52px;
+}
+
 .stage-center-btn:hover,
 .stage-center-btn:focus-visible {
   opacity: 1;

@@ -202,6 +202,7 @@ export default function VideoSurface({
                 type="button"
                 className="stage-center-btn"
                 data-testid={`center-${centerState}`}
+                data-state={centerState}
                 aria-label={CENTER_LABEL[centerState]}
                 title={CENTER_LABEL[centerState]}
                 onClick={(e) => {
