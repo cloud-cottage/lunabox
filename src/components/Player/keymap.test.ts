@@ -2,7 +2,7 @@
 // Copyright (C) 2026 流播 LunaBox contributors
 
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { actionFor, isBrightnessKey, stepRate, SEEK_STEP, SEEK_STEP_FAST } from "./keymap";
+import { actionFor, dispatchAllowed, isBrightnessKey, stepRate, SEEK_STEP, SEEK_STEP_FAST } from "./keymap";
 
 /**
  * 键位表（Kevin 定稿）：
@@ -208,5 +208,56 @@ describe("clickGesture（单击播放 / 双击全屏）", () => {
     g.dispose();
     vi.advanceTimersByTime(CLICK_DOUBLE_MS * 2);
     expect(onSingle).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * 分发闸门（Kevin ④a）：`useShortcuts({enabled: !locked})` 的锁定态放行口径 ——
+ * 锁定只禁播放类操作，**Esc（exitFullscreen）/ F（toggleFullscreen）照旧放行**，
+ * 否则锁定态下 ESC 退不出全屏。
+ */
+describe("dispatchAllowed（锁定态的分发放行）", () => {
+  it("未锁定（enabled=true）：任何动作都放行", () => {
+    for (const key of [" ", "Escape", "f", "m", "ArrowLeft", "PageUp", "Backspace", "e"]) {
+      const a = actionFor({ key }, { hasEpisodes: true });
+      expect(dispatchAllowed(a, true)).toBe(true);
+    }
+  });
+
+  it("锁定（enabled=false）：Esc / F 两个全屏动作放行", () => {
+    expect(dispatchAllowed(actionFor({ key: "Escape" }), false)).toBe(true); // exitFullscreen
+    expect(dispatchAllowed(actionFor({ key: "f" }), false)).toBe(true); // toggleFullscreen
+    expect(dispatchAllowed(actionFor({ key: "F" }), false)).toBe(true);
+    expect(dispatchAllowed({ kind: "exitFullscreen" }, false)).toBe(true);
+    expect(dispatchAllowed({ kind: "toggleFullscreen" }, false)).toBe(true);
+  });
+
+  it("锁定：播放类 / seek / 静音 / 倍速 / 分集 / 返回一律不放行（不吞键）", () => {
+    const blocked = [
+      actionFor({ key: " " }),
+      actionFor({ key: "ArrowRight" }),
+      actionFor({ key: "ArrowLeft", ctrlKey: true }),
+      actionFor({ key: "m" }),
+      actionFor({ key: "c" }),
+      actionFor({ key: "e" }, { hasEpisodes: true }),
+      actionFor({ key: "PageDown" }, { hasEpisodes: true }),
+      actionFor({ key: "Backspace" }),
+      actionFor({ key: "ArrowLeft", altKey: true }),
+    ];
+    for (const a of blocked) {
+      expect(a).not.toBeNull(); // 动作本身仍解析出来（键位表口径不变）
+      expect(dispatchAllowed(a, false)).toBe(false);
+    }
+  });
+
+  it("锁定：↑/↓ 亮度键不走这张表（useShortcuts 的 brightness 分支仍被 enabled 挡住）", () => {
+    expect(dispatchAllowed(actionFor({ key: "ArrowUp" }), false)).toBe(false);
+    expect(dispatchAllowed(actionFor({ key: "ArrowDown" }), false)).toBe(false);
+  });
+
+  it("null 动作（不接管的键）任何状态都不分发", () => {
+    expect(dispatchAllowed(null, true)).toBe(false);
+    expect(dispatchAllowed(null, false)).toBe(false);
+    expect(dispatchAllowed(actionFor({ key: "q" }), true)).toBe(false);
   });
 });

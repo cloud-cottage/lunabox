@@ -42,6 +42,23 @@ export function combineFullscreen(elementFs: boolean, windowFs: boolean): boolea
 }
 
 /**
+ * 退出全屏的**通道计划**（纯函数，Kevin ④b 的双路口径）：
+ * 两路来源对应两条互不依赖的退出通道 ——
+ *   ① 存在 `document.fullscreenElement` ⇒ `document.exitFullscreen()`；
+ *   ② Tauri 宿主可用 ⇒ `getCurrentWindow().setFullscreen(false)`（浏览器预览 false，不走）。
+ * 任一通道成功即算退出（调用方用 `combineFullscreen` 合成结果）。
+ *
+ * 过去只调 `document.exitFullscreen()`：从**窗口全屏**进入时元素那一路根本不存在，
+ * 退出完全无反应（ESC 变哑键）—— 这条计划就是为那个真因立的口径。
+ */
+export function exitFullscreenPlan(
+  hasElementFs: boolean,
+  tauriAvailable: boolean,
+): { element: boolean; window: boolean } {
+  return { element: hasElementFs === true, window: tauriAvailable === true };
+}
+
+/**
  * **唯一写入口**：更新快照 + 写 dataset + 通知订阅者。
  * dataset 幂等写（即使值没变也写一次，保证首帧 dataset 一定存在）；通知只在值变化时发。
  */

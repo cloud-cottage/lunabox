@@ -41,7 +41,7 @@ type Props = {
   /** 已缓冲位置（秒） */
   buffered: number;
   locked: boolean;
-  /** 内部全屏状态（headless 下 document.fullscreenElement 读不到，故以内部状态为准） */
+  /** 全屏态（`src/state/fullscreen.ts` 两路合成的快照；headless 下 document.fullscreenElement 读不到，故不直接读 DOM） */
   fullscreen: boolean;
   onTogglePlay: () => void;
   onToggleLock: () => void;
@@ -55,6 +55,11 @@ type Props = {
   /** 分集面板开合（`aria-expanded` 跟随） */
   episodesOpen?: boolean;
   onToggleEpisodes?: () => void;
+  /**
+   * 控制栏 hover 进出（全屏唤出口径 Kevin ③：hover 期间常驻、离开起 2s 收起宽限）。
+   * 不传 = 不参与唤出合成（Search/Library 等复用实例零变化）。
+   */
+  onHoverChange?: (hover: boolean) => void;
 };
 
 /** 字幕同步的步长（0.1s 足够贴轴，连点也不会跳太远） */
@@ -89,6 +94,7 @@ export default function Controls({
   episodes,
   episodesOpen = false,
   onToggleEpisodes,
+  onHoverChange,
 }: Props) {
   // ---- 闲置淡出 ----
   const [idle, setIdle] = useState(false);
@@ -339,6 +345,9 @@ export default function Controls({
       data-idle={idle ? "true" : "false"}
       role="group"
       aria-label="播放控制栏"
+      /* 全屏唤出口径（Kevin ③）：hover 期间常驻、离开起 2s 收起宽限（合成在 Player） */
+      onPointerEnter={() => onHoverChange?.(true)}
+      onPointerLeave={() => onHoverChange?.(false)}
     >
       <div
         className="ctl-seek"

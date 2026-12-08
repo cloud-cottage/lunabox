@@ -3,10 +3,10 @@
 
 import { useEffect, useRef } from "react";
 import { createArrowGesture } from "./arrowGesture";
-import { actionFor, isBrightnessKey } from "./keymap";
+import { actionFor, dispatchAllowed, isBrightnessKey } from "./keymap";
 
 type ShortcutHandlers = {
-  /** 锁定时为 false：快捷键整体失效（仍会唤醒控制栏） */
+  /** 锁定时为 false：播放类快捷键失效（仍会唤醒控制栏）；**全屏进出照旧放行**（`dispatchAllowed`） */
   enabled: boolean;
   onTogglePlay: () => void;
   /** ±秒数（←/→ = ±5、Ctrl+←/→ = ±30，口径在 `keymap.ts`） */
@@ -63,7 +63,8 @@ function isEditable(el: Element | null): boolean {
  * C/X/Z 倍速 · **裸 ↑/↓ = 单按调亮度、双击换片**（判定与计时器都收在 `arrowGesture`）·
  * **E = 分集面板、PageUp/PageDown = 上/下一集**（只在 `hasEpisodes` 为 true 时接管，分发见下）·
  * **Alt+← / Backspace = 返回上一个播放**（派发到 `onPrevPlay`）。
- * 两条硬规则：输入框/文本域聚焦时全部禁用；锁定（locked=false）时整体禁用。
+ * 两条硬规则：输入框/文本域聚焦时全部禁用；锁定（enabled=false）时播放类禁用、
+ * **唯独全屏进出（Esc / F）放行**（口径 `keymap.dispatchAllowed`，Kevin ④a）。
  */
 export function useShortcuts(handlers: ShortcutHandlers): void {
   const ref = useRef(handlers);
@@ -95,7 +96,9 @@ export function useShortcuts(handlers: ShortcutHandlers): void {
       }
       const action = actionFor(e, { hasEpisodes: ref.current.hasEpisodes === true });
       if (!action) return;
-      if (!ref.current.enabled) return;
+      // 锁定（enabled=false）时**只放行全屏进出**（exitFullscreen / toggleFullscreen）——
+      // 否则锁定态下 ESC 退不出全屏（Kevin ④a）。其余动作照旧整体禁用、不吞键。
+      if (!dispatchAllowed(action, ref.current.enabled)) return;
       e.preventDefault();
       switch (action.kind) {
         case "togglePlay":

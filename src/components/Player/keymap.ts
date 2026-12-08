@@ -127,6 +127,21 @@ export function actionFor(e: KeyLike, opts: KeyOptions = {}): PlayerAction | nul
   }
 }
 
+/**
+ * 分发闸门（`useShortcuts` 唯一口径，Kevin ④a）：**锁定只禁播放类操作，不禁退出全屏**。
+ *
+ * `enabled` = `!locked`。锁定时仍放行两个全屏动作 ——
+ * `exitFullscreen`（Esc）与 `toggleFullscreen`（F / 画面双击）——
+ * 否则锁定态下 ESC 完全退不出全屏（把用户锁死在全屏里）。
+ * 其余动作（播放/seek/静音/倍速/亮度/分集/返回）锁定时一律 false：调用方据此
+ * 早退，**不 preventDefault、不分发**（不吞键）。
+ */
+export function dispatchAllowed(action: PlayerAction | null, enabled: boolean): boolean {
+  if (!action) return false;
+  if (enabled) return true;
+  return action.kind === "exitFullscreen" || action.kind === "toggleFullscreen";
+}
+
 /** 倍速档位（与控制栏菜单同源；C/X/Z 在这条轴上级进） */
 export const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 

@@ -16,12 +16,19 @@ import ContextMenu from "./ContextMenu";
 import EpisodePicker, { type EpisodeOption } from "./EpisodePicker";
 import { createClickGesture } from "./clickGesture";
 import { stepRate } from "./keymap";
+import { AUTO_SHOW_MS, shouldAutoShow } from "./autoShow";
 import { edgeHint, stepEpisodeIndex } from "./episodeStep";
 import { saveScreenshot } from "./screenshot";
 import { useProgress } from "./useProgress";
 import { useShortcuts } from "./useShortcuts";
 import type { PppSubtitle } from "../../data";
 import { FIXTURES } from "../../flags";
+import {
+  combineFullscreen,
+  exitFullscreenPlan,
+  getFullscreen,
+  subscribeFullscreen,
+} from "../../state/fullscreen";
 import { loadSettings, saveSettings } from "../../state/settings";
 
 /** `MediaSource` 不可用时的提示：QA 档沿用原话（含「演示占位」）；
@@ -132,6 +139,22 @@ export function stepBrightness(current: number, delta: number): number {
 
 /** 亮度 OSD 自动消隐时长（ms） */
 const BRIGHTNESS_OSD_MS = 800;
+
+/** 离开热区 / 控制栏后到收起的宽限（Kevin ③：离开热区后 2s 无操作收起） */
+const HOT_GRACE_MS = 2000;
+/** 进入全屏请求后的状态宽限（headless 下 fullscreenElement 读数不可靠，见订阅处注释） */
+const FS_ENTER_GRACE_MS = 800;
+
+/** Tauri 窗口（全屏两路里的 ②）：浏览器预览 / 单测拿不到宿主 ⇒ null（永不抛） */
+type FsWindow = { setFullscreen: (on: boolean) => Promise<void> };
+async function tauriWindow(): Promise<FsWindow | null> {
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    return getCurrentWindow();
+  } catch {
+    return null;
+  }
+}
 
 /** Player 对外（宿主 Home）的内部 API */
 export type PlayerHandle = {
@@ -252,7 +275,8 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   const [locked, setLocked] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const fsStateRef = useRef(false);
-  const fsRequestedAt = useRef(0);
+  /** 进入全屏请求的时刻（headless 下 `fullscreenElement` 可能读到 null：宽限内不据 false 回落） */
+  const fsEnterRequestedAt = useRef(0);
 
   // ---- 分集面板（UI 单 B）：开合状态 + 三路入口（控制栏按钮 / 标题行链接 / E 键） ----
   const [episodesOpen, setEpisodesOpen] = useState(false);
@@ -355,25 +379,103 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     cbRef.current.onProgress?.(current, duration);
   }, [current, duration]);
 
+  // ==== 全屏控制栏自动显示（Kevin ②③：起播窗口 / 收尾窗口 / 热区唤出）====
+  /** 起播时刻（epoch ms）；null = 尚未起播 —— 起播窗口的唯一基准 */
+  const [playStartedAt, setPlayStartedAt] = useState<number | null>(null);
+  /** `ended` 已发生：保持显示直到下一次播放 */
+  const [endedHold, setEndedHold] = useState(false);
+  /** 判定时刻（timeupdate ~4Hz 推进；起播窗口的关窗定时器也会补一拍） */
+  const [autoShowNow, setAutoShowNow] = useState(() => Date.now());
+  /** 指针在左下角热区内（`fs-hotcorner` 的 pointerenter/leave） */
+  const [hotIn, setHotIn] = useState(false);
+  /** 离开热区 / 控制栏后的 2s 收起宽限（Kevin ③） */
+  const [hotGrace, setHotGrace] = useState(false);
+  /** hover 在控制栏上（期间常驻） */
+  const [ctlHover, setCtlHover] = useState(false);
+
+  /** 起播窗口起点 + 清 ended：`play` 事件（含 seek 后续播、切集起播）与演示占位
+   * 直接置位两条路径共用这一个落点（Kevin 起播窗口定义里列的三种情形全覆盖）。 */
+  const markPlayStart = useCallback(() => {
+    const t = Date.now();
+    setPlayStartedAt(t);
+    setAutoShowNow(t);
+    setEndedHold(false);
+  }, []);
+
+  // 离开热区 / 控制栏后的收起宽限：2s 内无操作（重新进热区、hover 控制栏会取消）才收起
+  const graceTimerRef = useRef(0);
+  const beginHotGrace = useCallback(() => {
+    window.clearTimeout(graceTimerRef.current);
+    setHotGrace(true);
+    graceTimerRef.current = window.setTimeout(() => setHotGrace(false), HOT_GRACE_MS);
+  }, []);
+  const cancelHotGrace = useCallback(() => {
+    window.clearTimeout(graceTimerRef.current);
+    setHotGrace(false);
+  }, []);
+  useEffect(() => () => window.clearTimeout(graceTimerRef.current), []);
+
+  /** 暂停即显示（Kevin ④/规则4）：起播过、当前不在播、且没到 ended ——
+   * 初始「从未起播」不算暂停（playStartedAt 为 null），默认仍隐藏。 */
+  const paused = !playing && playStartedAt !== null && !endedHold;
+  const autoShow = shouldAutoShow({
+    playing,
+    paused,
+    ended: endedHold,
+    current,
+    duration,
+    playStartedAt,
+    now: autoShowNow,
+  });
+  /** 唤出总闸：自动显示窗口 / 热区 / hover / 离开后 2s 宽限 —— 落地 `html[data-fs-reveal]` */
+  const reveal = autoShow || hotIn || hotGrace || ctlHover;
+
+  // 起播窗口的关窗定时器：timeupdate 停摆（卡缓冲）时也能在 3s 边界关掉
+  useEffect(() => {
+    if (playStartedAt === null) return;
+    const delay = Math.max(0, playStartedAt + AUTO_SHOW_MS + 60 - Date.now());
+    const t = window.setTimeout(() => setAutoShowNow(Date.now()), delay);
+    return () => window.clearTimeout(t);
+  }, [playStartedAt]);
+
+  // 唤出读数落地 `html[data-fs-reveal]`（styles.css 只在 `data-fullscreen=1` 时消费它；
+  // 卸载清回 "0"，不留脏读数给下一个播放器实例）
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.fsReveal = reveal ? "1" : "0";
+    return () => {
+      root.dataset.fsReveal = "0";
+    };
+  }, [reveal]);
+
   // ---- 播放态以 <video> 的 play/pause/ended 为准回写 ----
+  // 自动显示窗口（Kevin ②）也挂在这三个事件上：play ⇒ 起播窗口起点（markPlayStart）、
+  // ended ⇒ 保持显示；timeupdate ~4Hz 推进判定时刻（窗口边界够用）。
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
-    const onPlay = () => setPlaying(true);
+    const onPlay = () => {
+      setPlaying(true);
+      markPlayStart();
+    };
     const onPause = () => setPlaying(false);
     const onEnd = () => {
       setPlaying(false);
+      setEndedHold(true);
       cbRef.current.onEnded?.();
     };
+    const onTime = () => setAutoShowNow(Date.now());
     v.addEventListener("play", onPlay);
     v.addEventListener("pause", onPause);
     v.addEventListener("ended", onEnd);
+    v.addEventListener("timeupdate", onTime);
     return () => {
       v.removeEventListener("play", onPlay);
       v.removeEventListener("pause", onPause);
       v.removeEventListener("ended", onEnd);
+      v.removeEventListener("timeupdate", onTime);
     };
-  }, []);
+  }, [markPlayStart]);
 
   const hasMedia = useCallback(() => {
     const v = videoRef.current;
@@ -387,6 +489,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     if (!v) return;
     if (!hasMedia()) {
       setPlaying(true);
+      markPlayStart(); // 演示占位没有 <video> 事件：起播窗口在这里起算
       return;
     }
     // 已到片尾再点「开始播放」→ 从头重来（否则 ended 后无法再播）
@@ -399,18 +502,20 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       }
     }
     v.play().catch(() => undefined);
-  }, [hasMedia]);
+  }, [hasMedia, markPlayStart]);
 
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
     if (!hasMedia()) {
-      setPlaying((p) => !p);
+      const next = !playingRef.current;
+      setPlaying(next);
+      if (next) markPlayStart(); // 演示占位：恢复播放同样起算起播窗口
       return;
     }
     if (v.paused) v.play().catch(() => undefined);
     else v.pause();
-  }, [hasMedia]);
+  }, [hasMedia, markPlayStart]);
 
   const seekTo = useCallback((sec: number) => {
     const v = videoRef.current;
@@ -442,37 +547,80 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     setFullscreen(next);
   }, []);
 
-  const toggleFullscreen = useCallback(() => {
-    const host = hostRef.current ?? document.documentElement;
-    if (!fsStateRef.current) {
-      fsRequestedAt.current = Date.now();
-      const p = host.requestFullscreen();
-      p.then(() => setFs(true)).catch(() => {
-        fsRequestedAt.current = 0;
-      });
-    } else {
-      fsRequestedAt.current = Date.now();
-      const p = document.exitFullscreen();
-      p.then(() => setFs(false)).catch(() => {
-        fsRequestedAt.current = 0;
-      });
-    }
+  /**
+   * 全屏判据 = **两路合成**（`src/state/fullscreen.ts` 的单一真相：① 元素全屏
+   * ② Tauri 窗口全屏）。旧实现只看 `document.fullscreenElement`：从**窗口全屏**进入时
+   * 它恒 null ⇒ `fsStateRef` 恒 false ⇒ Esc 直接 early-return、完全无反应（Kevin ④b 真因）。
+   *
+   * 两路的读数与 `html[data-fullscreen]` 落地都归 Shell 的 `useFullscreenChrome`，
+   * 这里只订阅合成 flag；800ms 宽限保住 headless 下「进了全屏但 fullscreenElement
+   * 读到 null」的假回落（qa/gates/g2_keys.py 的 F 读数靠它）。
+   */
+  useEffect(() => {
+    setFs(getFullscreen());
+    return subscribeFullscreen((on) => {
+      if (!on && Date.now() - fsEnterRequestedAt.current <= FS_ENTER_GRACE_MS) return;
+      setFs(on);
+    });
   }, [setFs]);
 
-  // headless 下进入全屏后 document.fullscreenElement 仍读到 null（QA 环境事实），
-  // 故刚发起请求的 800ms 内不据 null 判定退出；真实浏览器里 Esc 退出仍会被捕捉。
-  useEffect(() => {
-    const onFsChange = () => {
-      const el = document.fullscreenElement;
-      if (el) {
-        setFs(el === hostRef.current);
+  /**
+   * 进入全屏（F / 画面双击 / 控制栏按钮）：**Tauri 可用时优先窗口全屏**（macOS 绿灯），
+   * 浏览器预览回落元素全屏。失败不再静默吞错 —— 给一条 OSD（Kevin ④c，别让 F 变哑键）。
+   */
+  const enterFullscreen = useCallback(async () => {
+    fsEnterRequestedAt.current = Date.now();
+    const win = await tauriWindow();
+    if (win) {
+      try {
+        await win.setFullscreen(true);
+        setFs(true);
         return;
+      } catch {
+        /* 窗口全屏被拒：回落元素全屏 */
       }
-      if (Date.now() - fsRequestedAt.current > 800) setFs(false);
-    };
-    document.addEventListener("fullscreenchange", onFsChange);
-    return () => document.removeEventListener("fullscreenchange", onFsChange);
+    }
+    const host = hostRef.current ?? document.documentElement;
+    try {
+      await host.requestFullscreen();
+      setFs(true);
+    } catch {
+      fsEnterRequestedAt.current = 0;
+      showOsd("当前环境不支持全屏");
+    }
+  }, [setFs, showOsd]);
+
+  /**
+   * 退出全屏的统一通道（Kevin ④b）：有 `document.fullscreenElement` 就走
+   * `document.exitFullscreen()`；Tauri 可用就再走 `setFullscreen(false)`；
+   * **任一成功即算退出**（`combineFullscreen` 的 OR 口径）。两路通道都不存在
+   * （headless 假全屏）时本地态归零 —— 绝不把 ESC 卡死在「退不出也无通道」里。
+   */
+  const exitFullscreenNow = useCallback(async () => {
+    const elementFs = typeof document !== "undefined" && !!document.fullscreenElement;
+    // 窗口态（非全屏）照旧什么都不做、不碰任何通道（键位口径不变）
+    if (!fsStateRef.current && !elementFs) return;
+    fsEnterRequestedAt.current = 0;
+    const win = await tauriWindow();
+    const plan = exitFullscreenPlan(elementFs, win !== null);
+    const results: boolean[] = [];
+    if (plan.element) {
+      results.push(await document.exitFullscreen().then(() => true).catch(() => false));
+    }
+    if (plan.window && win) {
+      results.push(await win.setFullscreen(false).then(() => true).catch(() => false));
+    }
+    // 任一通道成功即算退出；**全部失败**（含「两路计划皆空」的 headless 假全屏）时
+    // 以两路合成的真相为准：假全屏（composite=false）归零、真全屏（composite=true）保持 ——
+    // 旧实现的死穴就是「状态说在全屏、却没有任何通道能退」时卡死。
+    const ok = combineFullscreen(results[0] ?? false, results[1] ?? false);
+    setFs(ok ? false : getFullscreen());
   }, [setFs]);
+
+  const toggleFullscreen = useCallback(() => {
+    if (!fsStateRef.current) void enterFullscreen();
+    else void exitFullscreenNow();
+  }, [enterFullscreen, exitFullscreenNow]);
 
   /**
    * 画面左键：单击 = 播放/暂停、双击 = 全屏（互斥，判定在 `clickGesture`）。
@@ -511,22 +659,17 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   /**
    * Esc 的唯一落地口（键位表口径）：
    * **分集面板开着时先关面板、不退全屏**（面板自己的 Esc 监听也关它，两处幂等）；
-   * 面板关着才按原样只退全屏（窗口态下什么都不做，更不 preventDefault 给系统）。
+   * 面板关着才走**双通道退出**（元素全屏 + Tauri 窗口全屏，任一成功即算退出 ——
+   * 旧实现只调 `document.exitFullscreen()`，从窗口全屏进入时 early-return、ESC 完全
+   * 无反应，见 `exitFullscreenNow`；窗口态下照旧什么都不做）。
    */
   const exitFullscreen = useCallback(() => {
     if (episodesOpenRef.current) {
       setEpisodesOpen(false);
       return;
     }
-    if (!fsStateRef.current) return;
-    fsRequestedAt.current = Date.now();
-    document
-      .exitFullscreen()
-      .then(() => setFs(false))
-      .catch(() => {
-        fsRequestedAt.current = 0;
-      });
-  }, [setFs]);
+    void exitFullscreenNow();
+  }, [exitFullscreenNow]);
 
   /** 截图：Tauri 宿主写 ~/Pictures/LunaBox；浏览器预览退化成下载 */
   const screenshot = useCallback(async () => {
@@ -896,6 +1039,32 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     [togglePlay, seekTo, seekBy, hasMedia, brightnessBy, showOsd, openEpisodes, closeEpisodes],
   );
 
+  // DEV 诊断入口（**临时 QA 钩子**；`import.meta.env.DEV` 在生产构建为 false，整段摇掉，
+  // 与 `__hlsLog` 同一写法）：headless 里 `requestFullscreen()` 必被拒（TypeError，已实测；
+  // 见 qa/gates/g2_keys.py 的 F 注记），全屏态 UI 只能代码层取证 ——
+  // CDP 用法：`__lunaboxFs.simulate(true)` 拉起本地全屏态 + 手动
+  // `document.documentElement.dataset.fullscreen='1'`，再读 .stage-bottom / .player-controls
+  // 的 display 与 `html[data-fs-reveal]`；`enter()/exit()` 走真实双通道（浏览器预览下
+  // 窗口那一路不可用，属环境受限项）。
+  if (import.meta.env.DEV) {
+    (window as unknown as { __lunaboxFs?: unknown }).__lunaboxFs = {
+      simulate: (on: boolean) => setFs(on === true),
+      enter: () => void enterFullscreen(),
+      exit: () => void exitFullscreenNow(),
+      state: () => ({
+        fullscreen: fsStateRef.current,
+        composite: getFullscreen(),
+        reveal: document.documentElement.dataset.fsReveal ?? null,
+        playing,
+        paused,
+        ended: endedHold,
+        playStartedAt,
+        current,
+        duration,
+      }),
+    };
+  }
+
   return (
     <div
       className="player"
@@ -920,6 +1089,28 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         onStart={start}
         onSurfaceClick={() => clickRef.current?.click()}
         onSurfaceContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY });
+        }}
+      />
+      {/* 热区唤出（Kevin ③）：左下角 160×160、贴边、圆角、不可见。
+          `display` 只在全屏态打开（styles.css `html[data-fullscreen="1"] .fs-hotcorner`），
+          窗口态恒 display:none ⇒ 不拦截任何点击、现有窗口态行为零变化；
+          z-index 2 < 控制栏(3) ⇒ 悬停/点击落在控制栏上时归控制栏（不吃掉控制栏的 click）。
+          自身**没有 onClick**：点它不冒泡到 <video> 的单击手势（不触发画面单击暂停），
+          也就不需要 stopPropagation 去吞谁的 click；右键仍走画面同一张右键菜单。 */}
+      <div
+        className="fs-hotcorner"
+        data-testid="fs-hotcorner"
+        onPointerEnter={() => {
+          cancelHotGrace();
+          setHotIn(true);
+        }}
+        onPointerLeave={() => {
+          setHotIn(false);
+          beginHotGrace();
+        }}
+        onContextMenu={(e) => {
           e.preventDefault();
           setMenu({ x: e.clientX, y: e.clientY });
         }}
@@ -952,6 +1143,16 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         episodes={episodes}
         episodesOpen={episodesOpen}
         onToggleEpisodes={toggleEpisodes}
+        onHoverChange={(hover) => {
+          // hover 在控制栏上期间常驻（Kevin ③）；离开则起 2s 收起宽限
+          if (hover) {
+            cancelHotGrace();
+            setCtlHover(true);
+          } else {
+            setCtlHover(false);
+            beginHotGrace();
+          }
+        }}
       />
       {/* 分集面板：必须在 .player 子树内（元素全屏里只有 .player 可见） */}
       {episodes && episodes.length > 1 && (

@@ -355,10 +355,13 @@ button {
   pointer-events: auto;
 }
 
-/* 全屏（元素全屏 / macOS 绿灯窗口全屏）时藏掉底部功能条 —— 标题 + 上下切换 + 提示
-   一起藏；侧栏与顶部「当前源 / 分区 / 更多信息」都不动。flag 只来自
-   `html[data-fullscreen]`（src/state/fullscreen.ts 的唯一落地通道）。 */
-html[data-fullscreen="1"] .stage-bottom {
+/* 全屏（元素全屏 / macOS 绿灯窗口全屏）时底部功能条**默认隐藏**，按自动显示口径唤出
+   （Kevin ②③：起播窗口 / 收尾窗口 / 左下角热区 / 暂停 / ended）。
+   flag 只来自 `html[data-fullscreen]`（src/state/fullscreen.ts 的唯一落地通道）
+   与 `html[data-fs-reveal]`（Player 写的唤出读数，卸载清回 "0"）。
+   窗口态（data-fullscreen=0）选择器不命中 ⇒ 现有窗口态「常驻显示」行为不变；
+   元素全屏里 .stage-bottom 本就不在全屏元素内，此规则主要服务窗口全屏与 QA 读数。 */
+html[data-fullscreen="1"]:not([data-fs-reveal="1"]) .stage-bottom {
   display: none;
 }
 
@@ -598,6 +601,43 @@ html[data-fullscreen="1"] .stage-bottom {
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--fade-out-ms) ease;
+}
+
+/* ---- 全屏控制栏显隐（Kevin ②③：起播窗口 / 收尾窗口 / 热区唤出）----
+   全屏态下控制栏（含 .episode-picker 入口钮所在的这条栏）**默认隐藏**，
+   由 `html[data-fs-reveal="1"]`（Player 合成：自动显示窗口 / 热区 / hover / 2s 宽限）
+   唤出；窗口态两条选择器都不命中 —— 闲置淡出（.is-idle 的 3s）照旧，行为零变化。 */
+html[data-fullscreen="1"]:not([data-fs-reveal="1"]) .player-controls {
+  display: none;
+}
+
+/* 唤出期间无视闲置淡出：全屏态的显隐完全交给自动显示口径（.is-idle 的 3s 淡出只管窗口态） */
+html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 热区唤出（Kevin ③）：左下角 160×160、贴边、圆角、不可见的 pointerenter/leave 热区。
+   `display:none` 在窗口态 ⇒ 不拦截任何点击（现有窗口态行为零变化）；全屏态才打开。
+   z-index 2 < 控制栏(3)：悬停 / 点击落在控制栏上时归控制栏（不吃掉控制栏的 click）；
+   z-index 2 = .stage-overlay 但 DOM 在其后 ⇒ 覆盖其左下角，点热区不冒泡到画面单击手势。 */
+.fs-hotcorner {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 160px;
+  height: 160px;
+  z-index: 2;
+  display: none;
+  background: transparent;
+  border: 0;
+  /* 贴边圆角（不可见元素，仅为口径留痕） */
+  border-radius: 0 24px 0 0;
+  pointer-events: auto;
+}
+
+html[data-fullscreen="1"] .fs-hotcorner {
+  display: block;
 }
 
 /* 分集面板（UI 单 B）：渲染在 .player 子树内（元素全屏里只有 .player 可见，不能 portal 到 body），

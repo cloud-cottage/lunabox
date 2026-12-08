@@ -5,6 +5,7 @@ import { describe, expect, it, beforeEach } from "vitest";
 import {
   attachTauriFullscreen,
   combineFullscreen,
+  exitFullscreenPlan,
   fullscreenFlagFrom,
   getFullscreen,
   setFullscreenFlag,
@@ -95,5 +96,40 @@ describe("fullscreen（全屏 flag 的单一真相）", () => {
     // 退订后再来一次也幂等
     expect(() => off?.()).not.toThrow();
     expect(getFullscreen()).toBe(false);
+  });
+});
+
+describe("exitFullscreenPlan（退出全屏的双路计划，Kevin ④b）", () => {
+  it("只有元素全屏（浏览器预览）⇒ 只走 document.exitFullscreen()", () => {
+    expect(exitFullscreenPlan(true, false)).toEqual({ element: true, window: false });
+  });
+
+  it("只有窗口全屏（Tauri 绿灯，元素那路不存在）⇒ 只走 setFullscreen(false) —— 旧实现的死穴", () => {
+    // 从窗口全屏进入时 document.fullscreenElement 为 null：旧代码 early-return ⇒ ESC 哑掉
+    expect(exitFullscreenPlan(false, true)).toEqual({ element: false, window: true });
+    // 计划非空 ⇒ 有通道可退，不再是「直接什么都不做」
+    const plan = exitFullscreenPlan(false, true);
+    expect(plan.element || plan.window).toBe(true);
+  });
+
+  it("两路都在（元素全屏叠在窗口全屏里）⇒ 两通道一起退", () => {
+    expect(exitFullscreenPlan(true, true)).toEqual({ element: true, window: true });
+  });
+
+  it("两路都不可用（headless 假全屏）⇒ 计划为空，调用方走本地态归零兜底", () => {
+    expect(exitFullscreenPlan(false, false)).toEqual({ element: false, window: false });
+  });
+
+  it("非严格布尔入参按 false 处理（不抛）", () => {
+    expect(exitFullscreenPlan(1 as unknown as boolean, 0 as unknown as boolean)).toEqual({
+      element: false,
+      window: false,
+    });
+  });
+
+  it("任一通道成功即算退出：与 combineFullscreen 同一 OR 口径", () => {
+    expect(combineFullscreen(false, true)).toBe(true); // 窗口通道成功
+    expect(combineFullscreen(true, false)).toBe(true); // 元素通道成功
+    expect(combineFullscreen(false, false)).toBe(false); // 全失败 ⇒ 不算退出
   });
 });
