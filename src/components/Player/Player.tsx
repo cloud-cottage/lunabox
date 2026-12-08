@@ -424,25 +424,38 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
    * （点左边 120px 不能播放暂停）。判定只看**指针是否在 `.player` 左边缘 `HOT_EDGE_PX` 内**，
    * 于是「热区看得见、点得通」两件事互不干扰。
    */
-  const onRootPointerMove = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
+  /**
+   * 监听挂在 **document** 而不是播放器根节点：真机全屏时窗口四周可能还有舞台内边距 /
+   * 4px 圆角留白，指针停在「屏幕最左那几像素」时事件根本到不了 `.player`（这就是
+   * 「鼠标移到左侧没反应」的最后一块拼图）。挂 document 后任何位置都能判定。
+   */
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
       const r = hostRef.current?.getBoundingClientRect();
       if (!r) return;
+      // 允许「在播放器左边缘之外」（clientX - left 可能为负）：纯左边缘留白也算热区
       const inside = e.clientX - r.left <= HOT_EDGE_PX;
       if (inside) {
         cancelHotGrace();
         setHotIn(true);
-      } else if (hotIn) {
-        setHotIn(false);
-        beginHotGrace();
+      } else {
+        setHotIn((prev) => {
+          if (prev) beginHotGrace();
+          return false;
+        });
       }
-    },
-    [hotIn, cancelHotGrace, beginHotGrace],
-  );
-  const onRootPointerLeave = useCallback(() => {
-    setHotIn(false);
-    beginHotGrace();
-  }, [beginHotGrace]);
+    };
+    const onLeave = () => {
+      setHotIn(false);
+      beginHotGrace();
+    };
+    document.addEventListener("pointermove", onMove, { passive: true });
+    document.addEventListener("pointerleave", onLeave);
+    return () => {
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerleave", onLeave);
+    };
+  }, [cancelHotGrace, beginHotGrace]);
 
   /** 暂停即显示（Kevin ④/规则4）：起播过、当前不在播、且没到 ended ——
    * 初始「从未起播」不算暂停（playStartedAt 为 null），默认仍隐藏。 */
@@ -1119,8 +1132,6 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       className="player"
       data-testid="player"
       ref={hostRef}
-      onPointerMove={onRootPointerMove}
-      onPointerLeave={onRootPointerLeave}
       role="region"
       aria-label={`播放器：${title}`}
       /* QA 读数通道：切集后 urn 变化直接可读（headless 下 aria-label 只有标题） */
