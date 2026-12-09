@@ -31,8 +31,14 @@ import { canWriteHistory } from "../state/mode";
 /** key 版本前缀：形状或清洗规则变更时整体升版，旧缓存自然失效 */
 export const KEY_PREFIX = "v1:";
 
-/** 列表 / 分区 / 分类页 TTL：10 分钟（首页舞台、分类网格、横滑预览共用） */
-export const LIST_TTL_MS = 10 * 60 * 1000;
+/**
+ * 列表 / 分区 / 分类页 / 分类索引 TTL：**24 小时**（Kevin 2026-12-09 定稿，与详情同档）。
+ *
+ * 口径变化：分类页这种内容一天内基本不变，10 分钟只会让人感觉「每次进 APP 都在加载」。
+ * 注意 TTL 只决定**要不要后台刷新**，不决定能不能用：过期后仍然先给旧值（`cachedFetch` 的 SWR），
+ * 真正「当没有」的边界是 `OFFLINE_MAX_AGE_MS`（7 天）。
+ */
+export const LIST_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** 详情 TTL：24 小时（详情字段变化少，分集地址反正不入缓存） */
 export const DETAIL_TTL_MS = 24 * 60 * 60 * 1000;

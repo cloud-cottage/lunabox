@@ -1289,7 +1289,7 @@ export async function catalog(params: {
   const fallback = params.peerId ?? RUNTIME_PEER_ID;
   const peerId = wanted ? await ownerPeerId(wanted, fallback) : fallback;
   const sortKey = params.sort === "hot" || params.sort === "name" ? params.sort : "new";
-  // 分类页缓存：一页一 key（含游标），分类页 10 分钟 TTL、SWR
+  // 分类页缓存：一页一 key（含游标），TTL 见 LIST_TTL_MS（24h）、SWR
   const key = categoryKey(peerId, wanted ?? "all", sortKey, params.cursor ?? null);
   return cachedFetch(key, LIST_TTL_MS, async () => {
     const runtime = await getRuntime();
