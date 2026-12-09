@@ -45,10 +45,17 @@ fn deeplink_log_path() -> std::path::PathBuf {
     path
 }
 
-/// 追加一行 `[deeplink] …`：stdout + 文件，任一失败都不影响主流程。
+/// 追加一行 `[deeplink <epoch-ms>] …`：stdout + 文件，任一失败都不影响主流程。
+///
+/// 时间戳是诊断刚需：Kevin 2026-12-09 报「最近几次网页一键导入没反应」时，
+/// 没有时间戳就分不清「事件没到」还是「到了但判定重复」——只能靠行数猜。
 fn log_deeplink(line: &str) {
     use std::io::Write;
-    let text = format!("[deeplink] {line}\n");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let text = format!("[deeplink {stamp}] {line}\n");
     let _ = std::io::stdout().write_all(text.as_bytes());
     let _ = std::io::stdout().flush();
     let path = deeplink_log_path();

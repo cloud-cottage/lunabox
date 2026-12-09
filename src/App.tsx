@@ -15,6 +15,7 @@ import { applyStoredTheme, loadSettings, type StartupPage } from "./state/settin
 import { ensureSeeded, loadSources } from "./state/sources";
 import { ensureFirstRunDemo } from "./state/first-run";
 import { requestAdultConsent } from "./state/adult";
+import { setImportFocus } from "./state/importFocus";
 import AdultConsentHost from "./components/AdultConsent";
 import FirstRunNoticeHost from "./components/FirstRunNotice";
 import { FIXTURES } from "./flags";
@@ -124,8 +125,12 @@ function DeepLinkBridge() {
         return (async () => {
           const summary = await installPlan({ origin: plan.origin, rows: okRows });
           notify(summaryText(summary));
-          // 成功或有重复都要让用户看见落点：重复时那一行本来就在，跳过去即可自证
-          if (summary.ok > 0 || summary.duplicate > 0) navigate("/sources");
+          // 成功或有重复都要让用户看见落点：重复时那一行本来就在，跳过去并高亮即可自证
+          // （Kevin 2026-12-09：只因重复而"没反应"最容易被读成导入失败）
+          if (summary.ok > 0 || summary.duplicate > 0) {
+            setImportFocus(summary.okIds[0] ?? summary.dupIds[0] ?? null);
+            navigate("/sources");
+          }
         })();
       }
       const idx = plan.rows
@@ -243,7 +248,10 @@ function DeepLinkBridge() {
     setDraft(null);
     const summary = await installPlan(plan);
     notify(summaryText(summary));
-    if (summary.ok > 0 || summary.duplicate > 0) navigate("/sources");
+    if (summary.ok > 0 || summary.duplicate > 0) {
+      setImportFocus(summary.okIds[0] ?? summary.dupIds[0] ?? null);
+      navigate("/sources");
+    }
   };
 
   /** 取消：一行都不装（D-5：`flow.sources` / `flow.hppSources` 前后一致） */

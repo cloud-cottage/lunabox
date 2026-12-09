@@ -1045,6 +1045,9 @@ export type InstallSummary = {
   duplicate: number;
   /** 逐条原因（汇总文案用） */
   reasons: string[];
+  /** 本次装上 / 判定为重复的 peerId（首条用作源管理的落点高亮） */
+  okIds: string[];
+  dupIds: string[];
 };
 
 export type InstallOpts = {
@@ -1077,7 +1080,14 @@ export async function installPlan(
 ): Promise<InstallSummary> {
   const log = opts.log ?? defaultLog;
   const known = knownPeerIds();
-  const summary: InstallSummary = { ok: 0, failed: 0, duplicate: 0, reasons: [] };
+  const summary: InstallSummary = {
+    ok: 0,
+    failed: 0,
+    duplicate: 0,
+    reasons: [],
+    okIds: [],
+    dupIds: [],
+  };
   for (const row of plan.rows) {
     const override =
       row.override === true &&
@@ -1103,6 +1113,7 @@ export async function installPlan(
     }
     if (known.has(entry.peerId)) {
       summary.duplicate += 1;
+      summary.dupIds.push(entry.peerId);
       // 重复 ≠ 无反应：明确告诉用户「已经装过了」以及「为什么可能看不见」
       const adultNote = entry.mature === true ? "（成人内容，仅在隐藏模式下可见）" : "";
       summary.reasons.push(`${entry.name}：${DUPLICATE_TEXT}${adultNote}`);
@@ -1114,6 +1125,7 @@ export async function installPlan(
       else await installL1(target);
       known.add(entry.peerId);
       summary.ok += 1;
+      summary.okIds.push(entry.peerId);
       if (override) {
         const m = row.hashMismatch as HashMismatch;
         log(

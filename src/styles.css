@@ -2278,6 +2278,14 @@ button.card:hover {
   background: var(--surface-1);
 }
 
+/* 导入落点高亮（Kevin 2026-12-09）：装完/判定重复的行闪一下边框，
+   让「网页一键导入 → app 没反应」有可见反馈；2.6s 后由 JS 摘掉 class */
+.src-row.is-focused {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+  transition: border-color 200ms ease, box-shadow 200ms ease;
+}
+
 .src-main {
   flex: 1 1 320px;
   min-width: 0;

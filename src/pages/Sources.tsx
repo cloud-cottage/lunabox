@@ -29,6 +29,7 @@ import {
 import { FIXTURES } from "../flags";
 import { subscribeMode } from "../state/mode";
 import { useToast } from "../components/Toast";
+import { takeImportFocus } from "../state/importFocus";
 import {
   IconChevronDown,
   IconClose,
@@ -293,6 +294,7 @@ function SourceRow({
   i,
   expanded,
   confirming,
+  focused = false,
   onToggle,
   onAskDelete,
   onCancelDelete,
@@ -303,6 +305,8 @@ function SourceRow({
   i: number;
   expanded: boolean;
   confirming: boolean;
+  /** 刚装/判定重复的那一行：短暂高亮（导入后"看得见"的落点） */
+  focused?: boolean;
   onToggle: (next: boolean) => void;
   onAskDelete: () => void;
   onCancelDelete: () => void;
@@ -312,9 +316,12 @@ function SourceRow({
   const longVerify = verifyText(s);
   return (
     <li
-      className={`src-row${s.mature ? " is-mature" : ""}`}
+      className={`src-row${s.mature ? " is-mature" : ""}${
+        focused ? " is-focused" : ""
+      }`}
       data-testid={`src-row-${i}`}
       data-peer={s.peerId}
+      data-focused={focused ? "1" : "0"}
       data-enabled={s.enabled ? "1" : "0"}
       data-mature={s.mature ? "1" : "0"}
     >
@@ -918,6 +925,28 @@ export default function Sources() {
   const [list, setList] = useState<SourceEntry[]>(() => readList());
   const [expanded, setExpanded] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  /** 刚导入/判定重复的源：滚动到它并高亮 2.6s（导入后"看得见"的落点） */
+  const [focusId, setFocusId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const id = takeImportFocus();
+    if (!id) return;
+    setFocusId(id);
+    const timer = window.setTimeout(() => setFocusId(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!focusId) return;
+    const row = document.querySelector(
+      `[data-testid="src-list"] li[data-peer="${CSS.escape(focusId)}"]`,
+    );
+    try {
+      row?.scrollIntoView({ block: "center", behavior: "smooth" });
+    } catch {
+      /* 老 webview 不支持 options：滚动不是关键路径 */
+    }
+  }, [focusId]);
 
   // 状态即时生效：切态后立即重读列表（否则会停在旧集合，直到下一次导入/删除/开关）
   useEffect(() => subscribeMode(() => setList(readList())), []);
@@ -1021,6 +1050,7 @@ export default function Sources() {
                 i={i}
                 expanded={expanded === s.peerId}
                 confirming={confirming === s.peerId}
+                focused={s.peerId === focusId}
                 onToggle={(next) => toggle(s, next)}
                 onAskDelete={() => setConfirming(s.peerId)}
                 onCancelDelete={() => setConfirming(null)}

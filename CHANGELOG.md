@@ -8,6 +8,15 @@
 
 ### Added
 
+- **深链导入的可见落点**：装完（或判定「已存在」）后自动跳到源管理，**滚动并高亮**那一行 2.6 秒。
+  之前只因「重复」而界面几乎无变化，容易被读成导入失败。`InstallSummary` 增 `okIds` / `dupIds`。
+- **深链日志带时间戳**（`[deeplink <epoch-ms>]`）：能分辨「事件没到」与「到了但判定重复」。
+
+### Fixed
+
+- **`ppp:` scheme 抢注**：macOS LaunchServices 里曾有 6 个 LunaBox 声明 `ppp:`（废纸篓里的、DMG 卷上的、
+  旧仓 `liubo` 的、universal 构建的），一键导入可能被路由到已删除/无窗口的副本 ⇒ 表现为「点了没反应」。
+  已逐个 `lsregister -u` 反注册，只保留当前包并 `-f -R` 重新注册。
 - **源注册表变更广播**：装源（深链 / 导入面板 / 首启种子）后，正停在「源管理」页也会立刻看到新源，
   不必再手动刷新。根因是装完的 `navigate("/sources")` 在已停留时为空操作，页面不重新 mount。
   写入口（`upsertSource` / `removeSource` / `setSourceEnabled` / 首次 `ensureSeeded`）统一广播
