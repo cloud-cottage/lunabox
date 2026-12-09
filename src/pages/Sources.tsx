@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 流播 LunaBox contributors
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ensureRuntimeVisible, parseDeepLink } from "../deeplink";
 import { forgetL0Source, getDataSource, setDataSource } from "../data";
 import { hasDeepLinkHandler, runDeepLink } from "../deeplink-bus";
@@ -29,7 +29,7 @@ import {
 import { FIXTURES } from "../flags";
 import { subscribeMode } from "../state/mode";
 import { useToast } from "../components/Toast";
-import { takeImportFocus } from "../state/importFocus";
+import { subscribeImportFocus, takeImportFocus } from "../state/importFocus";
 import {
   IconChevronDown,
   IconClose,
@@ -927,14 +927,24 @@ export default function Sources() {
   const [confirming, setConfirming] = useState<string | null>(null);
   /** 刚导入/判定重复的源：滚动到它并高亮 2.6s（导入后"看得见"的落点） */
   const [focusId, setFocusId] = useState<string | null>(null);
+  const focusTimerRef = useRef(0);
 
-  useEffect(() => {
-    const id = takeImportFocus();
+  /** 收下落点：冷通道（挂载时 take）+ 热通道（subscribeImportFocus 推送）共用 */
+  const landFocus = useCallback((id: string | null) => {
     if (!id) return;
     setFocusId(id);
-    const timer = window.setTimeout(() => setFocusId(null), 2600);
-    return () => window.clearTimeout(timer);
+    window.clearTimeout(focusTimerRef.current);
+    focusTimerRef.current = window.setTimeout(() => setFocusId(null), 2600);
   }, []);
+
+  useEffect(() => {
+    landFocus(takeImportFocus());
+    const off = subscribeImportFocus(landFocus);
+    return () => {
+      off();
+      window.clearTimeout(focusTimerRef.current);
+    };
+  }, [landFocus]);
 
   useEffect(() => {
     if (!focusId) return;
