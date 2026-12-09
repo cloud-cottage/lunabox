@@ -65,6 +65,34 @@ export type SourceEntry = {
 export const SOURCES_KEY = "flow.sources";
 export const SEEDED_KEY = "flow.sourcesSeeded";
 
+/**
+ * 源注册表变更广播（Kevin 2026-12-09：导入后停在 /sources 看不到新源，必须手动刷新）。
+ *
+ * 根因：装源写在 localStorage，而 `navigate("/sources")` 在**已经位于该页**时是空操作，
+ * 页面不重新 mount ⇒ 列表停在挂载时的快照。凡是读写同一份注册表的地方，写完之后
+ * 都要让「正停在 /sources 的那棵树」知道。—— 所以广播挂在**所有写入口**，
+ * 页面用 `subscribeSources(readList)` 订阅。
+ *
+ * 用 `window` 事件而不是导入 React 依赖：`state/` 层保持纯 TS（单测可在 node 里跑）。
+ */
+export const SOURCES_CHANGED = "flow:sources-changed";
+
+function broadcastSourcesChanged(): void {
+  try {
+    window.dispatchEvent(new Event(SOURCES_CHANGED));
+  } catch {
+    /* 非浏览器环境（单测 / SSR）：没有订阅者就没有事件 */
+  }
+}
+
+/** 订阅源注册表变更，返回退订函数（供 React `useEffect` 直接返回） */
+export function subscribeSources(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const handler = () => cb();
+  window.addEventListener(SOURCES_CHANGED, handler);
+  return () => window.removeEventListener(SOURCES_CHANGED, handler);
+}
+
 const CAPS_L0 = ["browse", "search", "detail", "playback"];
 
 /**
@@ -226,6 +254,7 @@ export function ensureSeeded(): SourceEntry[] {
   } catch {
     /* 同上 */
   }
+  broadcastSourcesChanged();
   return next;
 }
 
@@ -240,6 +269,7 @@ export function upsertSource(entry: SourceEntry): SourceEntry[] {
   saveSources(next);
   // 源增删改 ⇒ 本地清单缓存整份作废（分区 / 分类 / 舞台 / 详情都可能变）
   void invalidateAll();
+  broadcastSourcesChanged();
   return next;
 }
 
@@ -250,6 +280,7 @@ export function removeSource(peerId: string): SourceEntry[] {
   );
   saveSources(next);
   void invalidateAll();
+  broadcastSourcesChanged();
   return next;
 }
 
@@ -262,6 +293,7 @@ export function setSourceEnabled(
   );
   saveSources(next);
   void invalidateAll();
+  broadcastSourcesChanged();
   return next;
 }
 

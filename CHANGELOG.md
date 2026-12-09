@@ -8,6 +8,10 @@
 
 ### Added
 
+- **源注册表变更广播**：装源（深链 / 导入面板 / 首启种子）后，正停在「源管理」页也会立刻看到新源，
+  不必再手动刷新。根因是装完的 `navigate("/sources")` 在已停留时为空操作，页面不重新 mount。
+  写入口（`upsertSource` / `removeSource` / `setSourceEnabled` / 首次 `ensureSeeded`）统一广播
+  `flow:sources-changed`，`/sources` 用 `subscribeSources()` 订阅后即时重读。
 - **chrome 自动隐藏（窗口态 + 全屏同一套）**：播放中 3 秒不动鼠标 ⇒ 控制栏 / 舞台底部 /
   四角图标一起收起；指针一动（或处于起播·收尾窗口、暂停、`ended`、悬停控制栏）⇒ 一起浮现。
   从未起播时常显，不会出现「刚进页面连导航都没有」。

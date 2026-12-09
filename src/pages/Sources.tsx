@@ -20,6 +20,7 @@ import {
   parseManifest,
   removeSource,
   setSourceEnabled,
+  subscribeSources,
   upsertSource,
   validateHttpsUrl,
   type ImportErr,
@@ -920,6 +921,9 @@ export default function Sources() {
 
   // 状态即时生效：切态后立即重读列表（否则会停在旧集合，直到下一次导入/删除/开关）
   useEffect(() => subscribeMode(() => setList(readList())), []);
+  // 注册表在**别处**被写（深链装源后 navigate("/sources") 在已停留时是空操作、
+  // 首启种子、另一窗口导入……）⇒ 立刻重读，不必手动刷新（Kevin 2026-12-09）
+  useEffect(() => subscribeSources(() => setList(readList())), []);
   const toggle = (s: SourceEntry, next: boolean) => {
     setList(
       setSourceEnabled(s.peerId, next).filter((x) => !x.deleted),
