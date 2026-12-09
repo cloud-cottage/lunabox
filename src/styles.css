@@ -47,6 +47,106 @@ button {
   background: var(--bg);
 }
 
+/* ══ 分类覆层 + 画中画（Kevin 2026-12-09，D 版）═════════════════════════════
+   播放窗口里点主图标 ⇒ `<html data-ovl="1">`：分类页铺满、播放器缩成右下角 PiP。
+   PiP 尺寸按**视频方向**分版式（竖屏又高又窄 ⇒ 只让出窄窄一条，少挡内容）：
+     · 横屏 16:9：宽 clamp(240px, 26vw, 380px)
+     · 竖屏  9:16：宽 clamp(130px, 14vw, 190px)
+   方向由 Player 写在 `<html data-video-orient>`；没片（`data-has-video` 缺）时 PiP 隐藏。
+   ──────────────────────────────────────────────────────────────────────── */
+html[data-ovl="1"] {
+  --pip-w: clamp(240px, 26vw, 380px);
+}
+
+html[data-ovl="1"][data-video-orient="portrait"] {
+  --pip-w: clamp(130px, 14vw, 190px);
+}
+
+/* 覆层本体：整页铺满 + 自己的滚动（.main 被盖住） */
+.cat-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--bg);
+}
+
+/* PiP：把播放器从"铺满舞台"改成右下角固定小窗（fixed 能逃出 .stage 的 overflow:hidden，
+   祖先链上没有 transform / filter / contain，已核对） */
+html[data-ovl="1"] .player {
+  position: fixed;
+  inset: auto 24px 24px auto;
+  left: auto;
+  top: auto;
+  width: var(--pip-w);
+  height: auto;
+  aspect-ratio: 16 / 9;
+  z-index: 80;
+  border-radius: 10px;
+  overflow: hidden;
+  /* PiP 底色用 token（g9 禁止 hex 字面量）：`--media-solid` = 纯黑媒体底 */
+  background: var(--media-solid);
+  box-shadow: 0 12px 36px var(--stage-veil);
+  cursor: pointer;
+}
+
+html[data-ovl="1"][data-video-orient="portrait"] .player {
+  aspect-ratio: 9 / 16;
+}
+
+/* 没片就不摆空窗 */
+html[data-ovl="1"]:not([data-has-video="1"]) .player {
+  display: none;
+}
+
+/* PiP 里不要控制栏 / 中央图标：它只是"还在放"的一个窗口，点它 = 收回播放窗口 */
+html[data-ovl="1"] .player-controls,
+html[data-ovl="1"] .stage-center-btn,
+html[data-ovl="1"] .episode-picker,
+html[data-ovl="1"] .player-ctx-menu {
+  display: none;
+}
+
+/* 分类内容给 PiP 让位的方式：**不预留右侧整列**（实测会把上半截抽成一片空白），
+   只按视频方向在**底部**留出对应高度 —— 横屏按 16:9 推 PiP 高、竖屏按 9:16 推，
+   数值全部由 `--pip-w` 推出来，不写死像素。 */
+html[data-ovl="1"] .cat-overlay .page-browse {
+  padding-bottom: calc(var(--page-pad-y) + var(--pip-w) * 9 / 16 + 32px);
+}
+
+html[data-ovl="1"][data-video-orient="portrait"] .cat-overlay .page-browse {
+  padding-bottom: calc(var(--page-pad-y) + var(--pip-w) * 16 / 9 + 32px);
+}
+
+/* ── 屏幕方向（Kevin 2026-12-09）────────────────────────────────────────────
+   除了**视频**方向，还要看**屏幕**方向决定分类页布局：
+     · 屏幕横屏（桌面常态）：多列；PiP 按上面的常规尺寸
+     · 屏幕竖屏：分类页整体降列（横滑轨道 4→2 卡位、网格 4→2 列），
+       PiP 同步缩小并**始终贴右下角**（不复用横屏那套宽度，否则会盖住半屏）
+   ──────────────────────────────────────────────────────────────────────── */
+@media (orientation: portrait) {
+  /* 分类页布局：竖屏屏幕上 4 列会窄到看不清标题。
+     `html` 前缀 + `[data-cols]` 是为了压过同文件后文的 `.cat-rail[data-cols="4"]`
+     / `.card-grid[data-cols="4"]`（媒体查询本身不加特异性，只能拼选择器权重）。 */
+  html .cat-rail[data-cols] {
+    --rail-cols: 2;
+  }
+
+  html .card-grid[data-cols] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* PiP：屏幕窄 ⇒ 压到更小；竖屏视频再小一档（它是又高又窄的一条） */
+  html[data-ovl="1"] {
+    --pip-w: clamp(150px, 44vw, 240px);
+  }
+
+  html[data-ovl="1"][data-video-orient="portrait"] {
+    --pip-w: clamp(110px, 32vw, 160px);
+  }
+}
+
 /* ---------- 四角导航 ---------- */
 
 /* 左上簇：竖列三枚 44×44 圆钮（logo / 源管理 / 无痕切换）+ logo 二级菜单 */

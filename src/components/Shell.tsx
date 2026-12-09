@@ -9,6 +9,11 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "../router";
+import { getLastPlay } from "../state/lastPlay";
+import {
+  isCategoryOverlayOpen,
+  setCategoryOverlay,
+} from "../state/overlay";
 import {
   IconBookmark,
   IconEye,
@@ -166,10 +171,23 @@ export default function Shell({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  /** 左下角分类钮：本页开面板；别处先跳分类页 */
+  /**
+   * 左下角主图标（Kevin 2026-12-09）：
+   *  · 分类页本身 ⇒ 开/关分区面板；
+   *  · **播放窗口** ⇒ 开分类**覆层**（播放器缩成 PiP 继续播，URL 不变）；
+   *    —— 没在播（没有 lastPlay）时退回旧行为，跳 `/category` 独立页，避免出现空白 PiP；
+   *  · 其它页 ⇒ 跳 `/category`。
+   */
   const onCategoryClick = () => {
-    if (path === "/category") toggleCategoryPanel();
-    else navigate("/category");
+    if (path === "/category") {
+      toggleCategoryPanel();
+      return;
+    }
+    if (path === "/" && getLastPlay()) {
+      setCategoryOverlay(!isCategoryOverlayOpen());
+      return;
+    }
+    navigate("/category");
   };
 
   const menuItems = privacy ? LOGO_MENU.slice(0, 1) : LOGO_MENU;

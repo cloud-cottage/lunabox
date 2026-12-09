@@ -13,6 +13,7 @@ import {
   applyTheme,
   loadGridCols,
   loadSettings,
+  normalizeBgVolume,
   normalizeBrightness,
   saveGridCols,
   saveSettings,
@@ -347,6 +348,37 @@ export default function Settings() {
             className="btn btn-ghost btn-sm"
             data-testid="set-brightness-reset"
             onClick={() => update({ brightness: DEFAULT_SETTINGS.brightness })}
+          >
+            重置
+          </button>
+        </Row>
+        {/* 背景播放音量（Kevin 2026-12-09）：分类覆层打开时视频还在播，音量按这个比例降 */}
+        <Row
+          label="背景播放音量"
+          hint="在分类页（播放器缩成右下角小窗）时使用；关掉分类页立即恢复原音量"
+          testid="set-bgvolume"
+        >
+          <span className="set-brightness-value" data-testid="set-bgvolume-value">
+            {Math.round(s.bgVolume * 100)}%
+          </span>
+          <input
+            type="range"
+            className="set-brightness-range"
+            data-testid="set-bgvolume-range"
+            aria-label="背景播放音量"
+            min={0}
+            max={100}
+            step={10}
+            value={Math.round(s.bgVolume * 100)}
+            onChange={(e) =>
+              update({ bgVolume: normalizeBgVolume(Number(e.target.value) / 100) })
+            }
+          />
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid="set-bgvolume-reset"
+            onClick={() => update({ bgVolume: DEFAULT_SETTINGS.bgVolume })}
           >
             重置
           </button>

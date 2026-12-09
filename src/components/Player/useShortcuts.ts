@@ -6,6 +6,11 @@ import { createArrowGesture } from "./arrowGesture";
 import { actionFor, planKey } from "./keymap";
 
 type ShortcutHandlers = {
+  /**
+   * 整表挂起（Kevin 2026-12-09）：分类覆层打开时播放器缩成 PiP，方向键 / Space / F
+   * 全部归分类页使用。**这里连 preventDefault 都不做**，键位原样交给上层的分类页。
+   */
+  suspended?: boolean;
   /** 锁定时为 false：播放类快捷键失效（仍会唤醒控制栏）；**全屏进出照旧放行**（`dispatchAllowed`） */
   enabled: boolean;
   onTogglePlay: () => void;
@@ -86,6 +91,7 @@ export function useShortcuts(handlers: ShortcutHandlers): void {
     });
 
     const onKey = (e: KeyboardEvent) => {
+      if (ref.current.suspended === true) return;
       if (isEditable(document.activeElement)) return;
       const hasEpisodes = ref.current.hasEpisodes === true;
       // 判定口收在 `planKey`（纯函数）：先认领（prevent）→ 再决定动不动手。

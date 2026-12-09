@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { RouterProvider, useRouter } from "./router";
+import CategoryOverlay from "./components/CategoryOverlay";
 import Shell from "./components/Shell";
 import Home from "./pages/Home";
 import CategoryPage from "./pages/Category";
@@ -347,6 +348,8 @@ export default function App() {
     <RouterProvider>
       <Shell>
         <Routes />
+        {/* 分类覆层（Kevin 2026-12-09）：盖在播放窗口上，播放器缩成 PiP 继续播 */}
+        <CategoryOverlay />
       </Shell>
       {/* 用时同意对话框：深链（触发点 ①）与片库播放（触发点 ②）共用的全局单例 */}
       <AdultConsentHost />

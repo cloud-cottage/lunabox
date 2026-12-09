@@ -8,6 +8,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import Hls from "hls.js";
 import Controls from "./Controls";
@@ -30,6 +31,11 @@ import {
   subscribeFullscreen,
 } from "../../state/fullscreen";
 import { loadSettings, saveSettings } from "../../state/settings";
+import {
+  isCategoryOverlayOpen,
+  setCategoryOverlay,
+  subscribeCategoryOverlay,
+} from "../../state/overlay";
 
 /** `MediaSource` 不可用时的提示：QA 档沿用原话（含「演示占位」）；
  * 生产档没有演示占位这回事，措辞跟着换 —— 否则演示字样会留在产物里。 */
@@ -262,6 +268,8 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   ref,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  /** 音量落地口的转发（`toggleMute` 早于 `applyBgVolume` 定义，取消静音时要复用） */
+  const applyBgVolumeRef = useRef<() => void>(() => {});
   const hostRef = useRef<HTMLDivElement>(null);
   /**
    * 上一次真正交给 hls 的 `<video>` 节点。
@@ -566,7 +574,10 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
 
   const toggleMute = useCallback(() => {
     const v = videoRef.current;
-    if (v) v.muted = !v.muted;
+    if (!v) return;
+    v.muted = !v.muted;
+    // 取消静音时按当前覆层状态重算音量（覆层里应是 bgVolume，不是 1.0）
+    if (!v.muted) applyBgVolumeRef.current();
   }, []);
 
   const setFs = useCallback((next: boolean) => {
@@ -713,11 +724,71 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
 
   const toggleLock = useCallback(() => setLocked((p) => !p), []);
 
+  /**
+   * 分类覆层（Kevin 2026-12-09，D 版画中画）：
+   * 覆层开着 ⇒ 播放器被 CSS 缩成右下角 PiP、继续播，音量降到设置的 `bgVolume` 比例；
+   * 关掉 ⇒ 回到全幅、音量恢复 1.0。`<html data-ovl>` 由 store 写入，CSS 据此变形。
+   */
+  const overlayOpen = useSyncExternalStore(
+    subscribeCategoryOverlay,
+    isCategoryOverlayOpen,
+    isCategoryOverlayOpen,
+  );
+
+  /** 按覆层状态落地音量（静音态不改 volume，取消静音时再由 toggleMute 重算一次） */
+  const applyBgVolume = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.volume = isCategoryOverlayOpen()
+      ? loadSettings().bgVolume
+      : 1;
+  }, []);
+
+  applyBgVolumeRef.current = applyBgVolume;
+
+  useEffect(() => {
+    applyBgVolume();
+  }, [overlayOpen, applyBgVolume]);
+
+  /**
+   * 画面方向 + 是否有片：分类覆层的留白按方向分版式（横屏 PiP 宽、竖屏窄）。
+   * 写 `<html data-video-orient>` / `data-has-video`，只在卸载时清。
+   */
+  useEffect(() => {
+    const v = videoRef.current;
+    const root = document.documentElement;
+    const sync = () => {
+      if (!v) return;
+      const has = !!(v.videoWidth && v.videoHeight);
+      if (has) {
+        root.dataset.videoOrient =
+          v.videoWidth >= v.videoHeight ? "landscape" : "portrait";
+        root.dataset.hasVideo = "1";
+      } else {
+        delete root.dataset.videoOrient;
+        delete root.dataset.hasVideo;
+      }
+    };
+    sync();
+    v?.addEventListener("loadedmetadata", sync);
+    v?.addEventListener("resize", sync);
+    v?.addEventListener("emptied", sync);
+    return () => {
+      v?.removeEventListener("loadedmetadata", sync);
+      v?.removeEventListener("resize", sync);
+      v?.removeEventListener("emptied", sync);
+      delete root.dataset.videoOrient;
+      delete root.dataset.hasVideo;
+    };
+  }, [stream]);
+
   useEffect(() => {
     lockCbRef.current?.(locked);
   }, [locked]);
 
   useShortcuts({
+    // 覆层开着 ⇒ 方向键 / Space / F 全归分类页（Kevin 2026-12-09），播放器整表让位
+    suspended: overlayOpen,
     enabled: !locked,
     onTogglePlay: togglePlay,
     onSeekBy: seekBy,
@@ -741,8 +812,18 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   const clickRef = useRef<{ click: () => void } | null>(null);
   useEffect(() => {
     const g = createClickGesture({
-      onSingle: () => playFnRef.current(),
-      onDouble: () => fsFnRef.current(),
+      onSingle: () => {
+        // PiP 态单击 = 收回播放窗口（Kevin 2026-12-09：一个手势一个含义）
+        if (isCategoryOverlayOpen()) {
+          setCategoryOverlay(false);
+          return;
+        }
+        playFnRef.current();
+      },
+      onDouble: () => {
+        if (isCategoryOverlayOpen()) return;
+        fsFnRef.current();
+      },
       isEnabled: () => !lockedRef.current,
     });
     clickRef.current = g;

@@ -58,6 +58,11 @@ export type FlowSettings = {
    * （播放器裸 ↑/↓ 调档时回写；换集 / 换作品不再重置）。
    */
   brightness: number;
+  /**
+   * **分类覆层打开时**的音量比例 0–1（默认 0.4，Kevin 2026-12-09：「降到原音量的一定比例，可以设置」）。
+   * 只影响覆层期间的 `video.volume`，关掉覆层立刻回到 1.0；不写进静音状态。
+   */
+  bgVolume: number;
 };
 
 export const DEFAULT_SETTINGS: FlowSettings = {
@@ -68,7 +73,21 @@ export const DEFAULT_SETTINGS: FlowSettings = {
   dataSource: "fixture",
   theme: "dark",
   brightness: 1,
+  bgVolume: 0.4,
 };
+
+/** 背景播放音量上下界（0 = 静音保留画面，1 = 不降） */
+export const BG_VOLUME_MIN = 0;
+export const BG_VOLUME_MAX = 1;
+
+/**
+ * 背景音量归一：缺失 / 非 number / NaN 回落 0.4；越界夹到 0–1。
+ * 读（loadSettings）与写（saveSettings 合并）都过这一道。
+ */
+export function normalizeBgVolume(v: unknown): number {
+  if (typeof v !== "number" || Number.isNaN(v)) return DEFAULT_SETTINGS.bgVolume;
+  return Math.min(BG_VOLUME_MAX, Math.max(BG_VOLUME_MIN, v));
+}
 
 /** 画面亮度上下界（与 Player 的 clampBrightness 同口径） */
 export const BRIGHTNESS_MIN = 0.3;
@@ -124,6 +143,7 @@ export function loadSettings(): FlowSettings {
     dataSource,
     theme,
     brightness: normalizeBrightness(r.brightness),
+    bgVolume: normalizeBgVolume(r.bgVolume),
   };
 }
 
@@ -135,6 +155,7 @@ export function loadSettings(): FlowSettings {
 export function saveSettings(patch: Partial<FlowSettings>): FlowSettings {
   const next: FlowSettings = { ...loadSettings(), ...patch };
   next.brightness = normalizeBrightness(next.brightness);
+  next.bgVolume = normalizeBgVolume(next.bgVolume);
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
   } catch {

@@ -39,6 +39,7 @@ import PosterCard, { posterData } from "../components/PosterCard";
 import { useOpenItem } from "./useOpenItem";
 import { useRouter } from "../router";
 import { backToPlayerTarget, getLastPlay } from "../state/lastPlay";
+import { setCategoryOverlay } from "../state/overlay";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -450,7 +451,7 @@ function CategoryGrid({
   );
 }
 
-export default function Category() {
+export default function Category({ embedded = false }: { embedded?: boolean } = {}) {
   const { navigate } = useRouter();
   /** 可用源分栏：停用 / 删除的源、以及非隐藏态的 gray 源，都即时消失（全部不可用 → 空态） */
   const peers = BROWSE_PEERS.filter((p) => isSourceVisible(p.peerId));
@@ -542,11 +543,16 @@ export default function Category() {
       const tag = el?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || el?.isContentEditable) return;
       e.preventDefault();
+      // 覆层里（Kevin 2026-12-09）：Esc = 收回播放窗口，不做路由跳转
+      if (embedded) {
+        setCategoryOverlay(false);
+        return;
+      }
       navigate(backToPlayerTarget(getLastPlay(), isSourceVisible));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [panel.open, navigate]);
+  }, [panel.open, navigate, embedded]);
 
   // 离开分类页 → 面板收起（筛选保留：回来还是上次那个分区）
   useEffect(() => () => setCategoryPanel(false), []);
@@ -564,6 +570,7 @@ export default function Category() {
     <div
       className="page page-browse"
       data-testid="page-category"
+      data-embedded={embedded ? "1" : "0"}
       data-peer={peerId}
       data-cols={cols}
     >
