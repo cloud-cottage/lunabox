@@ -281,6 +281,12 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   const videoRef = useRef<HTMLVideoElement>(null);
   /** 音量落地口的转发（`toggleMute` 早于 `applyBgVolume` 定义，取消静音时要复用） */
   const applyBgVolumeRef = useRef<() => void>(() => {});
+  /**
+   * 「想播，但媒体还没挂上」的意图（Kevin 2026-12-09：换片后不自动播放）。
+   * 换片瞬间 `stream` 刚变、`hasMedia()` 还是 false，宿主的 `play()` 会被静默丢弃；
+   * 记下意图，等 MANIFEST_PARSED / 原生 `loadedmetadata` 落地时补一次。
+   */
+  const pendingPlayRef = useRef(false);
   const hostRef = useRef<HTMLDivElement>(null);
   /**
    * 上一次真正交给 hls 的 `<video>` 节点。
@@ -879,7 +885,14 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       attachedNodeRef.current = video;
       video.src = stream;
       video.load();
-      if (playingRef.current) video.play().catch(() => undefined);
+      // MANIFEST 未到之前 `play()` 也会被浏览器拒；两个口子都补（谁先到谁播）
+      const kick = () => {
+        if (!pendingPlayRef.current && !playingRef.current) return;
+        pendingPlayRef.current = false;
+        video.play().catch(() => undefined);
+      };
+      video.addEventListener("loadedmetadata", kick, { once: true });
+      kick();
       return () => {
         video.removeEventListener("error", onError);
         video.removeAttribute("src");
@@ -1020,8 +1033,11 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       }
     });
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
-      // 用户已经点过播放才自动起播；否则等用户按播放
-      if (playingRef.current) video.play().catch(() => undefined);
+      // 用户已经点过播放、或宿主刚发起过「换片后自动播放」⇒ 起播；否则等用户按播放
+      if (pendingPlayRef.current || playingRef.current) {
+        pendingPlayRef.current = false;
+        video.play().catch(() => undefined);
+      }
     });
 
     // ③ attach：先把节点身份写进日志（React 重建 <video> 时 nodeStable/connected 会露馅）
@@ -1140,7 +1156,14 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     () => ({
       play: () => {
         const v = videoRef.current;
-        if (v && hasMedia()) v.play().catch(() => undefined);
+        if (!v) return;
+        if (!hasMedia()) {
+          // 媒体还没挂上：记下意图，挂载完成时补播（换片后自动播放靠这条）
+          pendingPlayRef.current = true;
+          return;
+        }
+        pendingPlayRef.current = false;
+        v.play().catch(() => undefined);
       },
       pause: () => {
         videoRef.current?.pause();

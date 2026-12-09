@@ -3,6 +3,7 @@
 
 import { parseEntryUri, entryUri } from "../ppp-addr";
 import { appLog } from "../state/appLog";
+import { loadSettings } from "../state/settings";
 import { nextNav, popNav, pushNav, type NavEntry } from "./navStep";
 import {
   useCallback,
@@ -201,6 +202,12 @@ export default function Home() {
   const [rtDetailTarget, setRtDetailTarget] = useState("");
   const [rtStreams, setRtStreams] = useState<PppStream[]>([]);
   const [rtStreamUrl, setRtStreamUrl] = useState("");
+  /**
+   * `rtStreamUrl` 是**哪个 urn** 的地址（Kevin 2026-12-09）。
+   * 换片那一帧 urn 已经变了、地址还是上一条的：只看「地址非空」会拿旧地址起播，
+   * 还会把新身份标记成「已自动播过」⇒ 真地址到了反而不再播。
+   */
+  const [streamUrn, setStreamUrn] = useState("");
   /**
    * 候选流游标（Kevin 2026-12-09：源给了多条候选地址 / 备用域名，主地址不可达要自动切下一个）。
    * 只对 runtime 档生效；`rtStreams` 换一批（换片 / 换集 / 重试重取）就归零回主地址。
@@ -459,6 +466,7 @@ export default function Home() {
     if (!runtimeMode || !urn) return;
     setRtStreams([]);
     setRtStreamUrl("");
+    setStreamUrn("");
     if (!detailReady) return;
     let alive = true;
     const startedAt = performance.now();
@@ -473,6 +481,7 @@ export default function Home() {
         );
         setRtStreams(ordered);
         setRtStreamUrl(ordered[0]?.url ?? "");
+        setStreamUrn(urn);
         appLog(
           `playback ${urn} → ${pb.streams.length} 条 · ${(pb.streams[0]?.url ?? "").slice(0, 72) || "（空地址）"}`,
         );
@@ -481,6 +490,7 @@ export default function Home() {
         if (!alive) return;
         setRtStreams([]);
         setRtStreamUrl("");
+        setStreamUrn("");
         appLog(
           `playback-fail ${urn} → ${err instanceof Error ? err.message : String(err)}`.slice(0, 200),
         );
@@ -501,16 +511,28 @@ export default function Home() {
   }, [rtStreams]);
 
   /**
-   * `?urn=` 直达（深链播放 / 分类页点条目）⇒ 地址一到位就**自动起播**。
-   * 只对直达这一条生效（每个 urn 一次）：普通浏览舞台仍是「点一下才开始」，不改变原有手感。
+   * **换片 / 换集 / 直达 ⇒ 自动起播**（Kevin 2026-12-09：换片之后不自动播放）。
+   *
+   * 口径（按身份 `urn` 判，不按地址字符串判）：
+   *  - 地址到位（`rtStreamUrl` 非空）且身份**变了** ⇒ `play()`；
+   *  - **首帧**（本次挂载第一次拿到地址）：只有带 `?urn=` 的直达才自动播 ——
+   *    普通浏览舞台保持「点一下才开始」的老手感；
+   *  - 尊重设置项 `autoplay`（关掉就一律不自动播）；
+   *  - 换备用域名（`rtStreamUrl` 变、身份不变）不重播，交给 failover 自己接；
+   *  - 身份还没挂上媒体的那一帧由 Player 的 `pendingPlay` 兜住（挂载完成即补播）。
    */
-  const autoPlayedRef = useRef("");
+  const playedUrnRef = useRef("");
   useEffect(() => {
-    if (!urnOverride || !rtStreamUrl) return;
-    if (autoPlayedRef.current === urnOverride) return;
-    autoPlayedRef.current = urnOverride;
+    if (!urn || !rtStreamUrl) return;
+    if (streamUrn !== urn) return; // 地址还是上一条的：等新地址
+    const prev = playedUrnRef.current;
+    if (prev === urn) return;
+    playedUrnRef.current = urn;
+    if (!loadSettings().autoplay) return;
+    if (!prev && !urnOverride) return; // 首帧且非直达：保持原手感
+    appLog(`autoplay ${urn}`);
     playerRef.current?.play();
-  }, [urnOverride, rtStreamUrl]);
+  }, [urn, rtStreamUrl, streamUrn, urnOverride]);
 
   // 观看记录：进入舞台条目即记一条历史（同 urn 置顶去重、上限 200；位置与进度键取齐）
   useEffect(() => {
