@@ -141,9 +141,7 @@ export function stepBrightness(current: number, delta: number): number {
 const BRIGHTNESS_OSD_MS = 800;
 
 /** 离开热区 / 控制栏后到收起的宽限（Kevin ③：离开热区后 2s 无操作收起） */
-const HOT_GRACE_MS = 2000;
-/** 左侧热区宽度（px，从 `.player` 左边缘起算；Kevin 2026-12-08：整条左侧侧边都算） */
-const HOT_EDGE_PX = 120;
+const CHROME_IDLE_MS = 3000;
 /** 进入全屏请求后的状态宽限（headless 下 fullscreenElement 读数不可靠，见订阅处注释） */
 const FS_ENTER_GRACE_MS = 800;
 
@@ -388,11 +386,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   const [endedHold, setEndedHold] = useState(false);
   /** 判定时刻（timeupdate ~4Hz 推进；起播窗口的关窗定时器也会补一拍） */
   const [autoShowNow, setAutoShowNow] = useState(() => Date.now());
-  /** 指针在左下角热区内（`fs-hotcorner` 的 pointerenter/leave） */
-  const [hotIn, setHotIn] = useState(false);
-  /** 离开热区 / 控制栏后的 2s 收起宽限（Kevin ③） */
-  const [hotGrace, setHotGrace] = useState(false);
-  /** hover 在控制栏上（期间常驻） */
+  /** hover 在控制栏上（期间常驻，不移开就不收） */
   const [ctlHover, setCtlHover] = useState(false);
 
   /** 起播窗口起点 + 清 ended：`play` 事件（含 seek 后续播、切集起播）与演示占位
@@ -404,58 +398,28 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     setEndedHold(false);
   }, []);
 
-  // 离开热区 / 控制栏后的收起宽限：2s 内无操作（重新进热区、hover 控制栏会取消）才收起
-  const graceTimerRef = useRef(0);
-  const beginHotGrace = useCallback(() => {
-    window.clearTimeout(graceTimerRef.current);
-    setHotGrace(true);
-    graceTimerRef.current = window.setTimeout(() => setHotGrace(false), HOT_GRACE_MS);
-  }, []);
-  const cancelHotGrace = useCallback(() => {
-    window.clearTimeout(graceTimerRef.current);
-    setHotGrace(false);
-  }, []);
-  useEffect(() => () => window.clearTimeout(graceTimerRef.current), []);
-
   /**
-   * 左侧侧边热区（Kevin 2026-12-08 改口径：**整个左侧侧边**都是热区，不再只是左下角 160×160）。
-   *
-   * 为什么用根节点 `pointermove` 而不是铺一个大 div：铺 div 会拦掉画面左侧的单击/双击手势
-   * （点左边 120px 不能播放暂停）。判定只看**指针是否在 `.player` 左边缘 `HOT_EDGE_PX` 内**，
-   * 于是「热区看得见、点得通」两件事互不干扰。
+   * 指针活动唤出（Kevin 2026-12-09 定稿，取代「左下角/左侧热区」那套）：
+   * **任一 `pointermove` 都叫醒整层 chrome**（控制栏 + 舞台底部 + 四角图标），
+   * 静止 `CHROME_IDLE_MS`（3s）后收起。窗口态与全屏同一套，不再区分。
    */
-  /**
-   * 监听挂在 **document** 而不是播放器根节点：真机全屏时窗口四周可能还有舞台内边距 /
-   * 4px 圆角留白，指针停在「屏幕最左那几像素」时事件根本到不了 `.player`（这就是
-   * 「鼠标移到左侧没反应」的最后一块拼图）。挂 document 后任何位置都能判定。
-   */
+  const [pointerActive, setPointerActive] = useState(false);
+  const idleTimerRef = useRef(0);
   useEffect(() => {
-    const onMove = (e: PointerEvent) => {
-      const r = hostRef.current?.getBoundingClientRect();
-      if (!r) return;
-      // 允许「在播放器左边缘之外」（clientX - left 可能为负）：纯左边缘留白也算热区
-      const inside = e.clientX - r.left <= HOT_EDGE_PX;
-      if (inside) {
-        cancelHotGrace();
-        setHotIn(true);
-      } else {
-        setHotIn((prev) => {
-          if (prev) beginHotGrace();
-          return false;
-        });
-      }
-    };
-    const onLeave = () => {
-      setHotIn(false);
-      beginHotGrace();
+    const onMove = () => {
+      setPointerActive(true);
+      window.clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = window.setTimeout(
+        () => setPointerActive(false),
+        CHROME_IDLE_MS,
+      );
     };
     document.addEventListener("pointermove", onMove, { passive: true });
-    document.addEventListener("pointerleave", onLeave);
     return () => {
       document.removeEventListener("pointermove", onMove);
-      document.removeEventListener("pointerleave", onLeave);
+      window.clearTimeout(idleTimerRef.current);
     };
-  }, [cancelHotGrace, beginHotGrace]);
+  }, []);
 
   /** 暂停即显示（Kevin ④/规则4）：起播过、当前不在播、且没到 ended ——
    * 初始「从未起播」不算暂停（playStartedAt 为 null），默认仍隐藏。 */
@@ -469,8 +433,15 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     playStartedAt,
     now: autoShowNow,
   });
-  /** 唤出总闸：自动显示窗口 / 热区 / hover / 离开后 2s 宽限 —— 落地 `html[data-fs-reveal]` */
-  const reveal = autoShow || hotIn || hotGrace || ctlHover;
+  /**
+   * 唤出总闸 —— 落地 `html[data-fs-reveal]`（CSS 据此决定控制栏 / 舞台底部 / 四角图标的显隐）：
+   *   · **从未起播** ⇒ 常显（否则刚进页面连导航图标都没有）
+   *   · 自动显示窗口（起播 0–3s / 收尾 3s / 暂停 / ended）
+   *   · 指针活动（3s 内动过鼠标）
+   *   · hover 在控制栏上
+   */
+  const reveal =
+    playStartedAt === null || autoShow || pointerActive || ctlHover;
 
   /**
    * 中央控件三态（Kevin 2026-12-08）：
@@ -1119,8 +1090,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         duration,
         /* 唤出四源（诊断用）：任一为真都 keep reveal=1 */
         autoShow,
-        hotIn,
-        hotGrace,
+        pointerActive,
         ctlHover,
         centerState,
       }),
@@ -1157,10 +1127,6 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
           setMenu({ x: e.clientX, y: e.clientY });
         }}
       />
-      {/* 左侧侧边热区**标记**（Kevin 2026-12-08：整条左侧侧边都算热区）。
-          只作视觉/QA 留痕与读数锚点：`pointer-events: none` ⇒ 绝不拦截点击、也不吞画面手势；
-          真正的判定在根节点的 `onPointerMove`（见 `onRootPointerMove`）。 */}
-      <div className="fs-hotcorner" data-testid="fs-hotcorner" aria-hidden />
       {/* 亮度 OSD（裸 ↑/↓）：与续播提示同位同样式，800ms 自动消隐；不随画面 filter */}
       {osd && (
         <div className="player-osd" data-testid="player-osd" role="status">
@@ -1190,14 +1156,8 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
         episodesOpen={episodesOpen}
         onToggleEpisodes={toggleEpisodes}
         onHoverChange={(hover) => {
-          // hover 在控制栏上期间常驻（Kevin ③）；离开则起 2s 收起宽限
-          if (hover) {
-            cancelHotGrace();
-            setCtlHover(true);
-          } else {
-            setCtlHover(false);
-            beginHotGrace();
-          }
+          // hover 在控制栏上期间常驻（不移开就不收）；移开交给「指针活动 3s」自然收起
+          setCtlHover(hover);
         }}
       />
       {/* 分集面板：必须在 .player 子树内（元素全屏里只有 .player 可见） */}

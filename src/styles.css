@@ -71,19 +71,36 @@ button {
   gap: 8px;
 }
 
-/* 主图标（左下角分类钮）在全屏态：**与控制栏同进同退**（Kevin 2026-12-09）。
-   窗口态不受影响（选择器只在 data-fullscreen=1 命中）；全屏下抬到控制栏之上，
-   避免和控制栏左边那一片挤在一起。 */
+/* 主图标（左下角分类钮）：全屏时抬到控制栏之上，避免与控制栏左侧挤在一起；
+   显隐统一由下面「chrome 自动隐藏」的 `[data-fs-reveal]` 规则管（窗口态与全屏同一套）。 */
 html[data-fullscreen="1"] .corner-bl {
   bottom: calc(var(--player-h) + 12px);
+}
+
+/* ── chrome 自动隐藏（Kevin 2026-12-09 定稿）─────────────────────────────
+   窗口态与全屏**同一套**：播放中 3s 不动鼠标 ⇒ 控制栏 / 舞台底部 / 四角图标一起收起；
+   动鼠标（或处于起播·收尾窗口、暂停、ended、hover 控制栏）⇒ 一起浮现。
+   全屏额外一条：**左上角其它图标恒不显示**，只留主图标 + 控制栏。 */
+html[data-fs-reveal="0"] .player-controls,
+html[data-fs-reveal="0"] .stage-bottom {
+  display: none;
+}
+
+html[data-fs-reveal="0"] .corner-tl,
+html[data-fs-reveal="0"] .corner-bl {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+}
+
+.corner-tl,
+.corner-bl {
   transition: opacity 160ms ease;
 }
 
-html[data-fullscreen="1"][data-fs-reveal="1"] .corner-bl {
-  opacity: 1;
-  pointer-events: auto;
+/* 全屏：左上角那一簇（logo / 源管理 / 无痕）一律不出现 */
+html[data-fullscreen="1"] .corner-tl {
+  display: none;
 }
 
 .corner-btn {
@@ -376,9 +393,8 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .corner-bl {
    与 `html[data-fs-reveal]`（Player 写的唤出读数，卸载清回 "0"）。
    窗口态（data-fullscreen=0）选择器不命中 ⇒ 现有窗口态「常驻显示」行为不变；
    元素全屏里 .stage-bottom 本就不在全屏元素内，此规则主要服务窗口全屏与 QA 读数。 */
-html[data-fullscreen="1"]:not([data-fs-reveal="1"]) .stage-bottom {
-  display: none;
-}
+/* 底部标题条 / 控制栏的显隐统一由 `[data-fs-reveal]` 管（见文件开头的 chrome 自动隐藏段），
+   这里不再单独写 data-fullscreen 规则。 */
 
 /* 底部标题行里的「选集」文字链接（UI 单 B 入口之一）：无边框无底色，
    字号与 .stage-index 同级，行内排布不撑高底部条 */
@@ -669,7 +685,7 @@ html[data-fullscreen="1"]:not([data-fs-reveal="1"]) .stage-bottom {
    全屏态下控制栏（含 .episode-picker 入口钮所在的这条栏）**默认隐藏**，
    由 `html[data-fs-reveal="1"]`（Player 合成：自动显示窗口 / 热区 / hover / 2s 宽限）
    唤出；窗口态两条选择器都不命中 —— 闲置淡出（.is-idle 的 3s）照旧，行为零变化。 */
-html[data-fullscreen="1"]:not([data-fs-reveal="1"]) .player-controls {
+html[data-fs-reveal="0"] .player-controls {
   display: none;
 }
 
@@ -679,25 +695,7 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
   pointer-events: auto;
 }
 
-/* 左侧侧边热区（Kevin 2026-12-08 改口径：整条左侧侧边都算，不再只是左下角 160×160）。
-   本元素只是**标记/读数锚点**：`pointer-events: none` ⇒ 绝不拦截画面点击与双击手势；
-   判定在 `Player` 根节点的 `onPointerMove`（指针进入左边缘 `HOT_EDGE_PX` 即唤出）。
-   `display:none` 在窗口态 ⇒ 全屏才有意义。 */
-.fs-hotcorner {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 120px;
-  z-index: 1;
-  display: none;
-  background: transparent;
-  pointer-events: none;
-}
-
-html[data-fullscreen="1"] .fs-hotcorner {
-  display: block;
-}
+/* （左侧热区标记已移除：唤出入口改成「指针活动 3s」，见 Player 的 pointerActive） */
 
 /* 分集面板（UI 单 B）：渲染在 .player 子树内（元素全屏里只有 .player 可见，不能 portal 到 body），
    绝对定位在控制栏上方、z-index 高于控制栏（3）；不透明 token 底，避免透出视频字幕。
