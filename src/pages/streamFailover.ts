@@ -11,6 +11,8 @@
  * 这样候选游标的行为可以单测（不必起播放器）。
  */
 
+import type { SourceHealth } from "../state/sourceHealth";
+
 export type FailoverPlan = {
   /** 下一条候选的下标 */
   next: number;
@@ -37,4 +39,63 @@ export function clampStreamIndex(index: number, total: number): number {
   if (!Number.isFinite(total) || total <= 0) return 0;
   if (!Number.isFinite(index) || index < 0) return 0;
   return Math.min(Math.floor(index), total - 1);
+}
+/* ---------------- 域名级排序 / 全失败判定（Kevin 2026-12-09，A 版） ---------------- */
+
+/** 取一条候选流的 host（解析失败 ⇒ ""：没有域名可记，也就不参与排序） */
+export function hostOfUrl(url: string | undefined | null): string {
+  if (!url) return "";
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 按域名健康度重排候选：**退避中的域名沉底，但一条都不删**。
+ *
+ * 与导入侧 `orderByHealth` 同口径（那里是「沉底不跳过」），区别只在退避阶梯更短
+ * （`MEDIA_BACKOFF_STEPS_MS`）。稳定排序：同档内保持原声明顺序，源的意图不被改写。
+ *
+ * @param urls   候选地址（`playback().streams[].url`）
+ * @param health 该源的 `{host: SourceHealth}`（`healthFor(identity)`）
+ * @param now    epoch ms，便于单测注入
+ */
+export function orderByHostHealth<T extends { url?: string }>(
+  urls: readonly T[],
+  health: Record<string, SourceHealth | undefined> | null | undefined,
+  now: number,
+): T[] {
+  const sinking = (u: T): boolean => {
+    const h = health?.[hostOfUrl(u.url)];
+    return typeof h?.backoffUntil === "number" && h.backoffUntil > now;
+  };
+  return [...urls.filter((u) => !sinking(u)), ...urls.filter(sinking)];
+}
+
+/** 所有候选域名是否都还在退避里（= 源级故障，才值得升级提示） */
+export function allHostsInBackoff<T extends { url?: string }>(
+  urls: readonly T[],
+  health: Record<string, SourceHealth | undefined> | null | undefined,
+  now: number,
+): boolean {
+  if (urls.length === 0) return false;
+  return urls.every((u) => {
+    const h = health?.[hostOfUrl(u.url)];
+    return typeof h?.backoffUntil === "number" && h.backoffUntil > now;
+  });
+}
+
+/** 最早可重试时间（毫秒 epoch）；没有任何退避 ⇒ null。文案用 */
+export function soonestRetryAt<T extends { url?: string }>(
+  urls: readonly T[],
+  health: Record<string, SourceHealth | undefined> | null | undefined,
+): number | null {
+  let soonest: number | null = null;
+  for (const u of urls) {
+    const at = health?.[hostOfUrl(u.url)]?.backoffUntil ?? 0;
+    if (at > 0 && (soonest === null || at < soonest)) soonest = at;
+  }
+  return soonest;
 }

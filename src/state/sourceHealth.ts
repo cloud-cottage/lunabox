@@ -9,13 +9,13 @@
  *
  * 红线：
  *  - 读写**全部 try/catch 降级**：没 localStorage / 坏 JSON / 写满一律不抛（导入不能因记账失败挂掉）；
- *  - **无痕 / 隐藏态零写入**（复用 history 写入闸 `canWriteHistory()` 同口径）：不写、不记，
- *    读到的历史也只在内存里用；
+ *  - **无痕 / 隐藏态照写**（Kevin 2026-12-09 决定）：这张表只有「域名 + 成败 + 时间」，
+ *    不含任何内容标识或观看痕迹，因此不受 history 的写入闸约束；反过来说，**不得**往这里
+ *    加任何可反推内容的字段（如 itemId / 标题）；
  *  - key = `addressIdentity + "|" + host`（addressIdentity 由调用方算好传进来）。
  *
  * 退避阶梯：1min → 5min → 30min → 上限 1h；成功即清零（fail=0、backoffUntil=0）。
  */
-import { canWriteHistory } from "./mode";
 
 export const SOURCE_HEALTH_KEY = "flow.sourceHealth";
 
@@ -30,8 +30,15 @@ export type SourceHealth = {
   backoffUntil: number;
 };
 
-/** 退避阶梯：1min → 5min → 30min → 上限 1h（索引 = 连续失败次数 - 1，超出取最后一档） */
+/** 导入侧退避阶梯：1min → 5min → 30min → 1h（索引 = 连续失败次数 - 1，超出取最后一档） */
 export const BACKOFF_STEPS_MS: readonly number[] = [60_000, 300_000, 1_800_000, 3_600_000];
+
+/**
+ * **播放侧**退避阶梯（Kevin 2026-12-09 定稿，A 版）：
+ * 媒体失败是域名级、瞬时的（CDN 边缘抖动 / 限速 / DNS 慢），不能套导入那套分钟级阶梯。
+ * 5s → 15s → 60s → 5min 封顶；一次成功立即清零。
+ */
+export const MEDIA_BACKOFF_STEPS_MS: readonly number[] = [5_000, 15_000, 60_000, 300_000];
 
 /** 表规模上限（防长期累积无限膨胀；超出按最近活动时间淘汰最旧的） */
 export const MAX_HEALTH_ENTRIES = 200;
@@ -43,11 +50,16 @@ export function healthKey(identity: string, host: string): string {
   return `${identity}|${host}`;
 }
 
-/** 第 `fail` 次连续失败对应的退避时长（毫秒）；`fail <= 0` ⇒ 0 */
-export function backoffStep(fail: number): number {
+/** 第 `fail` 次连续失败对应的退避时长（毫秒）；`fail <= 0` ⇒ 0。
+ *  `ladder` 缺省 = 导入侧阶梯；播放侧传 `MEDIA_BACKOFF_STEPS_MS`。 */
+export function backoffStep(
+  fail: number,
+  ladder: readonly number[] = BACKOFF_STEPS_MS,
+): number {
   if (!Number.isFinite(fail) || fail <= 0) return 0;
-  const i = Math.min(Math.floor(fail), BACKOFF_STEPS_MS.length) - 1;
-  return BACKOFF_STEPS_MS[i];
+  if (ladder.length === 0) return 0;
+  const i = Math.min(Math.floor(fail), ladder.length) - 1;
+  return ladder[i];
 }
 
 /** localStorage 句柄（node / 隐私模式下没有 ⇒ null；绝不抛） */
@@ -131,8 +143,8 @@ export function recordHealth(
   host: string,
   ok: boolean,
   now: number = Date.now(),
+  ladder: readonly number[] = BACKOFF_STEPS_MS,
 ): void {
-  if (!canWriteHistory()) return; // 无痕 / 隐藏：零写入（与 history 同一道闸）
   const ls = storage();
   if (!ls) return;
   const table = loadHealthTable();
@@ -151,7 +163,7 @@ export function recordHealth(
         fail: prev.fail + 1,
         lastOkAt: prev.lastOkAt,
         lastFailAt: now,
-        backoffUntil: now + backoffStep(prev.fail + 1),
+        backoffUntil: now + backoffStep(prev.fail + 1, ladder),
       };
   table[key] = next;
   const entries = Object.entries(table);

@@ -2,7 +2,8 @@
 // Copyright (C) 2026 流播 LunaBox contributors
 
 /**
- * 导入源健康度单测：key 形态、退避阶梯、成功清零、坏数据降级、无痕态零写入。
+ * 源健康度单测：key 形态、退避阶梯（导入侧 / 播放侧两套）、成功清零、坏数据降级、
+ * 无痕态照记（Kevin 2026-12-09：只记域名与成败，不含任何内容标识）。
  * 运行环境是 node（没有 localStorage），所有用例都显式注入一个内存存储。
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +11,7 @@ import { setMode } from "./mode";
 import {
   BACKOFF_STEPS_MS,
   MAX_HEALTH_ENTRIES,
+  MEDIA_BACKOFF_STEPS_MS,
   SOURCE_HEALTH_KEY,
   backoffStep,
   healthFor,
@@ -196,18 +198,42 @@ describe("降级：坏数据 / 无存储 / 写失败一律不抛", () => {
   });
 });
 
-describe("无痕 / 隐藏态零写入（与 history 同一道闸）", () => {
-  it("incognito / hidden ⇒ recordHealth 不写任何键", () => {
+describe("无痕 / 隐藏态照记（只记域名与成败，不含内容）", () => {
+  it("incognito / hidden 下 recordHealth 仍然落盘，且键里只有域名", () => {
     withStorage();
     for (const mode of ["incognito", "hidden"] as const) {
       setMode(mode);
+      store.clear();
       recordHealth(ID, "a.example", false, 1);
-      recordHealth(ID, "a.example", true, 2);
-      expect(store.size).toBe(0);
-      expect(loadHealthTable()).toEqual({});
+      expect(store.size).toBe(1);
+      const table = loadHealthTable();
+      // 唯一的键是 `addressIdentity|host`，没有条目级信息
+      expect(Object.keys(table)).toEqual([healthKey(ID, "a.example")]);
+      expect(JSON.stringify(table)).not.toContain("item");
     }
     setMode("normal");
-    recordHealth(ID, "a.example", false, 1);
-    expect(store.size).toBe(1);
+  });
+});
+
+describe("播放侧短阶梯（MEDIA_BACKOFF_STEPS_MS）", () => {
+  it("5s → 15s → 60s → 5min，超档取最后一档", () => {
+    expect(MEDIA_BACKOFF_STEPS_MS).toEqual([5_000, 15_000, 60_000, 300_000]);
+    expect(backoffStep(1, MEDIA_BACKOFF_STEPS_MS)).toBe(5_000);
+    expect(backoffStep(2, MEDIA_BACKOFF_STEPS_MS)).toBe(15_000);
+    expect(backoffStep(3, MEDIA_BACKOFF_STEPS_MS)).toBe(60_000);
+    expect(backoffStep(4, MEDIA_BACKOFF_STEPS_MS)).toBe(300_000);
+    expect(backoffStep(9, MEDIA_BACKOFF_STEPS_MS)).toBe(300_000);
+  });
+
+  it("recordHealth 传播放侧阶梯 ⇒ backoffUntil 按 5s 起算；成功清零", () => {
+    withStorage();
+    recordHealth(ID, "a.example", false, 1_000, MEDIA_BACKOFF_STEPS_MS);
+    expect(healthOf(ID, "a.example").backoffUntil).toBe(6_000);
+    recordHealth(ID, "a.example", false, 7_000, MEDIA_BACKOFF_STEPS_MS);
+    expect(healthOf(ID, "a.example").backoffUntil).toBe(22_000);
+    recordHealth(ID, "a.example", true, 30_000);
+    const h = healthOf(ID, "a.example");
+    expect(h.backoffUntil).toBe(0);
+    expect(h.fail).toBe(0);
   });
 });

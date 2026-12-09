@@ -48,7 +48,20 @@ import {
 import { FIXTURES } from "../flags";
 import { subscribeMode } from "../state/mode";
 import { setLastPlay } from "../state/lastPlay";
-import { clampStreamIndex, planFailover } from "./streamFailover";
+import {
+  allHostsInBackoff,
+  clampStreamIndex,
+  hostOfUrl,
+  orderByHostHealth,
+  planFailover,
+  soonestRetryAt,
+} from "./streamFailover";
+import {
+  MEDIA_BACKOFF_STEPS_MS,
+  healthFor,
+  recordHealth,
+} from "../state/sourceHealth";
+import { addressKey } from "../ppp-addr";
 import { recordHistory } from "../state/library";
 import {
   IconChevronDown,
@@ -195,6 +208,8 @@ export default function Home() {
   const [streamIndex, setStreamIndex] = useState(0);
   /** 已经在这次换址里失败过的地址：同一条地址的重复错误只切一次，别把候选一路撸到底 */
   const failedUrlRef = useRef("");
+  /** 已经记过「成功」的地址（首帧那一记只落一次，别 4Hz 刷盘） */
+  const okStreamRef = useRef("");
   const [rtError, setRtError] = useState<string | null>(null);
   const [rtLoaded, setRtLoaded] = useState(false);
   /** 取数失败后的重试世代：一次点击让 分区 / 详情 / 播放地址 三条取数一起重跑 */
@@ -323,6 +338,9 @@ export default function Home() {
       ? `${baseUrn}#${episode.id || episode.index}`
       : baseUrn
     : "";
+  /** 域名健康度用的身份键（评级字母不参与，与地址身份同口径） */
+  const healthIdentity = baseUrn ? addressKey(baseUrn) : "";
+
   /**
    * **换作品 ⇒ 线路 / 分集下标归零**（Kevin 2026-12-09：分类页点卡片应播放新视频）。
    *
@@ -447,8 +465,14 @@ export default function Home() {
     getPlayback(urn)
       .then((pb) => {
         if (!alive) return;
-        setRtStreams(pb.streams);
-        setRtStreamUrl(pb.streams[0]?.url ?? "");
+        // 候选按**域名健康度**排序（退避中的域名沉底但不删，Kevin 2026-12-09 A 版）
+        const ordered = orderByHostHealth(
+          pb.streams,
+          healthFor(addressKey(urn.split("#")[0])),
+          Date.now(),
+        );
+        setRtStreams(ordered);
+        setRtStreamUrl(ordered[0]?.url ?? "");
         appLog(
           `playback ${urn} → ${pb.streams.length} 条 · ${(pb.streams[0]?.url ?? "").slice(0, 72) || "（空地址）"}`,
         );
@@ -917,8 +941,25 @@ export default function Home() {
           }
           subtitles={subtitles}
           onMediaError={(msg) => {
+            // 域名级记账（Kevin 2026-12-09 A 版）：失败只记这个域名，5s→15s→60s→5min 退避
+            const failedHost = hostOfUrl(rawStream);
+            if (runtimeMode && failedHost && healthIdentity) {
+              recordHealth(healthIdentity, failedHost, false, Date.now(), MEDIA_BACKOFF_STEPS_MS);
+              appLog(`media-fail ${failedHost} · ${msg}`.slice(0, 200));
+            }
             // 主地址不可达 → 先试备用候选（源给了多条地址 / 备用域名的自动切换）
             if (failoverToBackup(rawStream)) return;
+            // 全域名都在退避里 ⇒ 才是「源级故障」，这时才说冷却（否则别拿熔断糊弄人）
+            const now = Date.now();
+            const hosts = healthFor(healthIdentity);
+            if (runtimeMode && allHostsInBackoff(rtStreams, hosts, now)) {
+              const at = soonestRetryAt(rtStreams, hosts);
+              const sec = at ? Math.max(1, Math.ceil((at - now) / 1000)) : null;
+              setPlayError(
+                `该源所有地址都不可用${sec ? `（${sec}s 后可再试）` : ""} · 最后错误：${msg}`,
+              );
+              return;
+            }
             const tried =
               runtimeMode && rtStreams.length > 1
                 ? `（已试 ${Math.min(streamCursor + 1, rtStreams.length)}/${rtStreams.length} 个地址）`
@@ -931,6 +972,15 @@ export default function Home() {
                   : "(空)"
               }${tried}`,
             );
+          }}
+          onProgress={(current) => {
+            // 首帧成功 ⇒ 该域名「成功即清零」（Kevin 2026-12-09 A 版）；每地址只记一次
+            if (!runtimeMode || !stream || !healthIdentity) return;
+            if (current < 0.2 || okStreamRef.current === stream) return;
+            const host = hostOfUrl(stream);
+            if (!host) return;
+            okStreamRef.current = stream;
+            recordHealth(healthIdentity, host, true);
           }}
           onLockChange={(next) => {
             lockedRef.current = next;

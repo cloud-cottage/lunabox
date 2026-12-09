@@ -8,6 +8,13 @@
 
 ### Added
 
+- **备用域名按域名退避（A 版，Kevin 2026-12-09）**：媒体失败只记 `(地址身份, host)`，
+  阶梯 **5s → 15s → 60s → 5min**，一次成功即清零；候选按域名健康度排序（**退避中沉底但不删**）。
+  只有**所有候选域名都在退避里**才升级成源级提示「该源所有地址都不可用（Ns 后可试）」，
+  其余情况照常切下一条、不拿熔断糊弄人。域名健康度在无痕 / 隐藏态**也落盘**
+  （只含域名与成败时间，不含任何内容标识）。
+
+### Added
 - **播放链路留痕**（`state/appLog.ts`）：`click <urn>` / `target <urn> · ready=` / `playback <urn> → N 条`
   / `playback-fail` / `media attach`，与深链共用 `~/Library/Logs/LunaBox/deeplink.log`。
   release 包没有 devtools，「点了没反应」这类真机问题此前无从取证。
