@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getMode, subscribeMode, type Mode } from "../state/mode";
-import { IconEye, IconLock, IconMask } from "../icons";
+import { IconEye, IconLockOpen, IconMask } from "../icons";
 
 /**
  * 模式切换提示（Kevin 2026-12-09）：普通 ⇄ 无痕 ⇄ 隐身 切换时，在**画面中央**弹一枚图标，
@@ -21,7 +21,7 @@ export const MODE_TOAST_MS = 1400;
 const MODE_TOAST_META: Record<Mode, { label: string; icon: typeof IconMask }> = {
   normal: { label: "普通模式", icon: IconEye },
   incognito: { label: "无痕模式", icon: IconMask },
-  hidden: { label: "隐身模式", icon: IconLock },
+  hidden: { label: "隐身模式", icon: IconLockOpen },
 };
 
 /**
