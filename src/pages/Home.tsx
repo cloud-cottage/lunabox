@@ -47,6 +47,7 @@ import {
 import { FIXTURES } from "../flags";
 import { subscribeMode } from "../state/mode";
 import { setLastPlay } from "../state/lastPlay";
+import { clampStreamIndex, planFailover } from "./streamFailover";
 import { recordHistory } from "../state/library";
 import {
   IconChevronDown,
@@ -57,6 +58,9 @@ import {
 import Player, { type PlayerHandle } from "../components/Player/Player";
 import ThrottleRetry from "../components/ThrottleRetry";
 import DetailDrawer from "../components/DetailDrawer";
+
+/** 备用地址切换的 OSD 停留时长：比亮度 OSD（800ms）长一倍，够看清是「切了地址」 */
+const FAILOVER_OSD_MS = 1600;
 
 /** M1 本地代理信息（Tauri command：proxy_info） */
 type ProxyInfo = { port: number; token: string };
@@ -183,6 +187,13 @@ export default function Home() {
   const [rtDetailTarget, setRtDetailTarget] = useState("");
   const [rtStreams, setRtStreams] = useState<PppStream[]>([]);
   const [rtStreamUrl, setRtStreamUrl] = useState("");
+  /**
+   * 候选流游标（Kevin 2026-12-09：源给了多条候选地址 / 备用域名，主地址不可达要自动切下一个）。
+   * 只对 runtime 档生效；`rtStreams` 换一批（换片 / 换集 / 重试重取）就归零回主地址。
+   */
+  const [streamIndex, setStreamIndex] = useState(0);
+  /** 已经在这次换址里失败过的地址：同一条地址的重复错误只切一次，别把候选一路撸到底 */
+  const failedUrlRef = useRef("");
   const [rtError, setRtError] = useState<string | null>(null);
   const [rtLoaded, setRtLoaded] = useState(false);
   /** 取数失败后的重试世代：一次点击让 分区 / 详情 / 播放地址 三条取数一起重跑 */
@@ -416,6 +427,15 @@ export default function Home() {
   }, [runtimeMode, urn, detailReady, rtRetry]);
 
   /**
+   * 换一批候选（换片 / 换集 / 重试重取）→ 游标归零，重新从主地址开始。
+   * `rtStreams` 每次取址都会换引用（先清空再填），所以这条正好覆盖所有换址入口。
+   */
+  useEffect(() => {
+    setStreamIndex(0);
+    failedUrlRef.current = "";
+  }, [rtStreams]);
+
+  /**
    * `?urn=` 直达（深链播放 / 分类页点条目）⇒ 地址一到位就**自动起播**。
    * 只对直达这一条生效（每个 urn 一次）：普通浏览舞台仍是「点一下才开始」，不改变原有手感。
    */
@@ -614,9 +634,14 @@ export default function Home() {
    *  - runtime 档 = `runtime.playback()` 拿到的地址（浏览器无 Tauri 代理时直连，
    *    加载失败由 onMediaError 切回占位 —— 允许「加载失败但 URL 正确」）。
    */
-  const rawStream = runtimeMode ? rtStreamUrl : baseItem.streamUrl;
+  /** 当前候选（runtime 档）：主地址不可达时游标后移，Referer / 格式都跟着**实际在用的那条**走 */
+  const streamCursor = clampStreamIndex(streamIndex, rtStreams.length);
+  const activeStream = runtimeMode ? rtStreams[streamCursor] : undefined;
+  const rawStream = runtimeMode
+    ? activeStream?.url || rtStreamUrl
+    : baseItem.streamUrl;
   // 插件声明的 Referer：只有 runtime 档的 playback 才带 headers（fixture 档恒不带）
-  const streamReferer = runtimeMode ? refererOf(rtStreams[0]?.headers) : undefined;
+  const streamReferer = runtimeMode ? refererOf(activeStream?.headers) : undefined;
   // 地址为空时**绝不能**往代理发（`?u=` 空串会被判成非法上游，返回 403 误导成网络问题）
   const noStream = !rawStream;
 
@@ -660,6 +685,38 @@ export default function Home() {
         ? `${ipv6DirectHint(rawStream)} · ${playError}`
         : ipv6DirectHint(rawStream)
       : undefined;
+
+  /**
+   * 备用地址（备用域名）切换（Kevin 2026-12-09）：源在一集里给了多条候选流，
+   * 主地址不可达就自动切下一条，不再停在错误占位。
+   * 判定在 `planFailover()`（纯函数，有单测）；这里只负责执行 + 可见反馈。
+   * 返回 true = 已经切走（调用方不要再报错）。
+   */
+  const failoverToBackup = useCallback(
+    (url: string): boolean => {
+      if (!runtimeMode) return false;
+      // 同一条地址的重复错误只切一次，别把候选一路撸到底
+      if (!url || failedUrlRef.current === url) return false;
+      const plan = planFailover(streamCursor, rtStreams.length);
+      if (!plan) return false;
+      failedUrlRef.current = url;
+      setPlayError(null); // 上一跳的失败占位不许闪一下
+      setStreamIndex(plan.next);
+      playerRef.current?.showOsd(plan.message, FAILOVER_OSD_MS);
+      return true;
+    },
+    [runtimeMode, streamCursor, rtStreams.length],
+  );
+
+  /**
+   * 起播前就能判定的「真不可达」（回环 / 私网 / 链路本地）：这种地址压根不交给播放器，
+   * 有备用就直接跳过它 —— P0-2 原本在这里停住，用户只看到「不可达」却没法继续。
+   */
+  useEffect(() => {
+    if (!runtimeMode || !rawStream) return;
+    if (unreachableUpstream(rawStream) === undefined) return;
+    failoverToBackup(rawStream);
+  }, [runtimeMode, rawStream, failoverToBackup]);
 
   const onWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
     if (Math.abs(e.deltaY) < 8) return;
@@ -778,12 +835,19 @@ export default function Home() {
 
   // ---- 有源：沉浸式舞台 + 详情抽屉 ----
   return (
-    <div className="stage" data-testid="stage" onWheel={onWheel}>
+    <div
+      className="stage"
+      data-testid="stage"
+      onWheel={onWheel}
+      /* 候选流读数（QA 用）：现在在用第几条 / 一共几条；非 runtime 档不出现 */
+      data-stream-index={runtimeMode ? streamCursor : undefined}
+      data-stream-count={runtimeMode ? rtStreams.length : undefined}
+    >
       <div className="stage-main">
         <Player
           ref={playerRef}
           stream={stream}
-          streamFormat={runtimeMode ? rtStreams[0]?.format : undefined}
+          streamFormat={runtimeMode ? activeStream?.format : undefined}
           urn={urn}
           title={item.title}
           demo={demo}
@@ -809,16 +873,22 @@ export default function Home() {
               : undefined
           }
           subtitles={subtitles}
-          onMediaError={(msg) =>
+          onMediaError={(msg) => {
+            // 主地址不可达 → 先试备用候选（源给了多条地址 / 备用域名的自动切换）
+            if (failoverToBackup(rawStream)) return;
+            const tried =
+              runtimeMode && rtStreams.length > 1
+                ? `（已试 ${Math.min(streamCursor + 1, rtStreams.length)}/${rtStreams.length} 个地址）`
+                : "";
             // 把「实际拿去播的地址」一并显示（token 打码）：能直接看出走没走本地代理
             setPlayError(
               `${msg} · 流=${
                 stream
                   ? stream.replace(/t=[^&]+/, "t=***").slice(0, 120)
                   : "(空)"
-              }`,
-            )
-          }
+              }${tried}`,
+            );
+          }}
           onLockChange={(next) => {
             lockedRef.current = next;
           }}

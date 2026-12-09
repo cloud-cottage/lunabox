@@ -169,8 +169,8 @@ export type PlayerHandle = {
   next: () => void;
   /** 画面亮度 ±档（裸 ↑/↓；0.3–2.0 夹取，写回 flow.settings 持久化） */
   brightnessBy: (delta: number) => void;
-  /** 弹一条 OSD（复用亮度那条通道：800ms 自动消隐）——宿主翻页提示用 */
-  showOsd: (text: string) => void;
+  /** 弹一条 OSD（复用亮度那条通道，默认 800ms 自动消隐）——宿主翻页 / 切备用地址提示用 */
+  showOsd: (text: string, ms?: number) => void;
   getVideo: () => HTMLVideoElement | null;
   /** 内部全屏态（headless 读不到 document.fullscreenElement，故以内部状态为准） */
   isFullscreen: () => boolean;
@@ -307,10 +307,10 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   const osdTimerRef = useRef(0);
   const brightnessRef = useRef(brightness);
 
-  const showOsd = useCallback((text: string) => {
+  const showOsd = useCallback((text: string, ms: number = BRIGHTNESS_OSD_MS) => {
     setOsd(text);
     window.clearTimeout(osdTimerRef.current);
-    osdTimerRef.current = window.setTimeout(() => setOsd(null), BRIGHTNESS_OSD_MS);
+    osdTimerRef.current = window.setTimeout(() => setOsd(null), ms);
   }, []);
 
   /** 亮度 ±档：夹取后的下一档写进 state、弹 OSD，并**持久化到 settings**（下次启动沿用） */
