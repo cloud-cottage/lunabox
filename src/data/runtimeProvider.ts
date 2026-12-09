@@ -85,6 +85,7 @@ import {
   DETAIL_TTL_MS,
   LIST_TTL_MS,
   cachedFetch,
+  categoriesKey,
   categoryKey,
   detailKey,
   invalidateAll,
@@ -1157,28 +1158,57 @@ async function loadCategoryIndex(): Promise<CategoryIndex> {
       const runtime = await getRuntime();
       ensureAdultOn(runtime);
       const peers = (await activePeers()).filter((peer) => peer.has("catalog"));
-      const categories: PppCategory[] = [];
-      const owner = new Map<string, string>();
-      let firstPeerId = "";
-      let lastError: unknown = null;
-      for (const peer of peers) {
-        try {
-          const result = await run(runtime.categories({ peerId: peer.id }));
-          if (!firstPeerId) firstPeerId = result.peerId;
-          for (const category of result.categories) {
-            if (owner.has(category.id)) continue;
-            owner.set(category.id, peer.id);
-            categories.push(category);
+
+      /**
+       * **分类表也走本地缓存**（Kevin 2026-12-09：分类页不必每次进 APP 都重新加载）。
+       *
+       * 之前它只在内存里（`categoryIndex`），冷启动必然对每个源再发一次 `categories()`。
+       * 现在按「参与聚合的 peer 集合」分 key 走 `cachedFetch`（IndexedDB + SWR）：
+       * 命中即渲染（过期也给旧值、后台静默刷新），源增删 / 启停换 key ⇒ 天然不吃旧数据。
+       * `owner` 是 Map（不可 JSON 化），落盘时转成 `ownerPairs` 再还原。
+       */
+      const key = categoriesKey(peers.map((peer) => peer.id));
+      const data = await cachedFetch(
+        key,
+        LIST_TTL_MS,
+        async (): Promise<{
+          categories: PppCategory[];
+          ownerPairs: [string, string][];
+          firstPeerId: string;
+        }> => {
+          const categories: PppCategory[] = [];
+          const owner = new Map<string, string>();
+          let firstPeerId = "";
+          let lastError: unknown = null;
+          for (const peer of peers) {
+            try {
+              const result = await run(runtime.categories({ peerId: peer.id }));
+              if (!firstPeerId) firstPeerId = result.peerId;
+              for (const category of result.categories) {
+                if (owner.has(category.id)) continue;
+                owner.set(category.id, peer.id);
+                categories.push(category);
+              }
+            } catch (error) {
+              lastError = error;
+            }
           }
-        } catch (error) {
-          lastError = error;
-        }
-      }
-      if (categories.length === 0) {
-        if (lastError) return toUiError(lastError);
-        throw new PppError("NOT_FOUND", "没有支持 catalog 的源");
-      }
-      return { categories, owner, firstPeerId: firstPeerId || RUNTIME_PEER_ID };
+          if (categories.length === 0) {
+            if (lastError) throw toUiError(lastError);
+            throw new PppError("NOT_FOUND", "没有支持 catalog 的源");
+          }
+          return {
+            categories,
+            ownerPairs: [...owner.entries()],
+            firstPeerId: firstPeerId || RUNTIME_PEER_ID,
+          };
+        },
+      );
+      return {
+        categories: data.categories,
+        owner: new Map<string, string>(data.ownerPairs),
+        firstPeerId: data.firstPeerId || RUNTIME_PEER_ID,
+      };
     })();
     // 失败不缓存（下一次调用重试），但已挂上的调用方照常拿到同一次拒绝
     categoryIndex.catch(() => {

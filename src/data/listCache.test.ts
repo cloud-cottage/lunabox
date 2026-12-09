@@ -19,6 +19,7 @@ import {
   OFFLINE_MAX_AGE_MS,
   __setBackendForTests,
   cachedFetch,
+  categoriesKey,
   categoryKey,
   createMemoryBackend,
   detailKey,
@@ -503,5 +504,16 @@ describe("listCache 红线清洗", () => {
     // 封面地址本身保留（卡片离线出图用）
     expect(raw).toContain("img.example/a.jpg");
     expect(raw).toContain("ppp://i/p/7");
+  });
+});
+
+describe("categoriesKey（分类索引缓存键，Kevin 2026-12-09）", () => {
+  it("与 peer 集合同序无关；集合变化即换 key；空集合也可用", () => {
+    expect(categoriesKey(["b", "a"])).toBe(categoriesKey(["a", "b"]));
+    expect(categoriesKey(["a", "b"])).not.toBe(categoriesKey(["a"]));
+    expect(categoriesKey(["a"])).toBe(`${KEY_PREFIX}cats:a`);
+    expect(categoriesKey([])).toBe(`${KEY_PREFIX}cats:`);
+    // 与「分类页某一页」的 key 不冲突（前者是索引，后者是内容）
+    expect(categoriesKey(["a"])).not.toBe(categoryKey("a", "all", "new", null));
   });
 });

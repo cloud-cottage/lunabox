@@ -73,6 +73,11 @@ export function sectionKey(peerIds: readonly string[] = []): string {
   return `${KEY_PREFIX}section:${[...peerIds].filter(Boolean).sort().join(",")}`;
 }
 
+/** 分类索引：`v1:cats:<peerIds 排序拼接>`（Kevin 2026-12-09：分类页冷启动不该再取一次分类表） */
+export function categoriesKey(peerIds: readonly string[] = []): string {
+  return `${KEY_PREFIX}cats:${[...peerIds].filter(Boolean).sort().join(",")}`;
+}
+
 /** 分类页：`v1:cat:<peerId>:<categoryId>:<sort>:<cursor>` */
 export function categoryKey(
   peerId: string,
