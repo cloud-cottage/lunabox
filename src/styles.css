@@ -3042,43 +3042,14 @@ button.card:hover {
   text-align: center;
 }
 
-/* --- 首页舞台：当前源集合指示（docs §2.1 顶部当前源） ---
-   left 让开左上角导航簇（簇右缘 56px）：起始 x=68，绝不与圆钮相交 */
-.stage-sources {
-  position: absolute;
-  top: 12px;
-  left: 68px;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: calc(100% - 190px);
-  margin: 0;
-  font-size: 12px;
-  color: var(--text);
-}
-
-.stage-sources-k {
-  flex: 0 0 auto;
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--stage-veil);
-  color: var(--text-dim);
-}
-
-.stage-sources-names {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-shadow: 0 2px 10px var(--stage-veil);
-}
+/* （已删）首页舞台左上角「当前源 / <源名>」角标 —— Kevin 2026-12-09：保持画面清爽。 */
 
 /* --- M2b：首页分区标题 + 错误面（两档同一结构；runtime 档显示 runtime 分区名 / 错误文案） ---
-   同 .stage-sources：left 让开左上角导航簇 */
+   left 让开左上角导航簇（簇右缘 56px）：起始 x=68 */
 .stage-sections {
   position: absolute;
-  top: 44px;
+  /* 原先让位给「当前源」角标（top:44px）；角标删除后顶到第一行 */
+  top: 12px;
   left: 68px;
   right: 16px;
   z-index: 5;

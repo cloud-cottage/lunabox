@@ -906,16 +906,8 @@ export default function Home() {
           onSelectEpisode={(i) => selectEpisode(lineIndex, i)}
         />
 
-        <p
-          className="stage-sources"
-          data-testid="stage-sources"
-          title="当前首页源集合"
-        >
-          <span className="stage-sources-k">当前源</span>
-          <span className="stage-sources-names">
-            {sources.map((s) => s.name).join(" / ")}
-          </span>
-        </p>
+        {/* 「当前源 / <源名>」这条角标已删（Kevin 2026-12-09：保持画面清爽）；
+            对应的 CSS 段 `.stage-sources*` 一并移除，`.stage-sections` 顶到 top:12px 补位。 */}
 
         {/* 首页分区标题（fixture 档 = 内置分区名；runtime 档 = `runtime.home()` 的分区名 ⊆ 夹具分类名） */}
         <p
