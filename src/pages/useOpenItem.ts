@@ -4,6 +4,7 @@
 import { useCallback } from "react";
 import { isRuntimeData, type BrowseItem } from "../data";
 import { setCategoryOverlay } from "../state/overlay";
+import { appLog } from "../state/appLog";
 import { entryUri } from "../ppp-addr";
 import { useRouter } from "../router";
 
@@ -21,6 +22,7 @@ export function useOpenItem(): (item: BrowseItem) => void {
       const urn = isRuntimeData()
         ? entryUri(item.peerId, item.id)
         : `search:${item.peerId}/${item.id}#1-1`;
+      appLog(`click ${urn}`);
       // 从分类覆层里选片 ⇒ 覆层让位，直接回到播放画面（Kevin 2026-12-09）
       setCategoryOverlay(false);
       navigate(`/?urn=${encodeURIComponent(urn)}`);

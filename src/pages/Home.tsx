@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 流播 LunaBox contributors
 
-import { entryUri, parseEntryUri } from "../ppp-addr";
+import { parseEntryUri, entryUri } from "../ppp-addr";
+import { appLog } from "../state/appLog";
 import { nextNav, popNav, pushNav, type NavEntry } from "./navStep";
 import {
   useCallback,
@@ -432,6 +433,11 @@ export default function Home() {
   //     的装载 effect 不会重挂，旧媒体继续播 = 「换片不换视频」。
   const detailReady = !runtimeMode || rtDetailFresh !== null;
   useEffect(() => {
+    if (!detailTarget) return;
+    appLog(`target ${detailTarget} · ready=${detailReady ? 1 : 0} · runtime=${runtimeMode ? 1 : 0}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailTarget]);
+  useEffect(() => {
     if (!runtimeMode || !urn) return;
     setRtStreams([]);
     setRtStreamUrl("");
@@ -443,11 +449,17 @@ export default function Home() {
         if (!alive) return;
         setRtStreams(pb.streams);
         setRtStreamUrl(pb.streams[0]?.url ?? "");
+        appLog(
+          `playback ${urn} → ${pb.streams.length} 条 · ${(pb.streams[0]?.url ?? "").slice(0, 72) || "（空地址）"}`,
+        );
       })
       .catch((err: unknown) => {
         if (!alive) return;
         setRtStreams([]);
         setRtStreamUrl("");
+        appLog(
+          `playback-fail ${urn} → ${err instanceof Error ? err.message : String(err)}`.slice(0, 200),
+        );
         failRuntime(err, performance.now() - startedAt, item?.peerId);
       });
     return () => {

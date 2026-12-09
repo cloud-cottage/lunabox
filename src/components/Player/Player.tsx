@@ -31,6 +31,7 @@ import {
   subscribeFullscreen,
 } from "../../state/fullscreen";
 import { loadSettings, saveSettings } from "../../state/settings";
+import { appLog } from "../../state/appLog";
 import {
   isCategoryOverlayOpen,
   setCategoryOverlay,
@@ -855,6 +856,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       hlsLog({ ev: "skip", id: ++hlsSeq, state: "n/a", stream });
       return;
     }
+    appLog(`media attach · ${String(stream).slice(0, 64)} · key=${mediaKey ?? "-"}`);
     const video = videoRef.current;
     if (!video) {
       // 依赖只有 [stream]：拿不到节点就再也不会重跑 → 必须留痕，否则「静默不播」无从查起

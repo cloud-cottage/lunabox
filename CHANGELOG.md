@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- **播放链路留痕**（`state/appLog.ts`）：`click <urn>` / `target <urn> · ready=` / `playback <urn> → N 条`
+  / `playback-fail` / `media attach`，与深链共用 `~/Library/Logs/LunaBox/deeplink.log`。
+  release 包没有 devtools，「点了没反应」这类真机问题此前无从取证。
+
 ### Fixed
 
 - **浏览器里点 ppp 链接，播放器窗口顶到最前**（Kevin 2026-12-09）：macOS 的 `open ppp://` 只把 URL
