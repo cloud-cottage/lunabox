@@ -17,6 +17,7 @@ import { ensureSeeded, loadSources } from "./state/sources";
 import { ensureFirstRunDemo } from "./state/first-run";
 import { requestAdultConsent } from "./state/adult";
 import { setImportFocus } from "./state/importFocus";
+import { appLog } from "./state/appLog";
 import AdultConsentHost from "./components/AdultConsent";
 import FirstRunNoticeHost from "./components/FirstRunNotice";
 import { FIXTURES } from "./flags";
@@ -30,6 +31,7 @@ import {
   hostOf,
   installPlan,
   isPreviewable,
+  parseDeepLink,
   previewNote,
   summaryText,
   type ImportPlan,
@@ -160,6 +162,21 @@ function DeepLinkBridge() {
         if (url === recent.url && now - recent.at < DEDUPE_MS) continue;
         recent.url = url;
         recent.at = now;
+        /**
+         * **固定弹出落点 = 源管理页**（Kevin 2026-12-09）：导入类 ppp 链接一到，
+         * 先把画面切到 `/sources` —— 用户点链接后的第一眼就是「装到哪了」，
+         * 而不是原地停着不知道发生了什么（取数/校验期间也在这页等着）。
+         * 播放入口（`ppp://b/…` 条目）不这么切：它的落点本来就是播放窗口。
+         */
+        try {
+          const parsed = parseDeepLink(url);
+          if (parsed.ok && parsed.kind === "import") {
+            appLog("deep-link → /sources（导入类链接，落源管理页）");
+            navigate("/sources");
+          }
+        } catch {
+          /* 解析失败交给 handleDeepLink 统一报错 */
+        }
         try {
           await handleDeepLink(url, {
             notify,
