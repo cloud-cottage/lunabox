@@ -970,17 +970,31 @@ export function previewNote(row: ImportRow): string {
 
 /* ---------------- ④ 注册 + ⑤ 汇总 ---------------- */
 
-/** 已知 peerId：源注册表（非墓碑）∪ 内置/已注册 peer ∪ 落盘的 L1 源 */
-function knownPeerIds(): Set<string> {
+/**
+ * 已知 peerId：源注册表（非墓碑）∪ 内置/已注册 peer ∪ 落盘的 L1 源。
+ *
+ * **墓碑优先**（Kevin 2026-12-09：删掉的「不存在媒体源」再导入被拒：「已经有此媒体源」）：
+ * `flow.hppSources` 只是 L1 脚本的**载荷缓存**，删源不会（也不该）自行消失；它一旦参与
+ * 「是否已存在」的判定，删过的源就永远装不回来。所以这里先收集墓碑集合，
+ * 缓存里的同名项一律不算已知 —— 注册表才是「存在与否」的唯一真相。
+ */
+export function knownPeerIds(): Set<string> {
   const ids = new Set<string>();
   for (const p of BROWSE_PEERS) ids.add(p.peerId);
-  for (const s of loadSources()) if (!s.deleted) ids.add(s.peerId);
+  const rows = loadSources();
+  const tombstoned = new Set<string>();
+  for (const s of rows) {
+    if (s.deleted) tombstoned.add(s.peerId);
+    else ids.add(s.peerId);
+  }
   try {
     const raw = localStorage.getItem("flow.hppSources");
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        for (const key of Object.keys(parsed as Record<string, unknown>)) ids.add(key);
+        for (const key of Object.keys(parsed as Record<string, unknown>)) {
+          if (!tombstoned.has(key)) ids.add(key);
+        }
       }
     }
   } catch {

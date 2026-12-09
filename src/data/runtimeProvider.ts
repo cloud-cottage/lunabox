@@ -857,6 +857,37 @@ export function saveL0Source(peerId: string, doc: unknown, url?: string): void {
   void invalidateAll();
 }
 
+/**
+ * 删除源时同步清掉 L1 的落盘脚本（Kevin 2026-12-09）。
+ *
+ * 不清的后果有两层：① `flow.hppSources` 的键会被当成「这个源还在」，导致删掉之后
+ * 再导入同一条报「已经有此媒体源」；② 下次启动仍会按缓存把脚本挂回来。
+ * 顺带从 runtime 摘掉 peer 与 `BROWSE_PEERS`，避免停用态占着一个不可见的源。
+ */
+export function forgetHppSource(peerId: string): void {
+  const saved = readSavedHppSources();
+  if (peerId in saved) {
+    delete saved[peerId];
+    writeSavedHppSources(saved);
+  }
+  const idx = BROWSE_PEERS.findIndex((entry) => entry.peerId === peerId);
+  if (idx >= 0) BROWSE_PEERS.splice(idx, 1);
+  const boot = runtimePromise;
+  if (boot) {
+    void boot
+      .then((runtime) => {
+        try {
+          runtime.removePeer(peerId);
+        } catch {
+          /* peer 不在 / 没有 dispose：不致命 */
+        }
+        categoryIndex = null;
+        void invalidateAll();
+      })
+      .catch(() => undefined);
+  }
+}
+
 /** 删除源时同步清掉落盘文档 */
 export function forgetL0Source(peerId: string): void {
   const saved = readSavedL0Sources();

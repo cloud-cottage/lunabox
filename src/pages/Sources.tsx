@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ensureRuntimeVisible, parseDeepLink } from "../deeplink";
-import { forgetL0Source, getDataSource, setDataSource } from "../data";
+import { forgetHppSource, forgetL0Source, getDataSource, setDataSource } from "../data";
 import { hasDeepLinkHandler, runDeepLink } from "../deeplink-bus";
 import {
   registerHppPeer,
@@ -981,6 +981,8 @@ export default function Sources() {
     void setPeerEnabled(s.peerId, false);
     // L0 文档也要清：只删元数据会在下次启动被 restoreL0Sources 重新注册回来
     forgetL0Source(s.peerId);
+    // L1 脚本同理：缓存里留着就会被判成「这个源还在」（再导入报「已经有此媒体源」）
+    forgetHppSource(s.peerId);
     setConfirming(null);
     setExpanded(null);
     notify(`已删除「${s.name}」：收藏与历史保留，条目标为来源不可用`);

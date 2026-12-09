@@ -72,6 +72,7 @@ export type HppSourceInfo = runtimeProvider.HppSourceInfo;
 export const registerHppPeer = runtimeProvider.registerHppPeer;
 export const saveL0Source = runtimeProvider.saveL0Source;
 export const forgetL0Source = runtimeProvider.forgetL0Source;
+export const forgetHppSource = runtimeProvider.forgetHppSource;
 
 /** 源管理的启用 / 停用开关接到 runtime（fixture 档 no-op） */
 export const setPeerEnabled = runtimeProvider.setPeerEnabled;
