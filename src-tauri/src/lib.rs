@@ -71,6 +71,25 @@ fn log_deeplink(line: &str) {
     }
 }
 
+/// 把主窗口顶到最前：最小化 / 隐藏 / 被别的应用盖住 / 在别的 Space 都要能回来。
+///
+/// 顺序有讲究：`unminimize` 先解最小化（已最小化时 `set_focus` 不生效），
+/// `show` 让 Cmd+H 隐藏的窗口回到屏幕，`set_focus` 抢前台并切到它所在的 Space。
+/// 任一失败都只落日志，不影响深链后续处理。
+fn bring_window_to_front(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let Some(win) = app.get_webview_window("main") else {
+        log_deeplink("front: 主窗口不存在（可能在关闭流程里），跳过");
+        return;
+    };
+    let _ = win.unminimize();
+    let _ = win.show();
+    match win.set_focus() {
+        Ok(()) => {}
+        Err(e) => log_deeplink(&format!("front: set_focus 失败 {e}")),
+    }
+}
+
 /// 前端（getCurrent / onOpenUrl / 校验结果）回传的日志行。
 #[tauri::command]
 fn deeplink_log(line: String) {
@@ -377,6 +396,18 @@ pub fn run() {
                 let urls: Vec<String> = event.urls().iter().map(|u| u.to_string()).collect();
                 log_deeplink(&format!("os-event {}", urls.join(" ")));
             });
+
+            // 深链到达 ⇒ 把窗口**顶到最前**（Kevin 2026-12-09：「浏览器里点 ppp 链接，弹播放器页面」）。
+            // macOS 的 `open ppp://` 对「已在运行但被浏览器盖住 / 被 Cmd+H 隐藏 / 最小化 / 在别的 Space」
+            // 这几种情形**不保证**激活窗口：它只是把 URL 投给已在跑的实例。所以自己动手：
+            // unminimize → show → set_focus，三连按顺序做（缺 show 时隐藏态窗口不会回来）。
+            {
+                // 注意：这里不引 `tauri::Manager`（`AppHandle::clone` 不需要它，多引会有 unused 警告）
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |_event| {
+                    bring_window_to_front(&handle);
+                });
+            }
 
             // 127.0.0.1 随机端口，启动即拿到 port（无竞态）
             let listener = std::net::TcpListener::bind("127.0.0.1:0")
