@@ -444,35 +444,48 @@ html[data-fullscreen="1"] .corner-tl {
   text-align: center;
 }
 
-/* 播放器右上「更多信息」入口（详情抽屉开关） */
+/* 播放器右上「更多信息」入口（详情抽屉开关）。
+   Kevin 2026-12-09：改成**视觉极弱化的一枚感叹号** —— 无边框、无底色、无文字，
+   常态几乎融进画面（opacity .22），悬停 / 键盘聚焦 / 抽屉已开时才提亮。 */
 .stage-info {
   position: absolute;
-  top: 12px;
-  right: 16px;
+  top: 8px;
+  right: 12px;
   z-index: 5;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--stage-veil);
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
   color: var(--text);
-  font-size: 12px;
+  opacity: 0.24;
+  /* 深色描边阴影：弱化到 .24 时，亮画面的白帧上也要看得见，同时不抢视线 */
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
   cursor: pointer;
+  transition: opacity 140ms ease, color 140ms ease;
 }
 
-.stage-info:hover {
-  border-color: var(--accent);
+.stage-info:hover,
+.stage-info:focus-visible {
+  opacity: 0.8;
+}
+
+.stage-info:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .stage-info[aria-expanded="true"] {
-  border-color: var(--accent);
+  opacity: 1;
   color: var(--accent-strong);
 }
 
 .stage-info svg {
+  display: block;
   width: 15px;
   height: 15px;
 }
@@ -1331,6 +1344,64 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
   white-space: nowrap;
   pointer-events: none;
   animation: toast-in 160ms ease;
+}
+
+/* 模式切换提示（普通 ⇄ 无痕 ⇄ 隐身，Kevin 2026-12-09）：画面正中的图标 toast。
+   停留时长与 `MODE_TOAST_MS`（1400ms）一致 —— 动画尾部自带淡出，组件在计时结束时卸载。
+   两个挂载点共用这一套视觉：播放器内（`.player`，元素全屏也可见）与非播放页的壳（`.shell`）。 */
+.mode-toast {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: var(--stage-veil);
+  color: var(--text);
+  pointer-events: none;
+  animation: mode-toast-inout 1400ms ease both;
+}
+
+/* 壳级提示：压在四角钮（40/41）与分区遮罩（38）之上，免得被它们盖住 */
+.shell-mode-toast {
+  z-index: 46;
+}
+
+/* 中央提示期间让开中央播放/暂停钮：两枚图标叠在同一处会互相压边（暂停态尤其明显）。
+   提示挂在壳上（见 Shell.tsx），所以用壳根上的 `data-mode-toast` 属性做跨树选择。 */
+.shell[data-mode-toast] .stage-center-btn {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mode-toast svg {
+  width: 52px;
+  height: 52px;
+  opacity: 0.92;
+}
+
+@keyframes mode-toast-inout {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.9);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  78% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
 }
 
 /* hidden 属性必须始终生效（画中画按钮在不支持的平台隐藏） */

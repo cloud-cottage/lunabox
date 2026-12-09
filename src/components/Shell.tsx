@@ -19,6 +19,7 @@ import {
   IconSource,
 } from "../icons";
 import Logo from "./Logo";
+import { ModeToast, useModeToast } from "./ModeToast";
 import { applyModeAction, getMode, subscribeMode, type ModeAction } from "../state/mode";
 import { useFullscreenChrome } from "../state/fullscreen";
 import {
@@ -57,6 +58,11 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   const mode = useSyncExternalStore(subscribeMode, getMode, getMode);
   const privacy = mode !== "normal";
+  /** 模式切换提示（Kevin 2026-12-09）：整窗中央的图标 toast，停留一会儿自动隐去。
+   *  **挂在壳上而不是播放器里** —— 进隐身态时播放页可能整体换成空态（播放器卸载），
+   *  挂在播放器里那一份会跟着消失（实测：普通→无痕有提示、进隐身零反馈）。
+   *  元素全屏（`.player` 成为全屏元素）时壳级叠加层看不到，那条路由 Tauri 窗口全屏兜住。 */
+  const modeToast = useModeToast();
   // 分区面板 / 分区筛选（纯内存 store，分类页与左下角分类钮共用一份）
   const panel = useSyncExternalStore(
     subscribeCategoryPanel,
@@ -169,7 +175,12 @@ export default function Shell({ children }: { children: ReactNode }) {
   const menuItems = privacy ? LOGO_MENU.slice(0, 1) : LOGO_MENU;
 
   return (
-    <div className="shell" data-mode={mode} data-privacy={privacy ? "on" : "off"}>
+    <div
+      className="shell"
+      data-mode={mode}
+      data-privacy={privacy ? "on" : "off"}
+      data-mode-toast={modeToast ?? undefined}
+    >
       {/* 左上：logo / 源管理 / 无痕切换（竖列三枚圆钮）+ logo 二级菜单 */}
       <div className="corner-tl" ref={clusterRef}>
         <Logo
@@ -243,6 +254,9 @@ export default function Shell({ children }: { children: ReactNode }) {
           <IconGrid />
         </button>
       </div>
+
+      {/* 模式切换提示：整窗中央（播放页就是播放窗口中央），1.4s 自动隐去 */}
+      <ModeToast mode={modeToast} className="shell-mode-toast" />
 
       <main className="main">{children}</main>
     </div>

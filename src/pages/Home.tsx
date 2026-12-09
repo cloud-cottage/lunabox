@@ -47,7 +47,12 @@ import {
 import { FIXTURES } from "../flags";
 import { subscribeMode } from "../state/mode";
 import { recordHistory } from "../state/library";
-import { IconChevronDown, IconChevronUp, IconInfo, IconRefresh } from "../icons";
+import {
+  IconChevronDown,
+  IconChevronUp,
+  IconPriorityHigh,
+  IconRefresh,
+} from "../icons";
 import Player, { type PlayerHandle } from "../components/Player/Player";
 import ThrottleRetry from "../components/ThrottleRetry";
 import DetailDrawer from "../components/DetailDrawer";
@@ -862,8 +867,7 @@ export default function Home() {
           title="更多信息"
           onClick={() => setDrawerOpen((o) => !o)}
         >
-          <IconInfo />
-          <span className="stage-info-label">更多信息</span>
+          <IconPriorityHigh />
         </button>
 
         <div className="stage-bottom">
