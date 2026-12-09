@@ -212,6 +212,23 @@ export default function Home() {
   const [restoreUrn, setRestoreUrn] = useState<string | null>(null);
 
   /**
+   * **新的 `?urn=` 必须重新钉住舞台**（Kevin 2026-12-09：分类页点卡片应播放新视频）。
+   *
+   * `overrideReleased` 是「用户导航过就解除覆盖」的闸：一旦选集 / 翻页置 true，
+   * 后续 `urnOverride` 就永久失效 —— 以前从分类页进播放会重挂 Home（闸自然归零），
+   * 加了常驻的分类覆层之后 Home 不再重挂，于是「点卡片 ⇒ URL 变了、画面还是上一个」。
+   * 判据用**查询串里的 urn 变了**（不是每次渲染）：只在换目标时重新钉住。
+   */
+  const lastOverrideRef = useRef(urnOverride);
+  useEffect(() => {
+    if (lastOverrideRef.current === urnOverride) return;
+    lastOverrideRef.current = urnOverride;
+    if (!urnOverride) return;
+    setOverrideReleased(false);
+    setRestoreUrn(null);
+  }, [urnOverride]);
+
+  /**
    * 三条取数（分区 / 详情 / 播放地址）共用的失败落点：
    * `failureText` 出可归因一行（命中 `FAILURE_ADVICE` 时人话主文案在最前），
    * 冷却秒从 `breakerRetryAt(peerId)` 同步读 —— 拿不到就整段省略，不编秒数；
@@ -305,6 +322,18 @@ export default function Home() {
       ? `${baseUrn}#${episode.id || episode.index}`
       : baseUrn
     : "";
+  /**
+   * **换作品 ⇒ 线路 / 分集下标归零**（Kevin 2026-12-09：分类页点卡片应播放新视频）。
+   *
+   * 以前从分类页进播放，`Home` 会重新挂载，下标天然是 0；加了分类覆层之后 Home 常驻，
+   * 上一个作品的 `lineIndex / epIndex` 会被带到新作品上（同一个作品内换集不该重置，
+   * 所以判据是**作品身份 `baseUrn`**，不是整串 urn）。
+   */
+  useEffect(() => {
+    setLineIndex(0);
+    setEpIndex(0);
+  }, [baseUrn]);
+
   const sourceName =
     sources.find((s) => s.peerId === item?.peerId)?.name ?? "未知源";
   /** 字幕变体（门 d'）：?subs=1 时给 <track> 挂自造 VTT；默认不挂 → CC disabled */
@@ -848,6 +877,8 @@ export default function Home() {
           ref={playerRef}
           stream={stream}
           streamFormat={runtimeMode ? activeStream?.format : undefined}
+          /* 媒体身份：urn 变就重挂媒体，即使两条内容返回了同一个 URL */
+          mediaKey={urn}
           urn={urn}
           title={item.title}
           demo={demo}

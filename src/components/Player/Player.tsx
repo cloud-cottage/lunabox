@@ -220,6 +220,15 @@ type Props = {
    * 缺省照旧（fixture 档零变化）。宿主负责状态闸，这里只透传给 VideoSurface。
    */
   demoAction?: { label: string; onClick: () => void };
+  /**
+   * 媒体身份（通常传当前 urn）：**换片/换集即换视频**的兜底闸。
+   *
+   * 装载 effect 只认 `stream` 字符串，两条不同内容若返回**同一个 URL**（同源同文件、
+   * 或代理缓存命中）就会被判成「没变」⇒ 标题翻了、画面还是上一个（Kevin 报
+   * 「分类页点卡片，home 应该播放新视频」）。带上 mediaKey 后，身份一变就重挂媒体。
+   * 缺省不传 ⇒ 行为与旧版逐字一致（Search / Library 等复用实例零变化）。
+   */
+  mediaKey?: string;
   /** 媒体致命错误回抛给宿主（宿主据此切回占位） */
   onMediaError?: (msg: string) => void;
   /** 播放位置回抛（舞台底部进度条用） */
@@ -257,6 +266,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     demo = false,
     demoHint = "",
     demoAction,
+    mediaKey,
     onMediaError,
     onProgress,
     onLockChange,
@@ -833,10 +843,12 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     };
   }, []);
 
-  // 经本地媒体流播放：**只随 `stream` 变**。
+  // 经本地媒体流播放：**随 `stream` 或媒体身份 `mediaKey` 变**。
   // 早期依赖 [stream, demo, playing] 会在播放态翻转（ended/pause）时销毁 hls →
   // hls.js 卸掉 src 并 load() → 媒体被 emptied（readyState 0、无报错、看起来「放了没反应」）。
   // 装载与播放态解耦：是否自动起播看 playingRef，不再进依赖。
+  // **为什么还要 mediaKey**：只认 `stream` 时，两条不同内容返回同一个 URL（同源同文件 /
+  // 代理缓存命中）就被判成「没变」⇒ 标题翻了画面还是上一个（Kevin 报「点卡片应播放新视频」）。
   useEffect(() => {
     if (!stream) {
       // 空流也要留痕：`'' → url → ''` 的身份翻转正是「反复 mount/destroy」的来源
@@ -1119,7 +1131,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       push("destroy");
       hls.destroy();
     };
-  }, [stream, streamFormat]);
+  }, [stream, streamFormat, mediaKey]);
 
   useImperativeHandle(
     ref,
