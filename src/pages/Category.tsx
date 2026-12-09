@@ -37,6 +37,8 @@ import ThrottleRetry from "../components/ThrottleRetry";
 import { subscribeMode } from "../state/mode";
 import PosterCard, { posterData } from "../components/PosterCard";
 import { useOpenItem } from "./useOpenItem";
+import { useRouter } from "../router";
+import { backToPlayerTarget, getLastPlay } from "../state/lastPlay";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -449,6 +451,7 @@ function CategoryGrid({
 }
 
 export default function Category() {
+  const { navigate } = useRouter();
   /** 可用源分栏：停用 / 删除的源、以及非隐藏态的 gray 源，都即时消失（全部不可用 → 空态） */
   const peers = BROWSE_PEERS.filter((p) => isSourceVisible(p.peerId));
   // 模式即时生效：切到隐藏态 → gray 源分栏出现；退出隐藏 → 立即消失（直连 subscribeMode）
@@ -523,6 +526,27 @@ export default function Category() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [panel.open]);
+
+  /**
+   * 主页面（本页 = 分类页）的 Esc = **退出主页面、回到播放窗口**（Kevin 2026-12-09）。
+   *  - 面板开着时先关面板（上一条 effect），这里只在面板关闭时接管 —— 一个键不做两件事；
+   *  - 落点 = 上一次在播放窗口看的那条（`state/lastPlay.ts`，纯内存）；没有记录或该源
+   *    已不可见（如退出隐藏态后的成人源）⇒ 落到播放窗口默认条目 `/?urn=`；
+   *  - 输入类焦点（本页暂没有，但别留给未来的搜索框）不劫持 Esc。
+   */
+  useEffect(() => {
+    if (panel.open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || el?.isContentEditable) return;
+      e.preventDefault();
+      navigate(backToPlayerTarget(getLastPlay(), isSourceVisible));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [panel.open, navigate]);
 
   // 离开分类页 → 面板收起（筛选保留：回来还是上次那个分区）
   useEffect(() => () => setCategoryPanel(false), []);

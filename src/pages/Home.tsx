@@ -46,6 +46,7 @@ import {
 } from "../state/sources";
 import { FIXTURES } from "../flags";
 import { subscribeMode } from "../state/mode";
+import { setLastPlay } from "../state/lastPlay";
 import { recordHistory } from "../state/library";
 import {
   IconChevronDown,
@@ -244,6 +245,16 @@ export default function Home() {
   const item = overrideItem ?? staged;
   /** 加载期兜底（runtime 档首帧 items 可能为空；fixture 档恒等于 item） */
   const baseItem = item ?? fixtureStageItems[0];
+
+  /**
+   * 主页面（分类页）按 Esc 要能回到「刚才那条」：这里把播放窗口当前目标记进纯内存 store
+   * （无痕 / 隐身天然不留痕）。只记非空目标 —— 取数中 / 空态的抖动不覆盖上一次。
+   */
+  const currentPeerId = item?.peerId ?? "";
+  useEffect(() => {
+    if (!detailTarget) return;
+    setLastPlay({ urn: detailTarget, peerId: currentPeerId });
+  }, [detailTarget, currentPeerId]);
 
   // 详情 = 舞台条目字段 + 分区线路/分集（fixture 档 = 内置详情；runtime 档 = `runtime.detail()`）
   const detail: PppDetail = runtimeMode
