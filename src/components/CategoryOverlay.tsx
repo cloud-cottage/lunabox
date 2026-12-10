@@ -14,6 +14,7 @@
  *     Esc、点 PiP、调用方 `setCategoryOverlay(false)`（例如选片后自动让位）。
  */
 import { useSyncExternalStore } from "react";
+import { useRouter } from "../router";
 import Home from "../pages/Home";
 import {
   isCategoryOverlayOpen,
@@ -21,12 +22,21 @@ import {
 } from "../state/overlay";
 
 export default function CategoryOverlay() {
+  const { path } = useRouter();
   const open = useSyncExternalStore(
     subscribeCategoryOverlay,
     isCategoryOverlayOpen,
     isCategoryOverlayOpen,
   );
-  if (!open) return null;
+  /**
+   * **只在 play 页面渲染**（Kevin 2026-12-09 修）：覆层开关是纯内存状态，离开播放页后它
+   * 仍然为 true，于是 `/sources` 等页面会被 z-index 70 的覆层压在下层（表现为「打开的页面被挡住」）。
+   * 覆层属于播放窗口，路径一离开 play 就不该存在。
+   */
+  const onPlayPath =
+    path === "/play" ||
+    (path === "/" && new URLSearchParams(window.location.search).has("urn"));
+  if (!open || !onPlayPath) return null;
   return (
     <div className="cat-overlay" data-testid="category-overlay">
       <Home embedded />

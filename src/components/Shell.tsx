@@ -10,32 +10,21 @@ import {
 } from "react";
 import { useRouter } from "../router";
 import { FOCUS_SEARCH_EVENT } from "../state/uiEvents";
-import { getLastPlay } from "../state/lastPlay";
-import {
-  isCategoryOverlayOpen,
-  setCategoryOverlay,
-} from "../state/overlay";
 import {
   IconBookmark,
   IconGear,
-  IconGrid,
   IconSearch,
 } from "../icons";
 import Logo from "./Logo";
 import { ModeToast, useModeToast } from "./ModeToast";
 import { applyModeAction, getMode, subscribeMode, type ModeAction } from "../state/mode";
 import { useFullscreenChrome } from "../state/fullscreen";
-import {
-  getCategoryPanel,
-  subscribeCategoryPanel,
-  toggleCategoryPanel,
-} from "../state/categoryPanel";
 
 /**
  * 壳：没有侧栏，导航是撒在屏幕四角的图标 ——
  *  左上 `.corner-tl`：只剩 LunaBox logo（单击开合二级菜单）；媒体源移到 home 页面右上角，
  *  无痕移到 select_mode 导轨（Kevin 2026-12-09）；
- *  左下 `.corner-bl`：分类 / 分区筛选（home 页面上开分区面板；play 页面上 = 开 home 覆层）；
+ *  左下角的分类钮已移除（分类入口 = 播放窗口导轨上的 btn_home）；
  *  右上 / 右下留给页面自己的控件（播放舞台的「更多信息」等）。
  * 窗口全屏时四角照常保留（它是唯一导航）；元素全屏时四角不在 `.player` 子树里，自然看不见。
  */
@@ -66,14 +55,6 @@ export default function Shell({ children }: { children: ReactNode }) {
    *  挂在播放器里那一份会跟着消失（实测：普通→无痕有提示、进隐身零反馈）。
    *  元素全屏（`.player` 成为全屏元素）时壳级叠加层看不到，那条路由 Tauri 窗口全屏兜住。 */
   const modeToast = useModeToast();
-  // 分区面板 / 分区筛选（纯内存 store，分类页与左下角分类钮共用一份）
-  const panel = useSyncExternalStore(
-    subscribeCategoryPanel,
-    getCategoryPanel,
-    getCategoryPanel,
-  );
-  const filtering = panel.filter !== null;
-
   const [menuOpen, setMenuOpen] = useState(false);
   /** 左上角簇：菜单与 logo 同簇，点簇内不算「点外面」 */
   const clusterRef = useRef<HTMLDivElement | null>(null);
@@ -169,30 +150,6 @@ export default function Shell({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  /**
-   * 分类入口（Kevin 2026-12-09 新版式）：
-   *  · **home 页面**（`/`）⇒ 开/关分区面板（分区筛选是 home 自己的事）；
-   *  · **play 页面**（`/play` 或带 `?urn=` 的 `/`）⇒ 开 home **覆层** = `select_mode`
-   *    （播放器留在后面继续播，左侧留 52px 窄条）；没在播就回 home 页；
-   *  · 其它页 ⇒ 跳 home。
-   */
-  /** play 页面的两种地址：`/play` 或带 `?urn=` 的老地址 `/` */
-  const isPlayPath = (p: string) =>
-    p === "/play" || (p === "/" && new URLSearchParams(window.location.search).has("urn"));
-
-  const onCategoryClick = () => {
-    if (path === "/") {
-      toggleCategoryPanel();
-      return;
-    }
-    if (isPlayPath(path)) {
-      if (getLastPlay()) setCategoryOverlay(!isCategoryOverlayOpen());
-      else navigate("/");
-      return;
-    }
-    navigate("/");
-  };
-
   const menuItems = privacy ? LOGO_MENU.slice(0, 1) : LOGO_MENU;
 
   return (
@@ -237,19 +194,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         ) : null}
       </div>
 
-      {/* 左下：分类（兼当前分区指示：筛选态 aria-pressed=true） */}
-      <div className="corner-bl">
-        <button
-          type="button"
-          className={`corner-btn${filtering ? " is-filtering" : ""}`}
-          data-testid="category-toggle"
-          aria-label="分类"
-          aria-pressed={filtering}
-          onClick={onCategoryClick}
-        >
-          <IconGrid />
-        </button>
-      </div>
+      {/* 左下角的分类钮已移除（Kevin 2026-12-09）：分类入口现在是播放窗口导轨上的 btn_home */}
 
       {/* 模式切换提示：整窗中央（播放页就是播放窗口中央），1.4s 自动隐去 */}
       <ModeToast mode={modeToast} className="shell-mode-toast" />

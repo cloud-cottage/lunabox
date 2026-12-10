@@ -379,8 +379,8 @@ html[data-fullscreen="1"] .corner-tl {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -393,8 +393,23 @@ html[data-fullscreen="1"] .corner-tl {
 }
 
 .page-close svg {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
+}
+
+/* home 右上角的两枚钮（媒体源在左、关闭在右），同一行、同一尺寸 */
+.home-tools {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.home-tools .page-close {
+  position: static;
 }
 
 .page-close:hover,
@@ -520,10 +535,10 @@ html[data-fullscreen="1"] .corner-tl {
    半按钮 15px + 半个 6px 间隙 = 21px，故上下两组各退 21px。 */
 .player-rail {
   position: absolute;
-  left: 10px;
+  left: 6px;
   top: 0;
   bottom: 0;
-  width: 30px;
+  width: 44px;
   z-index: 6;
   /* 容器本身不接事件：只在按钮上接，避免这条竖栏挡住画面点击 */
   pointer-events: none;
@@ -544,7 +559,8 @@ html[data-fullscreen="1"] .corner-tl {
 }
 
 .rail-above {
-  bottom: calc(50% + 21px);
+  /* 半按钮 22px + 半个 6px 间隙 */
+  bottom: calc(50% + 25px);
 }
 
 .rail-home {
@@ -553,7 +569,7 @@ html[data-fullscreen="1"] .corner-tl {
 }
 
 .rail-below {
-  top: calc(50% + 21px);
+  top: calc(50% + 25px);
 }
 
 /* 画中画（分类覆层 = select_mode）时**保留导轨**：覆层左侧让出一条，按钮就留在这条里 */
@@ -562,8 +578,9 @@ html[data-fullscreen="1"] .corner-tl {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  /* 与左下角 home 圆钮同尺寸（Kevin 2026-12-09：导轨图标要一样大） */
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -577,8 +594,8 @@ html[data-fullscreen="1"] .corner-tl {
 }
 
 .rail-btn svg {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
 }
 
 .rail-btn:hover,
@@ -3889,10 +3906,7 @@ button.card:hover {
 /* ── home 顶栏（搜索 + 媒体源入口）─────────────────────────────────────────────
    Kevin 2026-12-09：搜索并入 home（就地搜，不跳页），媒体源入口从左上角簇搬到 home 右上角。 */
 
-/* 媒体源入口：home 右上角（样式沿用页面关钮那一族，位置同右缘 12px） */
-.home-sources {
-  right: 12px;
-}
+/* 媒体源入口：home 右上角、关闭钮左侧（样式沿用页面关钮那一族） */
 
 /* 嵌进 home 的搜索页：不再自带页面留白 / 上限宽度，只当 home 的一段 */
 .page-search.search-embedded {
