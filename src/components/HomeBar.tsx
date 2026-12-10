@@ -14,12 +14,21 @@ import { useRouter } from "../router";
 import { IconClose, IconGear, IconSource } from "../icons";
 import { backToPlayerTarget, getLastPlay } from "../state/lastPlay";
 import { isSourceVisible } from "../state/sources";
+import { isCategoryOverlayOpen, setCategoryOverlay } from "../state/overlay";
 
 export default function HomeBar() {
   const { navigate } = useRouter();
 
   const closeHome = () => {
-    // 关闭 home = 回播放窗口那一条；裸 `/` 会被路由当 home，所以必须带 `?urn=`
+    /**
+     * select_mode（home 覆层浮在播放窗口上）时「关闭」= 收回覆层：
+     * 此时 URL 本来就是 `?urn=…`，再 navigate 同一个地址是**空操作**（Kevin 报的「点了没反应」）。
+     */
+    if (isCategoryOverlayOpen()) {
+      setCategoryOverlay(false);
+      return;
+    }
+    // 独立 home 页：回播放窗口那一条；裸 `/` 会被路由当 home，所以必须带 `?urn=`
     navigate(backToPlayerTarget(getLastPlay(), isSourceVisible));
   };
 

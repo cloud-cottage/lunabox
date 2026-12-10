@@ -66,6 +66,19 @@
 
 ### Added
 
+- **全局 `Esc` = 关掉最上层的那一页**（Kevin 2026-12-09）：优先级
+  `home 覆层（select_mode）→ 子页面（/sources /settings /library）→ home 页`；
+  play 页**不拦**，交回播放器（`Esc` = 退全屏，仍由 `Player/keymap` 处理）。
+  有打开的弹层（分集面板 / 右键菜单 / 范围弹层 / 合并源选择 / logo 菜单 / 抽屉，判据是
+  可见的 `[role=dialog]` `[role=menu]`）时先让给弹层，不会顺手把整页关掉。
+
+### Fixed
+
+- **home 右上角关闭钮点了没反应**：`select_mode` 下 home 是覆层，URL 本来就是 `?urn=…`，
+  再 `navigate` 同一地址是空操作。现在关闭钮先判覆层：**覆层开着 ⇒ 收回覆层**，否则才回播放窗口那一条。
+
+### Added
+
 - **页面重命名与两大模式**（Kevin 2026-12-09 定稿）：
   原「分类页」= **home 页面**（路由 `/`），原「播放器页」= **play 页面**（路由 `/play`；
   `/?urn=…` 作为老地址兼容仍直接进播放窗口）。`/category`、`/search` 两个地址**删除**

@@ -16,6 +16,9 @@ import { ensureSeeded, loadSources } from "./state/sources";
 import { ensureFirstRunDemo } from "./state/first-run";
 import { requestAdultConsent } from "./state/adult";
 import { setImportFocus } from "./state/importFocus";
+import { isCategoryOverlayOpen, setCategoryOverlay } from "./state/overlay";
+import { backToPlayerTarget, getLastPlay } from "./state/lastPlay";
+import { isSourceVisible } from "./state/sources";
 import { appLog } from "./state/appLog";
 import AdultConsentHost from "./components/AdultConsent";
 import FirstRunNoticeHost from "./components/FirstRunNotice";
@@ -50,6 +53,50 @@ const KNOWN_ROUTES = ["/", "/play", "/library", "/sources", "/settings"];
 function Routes() {
   const { path, navigate } = useRouter();
   const hasUrn = new URLSearchParams(window.location.search).has("urn");
+
+  /**
+   * **全局 ESC**（Kevin 2026-12-09）：关掉「当前最上层的那个页面」，没有页面可关时才轮到播放器
+   * （播放页在 play_mode 下按 ESC = 退全屏，那条由 `Player/keymap` 处理，这里不拦）。
+   *
+   * 优先级（从最上层往下）：
+   *   1. home 覆层（select_mode）⇒ 收回覆层，回到播放窗口；
+   *   2. 子页面（`/sources` `/settings` `/library`）⇒ 回上一层（有历史就 back，否则回 home）；
+   *   3. home 页（`/`）⇒ 有上次播放就回播放窗口那一条，否则什么也不做；
+   *   4. play 页 ⇒ **不拦**，交给播放器（ESC = 退全屏）。
+   * 命中 1~3 时 `preventDefault + stopPropagation`，避免播放器 keymap 同一按键再动作一次。
+   */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.metaKey || e.ctrlKey || e.altKey) return;
+      // 有打开的弹层（分集面板 / 右键菜单 / 范围弹层 / 合并源选择 / logo 菜单 / 抽屉）
+      // ⇒ ESC 先归它们（各自已有自己的处理），别在它们身上顺手关掉整页。
+      const dialog = Array.from(
+        document.querySelectorAll("[role=dialog], [role=menu], .logo-menu"),
+      ).find((el) => (el as HTMLElement).offsetParent !== null);
+      if (dialog) return;
+
+      if (isCategoryOverlayOpen()) {
+        e.preventDefault();
+        e.stopPropagation();
+        setCategoryOverlay(false);
+        return;
+      }
+      const onPlay = path === "/play" || (path === "/" && hasUrn);
+      if (onPlay) return; // 交给播放器：ESC = 退全屏
+
+      e.preventDefault();
+      e.stopPropagation();
+      if (path === "/") {
+        if (getLastPlay()) navigate(backToPlayerTarget(getLastPlay(), isSourceVisible));
+        return;
+      }
+      // 子页面：能回退就回退（保留来路），否则回 home
+      if (window.history.length > 1) window.history.back();
+      else navigate("/");
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [path, navigate, hasUrn]);
 
   useEffect(() => {
     if (!KNOWN_ROUTES.includes(path)) {
