@@ -397,7 +397,7 @@ html[data-fullscreen="1"] .corner-tl {
   height: 22px;
 }
 
-/* home 右上角的两枚钮（媒体源在左、关闭在右），同一行、同一尺寸 */
+/* home 的角钮组：左上（设置 + 媒体源）/ 右上（关闭），同一行、同一尺寸 */
 .home-tools {
   position: fixed;
   top: 12px;
@@ -406,6 +406,12 @@ html[data-fullscreen="1"] .corner-tl {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+/* 左上组从 68px 起：左上角 logo 簇右缘 56px，留 12px 间距不与之相交 */
+.home-tools-left {
+  left: calc(var(--left-gutter) + 16px);
+  right: auto;
 }
 
 .home-tools .page-close {

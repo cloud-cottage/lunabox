@@ -1,6 +1,6 @@
 [package]
 name = "flowplayer"
-version = "1.0.33"
+version = "1.0.34"
 description = "流播 LunaBox — 空壳聚合播放器（PPP L0/L1 + 本地媒体代理）"
 edition = "2021"
 license = "AGPL-3.0-only"

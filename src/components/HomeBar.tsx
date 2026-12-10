@@ -2,17 +2,16 @@
 // Copyright (C) 2026 流播 LunaBox contributors
 
 /**
- * home 页右上角的两枚圆钮（Kevin 2026-12-09）：**媒体源（左） + 关闭（右）**。
- *
- * 版式口径：home 也是「可以进出的页面」，所以右上角保留关闭钮 ——
- * 关闭 = 回播放窗口那一条（`backToPlayerTarget`，恒带 `?urn=`）；
- * 媒体源入口放在关闭钮**左侧**。两枚与导轨按钮同一族（圆形 / 常态弱化），比页面关钮大一档。
+ * home 页的角钮（Kevin 2026-12-09 二次调整）：
+ *   · **左上**（避让 logo 之后 x=68 起）：设置 + 媒体源，两枚并排；
+ *   · **右上**：关闭（回播放窗口那一条，`backToPlayerTarget`，恒带 `?urn=`）。
+ * 全部与导轨按钮同一族（圆形 / 常态弱化 / 40px），位置由 `.home-tools-*` 常量控制。
  *
  * 搜索不在这里做：home 直接把 `<SearchPage embedded />` 嵌在页面顶部
  * （自带搜索框 / 范围三档 / 历史 / 合并卡），「就地搜」因此不需要第二套实现。
  */
 import { useRouter } from "../router";
-import { IconClose, IconSource } from "../icons";
+import { IconClose, IconGear, IconSource } from "../icons";
 import { backToPlayerTarget, getLastPlay } from "../state/lastPlay";
 import { isSourceVisible } from "../state/sources";
 
@@ -25,18 +24,34 @@ export default function HomeBar() {
   };
 
   return (
-    <div className="home-tools" data-testid="home-tools">
-      <button
-        type="button"
-        className="page-close home-sources"
-        data-testid="home-sources"
-        aria-label="媒体源管理"
-        title="媒体源管理"
-        onClick={() => navigate("/sources")}
-      >
-        <IconSource />
-      </button>
-      <button
+    <>
+      {/* 左上：设置 + 媒体源（避开左上角 logo：簇右缘 56px，这里从 68px 起） */}
+      <div className="home-tools home-tools-left" data-testid="home-tools-left">
+        <button
+          type="button"
+          className="page-close"
+          data-testid="home-settings"
+          aria-label="设置"
+          title="设置"
+          onClick={() => navigate("/settings")}
+        >
+          <IconGear />
+        </button>
+        <button
+          type="button"
+          className="page-close home-sources"
+          data-testid="home-sources"
+          aria-label="媒体源管理"
+          title="媒体源管理"
+          onClick={() => navigate("/sources")}
+        >
+          <IconSource />
+        </button>
+      </div>
+
+      {/* 右上：关闭（回播放窗口那一条） */}
+      <div className="home-tools" data-testid="home-tools">
+        <button
         type="button"
         className="page-close"
         data-testid="home-close"
@@ -44,8 +59,9 @@ export default function HomeBar() {
         title="关闭 home（回播放窗口）"
         onClick={closeHome}
       >
-        <IconClose />
-      </button>
-    </div>
+          <IconClose />
+        </button>
+      </div>
+    </>
   );
 }
