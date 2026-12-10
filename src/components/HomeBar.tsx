@@ -3,7 +3,7 @@
 
 /**
  * home 页的角钮（Kevin 2026-12-09 二次调整）：
- *   · **左上**（避让 logo 之后 x=68 起）：设置 + 媒体源，两枚并排；
+ *   · **左上**（避让 logo 之后 x=68 起）：媒体源 + 设置，两枚并排（媒体源在左）；
  *   · **右上**：关闭（回播放窗口那一条，`backToPlayerTarget`，恒带 `?urn=`）。
  * 全部与导轨按钮同一族（圆形 / 常态弱化 / 40px），位置由 `.home-tools-*` 常量控制。
  *
@@ -25,18 +25,8 @@ export default function HomeBar() {
 
   return (
     <>
-      {/* 左上：设置 + 媒体源（避开左上角 logo：簇右缘 56px，这里从 68px 起） */}
+      {/* 左上：媒体源 + 设置（避开左上角 logo：簇右缘 56px，这里从 68px 起） */}
       <div className="home-tools home-tools-left" data-testid="home-tools-left">
-        <button
-          type="button"
-          className="page-close"
-          data-testid="home-settings"
-          aria-label="设置"
-          title="设置"
-          onClick={() => navigate("/settings")}
-        >
-          <IconGear />
-        </button>
         <button
           type="button"
           className="page-close home-sources"
@@ -46,6 +36,16 @@ export default function HomeBar() {
           onClick={() => navigate("/sources")}
         >
           <IconSource />
+        </button>
+        <button
+          type="button"
+          className="page-close"
+          data-testid="home-settings"
+          aria-label="设置"
+          title="设置"
+          onClick={() => navigate("/settings")}
+        >
+          <IconGear />
         </button>
       </div>
 

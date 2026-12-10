@@ -667,6 +667,9 @@ export default function Search({ embedded = false }: { embedded?: boolean } = {}
     );
   }
 
+  // 嵌在 home 里且一个可搜源都没有：home 自己会说明（空态文案不同），这里不出整页空态
+  if (embedded && noSources) return null;
+
   return (
     <div
       className={`page page-search${embedded ? " search-embedded" : ""}`}

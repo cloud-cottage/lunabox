@@ -11,6 +11,7 @@ import {
 } from "react";
 import {
   BROWSE_PEERS,
+  listLivePeers,
   breakerRetryAt,
   fetchCategories,
   fetchCategoryGrid,
@@ -30,7 +31,7 @@ import {
   setCategoryPanel,
   subscribeCategoryPanel,
 } from "../state/categoryPanel";
-import { isSourceVisible } from "../state/sources";
+import { availableSources, isSourceVisible, subscribeSources } from "../state/sources";
 import { FIXTURES } from "../flags";
 import EmptySources from "../components/EmptySources";
 import ThrottleRetry from "../components/ThrottleRetry";
@@ -471,6 +472,34 @@ export default function Category({ embedded = false }: { embedded?: boolean } = 
   // 模式即时生效：切到隐藏态 → gray 源分栏出现；退出隐藏 → 立即消失（直连 subscribeMode）
   const [, setTick] = useState(0);
   useEffect(() => subscribeMode(() => setTick((n) => n + 1)), []);
+  /**
+   * **订阅源变化**（Kevin 2026-12-09 修「home 一直提示还没导入任何源」）：
+   * `BROWSE_PEERS` 要等 runtime 把导入的源登记进来才有内容，而 home 现在就是启动页，
+   * 首帧常常早于登记完成；以前有个「裸 `/` → 重定向 `/category`」的跳转多一次挂载把时间错开，
+   * 跳转取消后这个空态就**卡住不刷新**了 —— 订阅源变化，源一到立刻重渲染。
+   */
+  useEffect(() => subscribeSources(() => setTick((n) => n + 1)), []);
+
+  /**
+   * 空源兜底：`BROWSE_PEERS` 要等 runtime 初始化时才把导入的源登记进来，
+   * 而 runtime 是**懒**建的 —— 冷启动直接落在 home（现在没有那个 `/category` 跳转了）
+   * 就不会有任何取数触发它，于是首页永远空。这里主动问一次活源集合，
+   * 拿到就 setTick 重渲染（`listLivePeers` 只是触发登记，结果不直接落进本页）。
+   */
+  useEffect(() => {
+    if (peers.length > 0) return;
+    let alive = true;
+    listLivePeers()
+      .then((ids) => {
+        if (alive && ids.length > 0) setTick((n) => n + 1);
+      })
+      .catch(() => {
+        /* 取不到就保持空态：下面的「正在载入 / 没有源」两分支会给出下一步 */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [peers.length]);
   // 生产档首帧 BROWSE_PEERS 可能还是空的（导入的源要等 runtime 恢复才登记）
   const [picked, setPicked] = useState(BROWSE_PEERS[0]?.peerId ?? "");
   const peerId = peers.some((p) => p.peerId === picked)
@@ -612,7 +641,14 @@ export default function Category({ embedded = false }: { embedded?: boolean } = 
 
       {/* 生产档（FIXTURES=false）一个演示源都没有：无源 = 整页空状态（标题 + 说明 + 去导入）。
           QA 档保留原来的单行提示，行为与开关引入前逐字一致。 */}
-      {peers.length === 0 && !FIXTURES ? (
+      {/* 源已导入但 runtime 还没登记（BROWSE_PEERS 尚空）⇒ 说「正在载入」，别误报「没有源」 */}
+      {peers.length === 0 && !FIXTURES && availableSources().length > 0 ? (
+        <p className="res-state" data-testid="category-loading">
+          正在载入已导入的源…
+        </p>
+      ) : null}
+
+      {peers.length === 0 && !FIXTURES && availableSources().length === 0 ? (
         <EmptySources
           testId="category-empty"
           title="还没有导入任何源"
