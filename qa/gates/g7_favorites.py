@@ -20,7 +20,7 @@
       切换走浏览器 keydown 兜底（Shell.tsx），不依赖 Tauri 全局热键，
       断言完立刻退回普通态，不把状态残留带给后续步骤 / 后续门。
     * **选择器先探到再用**：more-info / fav-toggle / fav-remove-0 / src-row / scope-* /
-      page-category 一律 require()，探不到 → SKIP + DOM 片段前 200 字，不抛异常崩门。
+      page-home 一律 require()，探不到 → SKIP + DOM 片段前 200 字，不抛异常崩门。
 
 数据事实：
     首页舞台第 1 条 urn = ppp://demo-peer-local/item-1（src/fixtures/ppp-view.ts makeItem(1)）；
@@ -142,8 +142,8 @@ def main() -> int:
         storage_reset(c)  # 清 flow.*（模式是纯内存，重载后必回普通态）
 
         # ---- 0) 独立子项：普通态 gray 源不可见、safe 源恒在（与后面的多源门分开） ----
-        c.navigate(a.base + "/category")
-        require(c, "[data-testid=page-category]", 6, "分类页")
+        c.navigate(a.base + "/")
+        require(c, "[data-testid=page-home]", 6, "分类页")
         tabs_off = category_tabs(c)
         if "peer-demo-a" not in tabs_off:
             problems.append(f"普通态：/category 分栏={tabs_off}（期望含 peer-demo-a）")
@@ -212,7 +212,7 @@ def main() -> int:
             problems.append(f"demo-a 行 data-enabled={enabled!r}（期望 0）")
 
         # ---- 5) /search 范围只剩 demo-b ----
-        c.navigate(a.base + "/search")
+        c.navigate(a.base + "/")
         require(c, "[data-testid=scope-toggle]", 6, "搜索页范围按钮")
         c.click_selector("[data-testid=scope-toggle]")
         require(c, "[data-testid=scope-pop]", 5, "范围弹层")
@@ -221,19 +221,19 @@ def main() -> int:
             problems.append(f"/search 范围源={peer_list!r}（期望只有 scope-peer-demo-b）")
 
         # ---- 6) /category 分栏只剩 demo-b ----
-        c.navigate(a.base + "/category")
-        require(c, "[data-testid=page-category]", 6, "分类页")
+        c.navigate(a.base + "/")
+        require(c, "[data-testid=page-home]", 6, "分类页")
         tab_list = category_tabs(c)
         if tab_list != ["peer-demo-b"]:
             problems.append(f"/category 分栏={tab_list!r}（期望只有 peer-demo-b）")
         data_peer = c.eval(
-            "(function(){var p=document.querySelector('[data-testid=page-category]');"
+            "(function(){var p=document.querySelector('[data-testid=page-home]');"
             "return p?p.getAttribute('data-peer'):null;})()"
         )
 
         # ---- 7) gray 源按状态显隐：普通 / 无痕不可见 → 放行态可见 ----
-        c.navigate(a.base + "/category")
-        require(c, "[data-testid=page-category]", 6, "分类页")
+        c.navigate(a.base + "/")
+        require(c, "[data-testid=page-home]", 6, "分类页")
         tabs_normal = category_tabs(c)
         if GRAY_PEER in tabs_normal:
             problems.append(f"普通态：分栏含 {GRAY_PEER}={tabs_normal}（应不可见）")

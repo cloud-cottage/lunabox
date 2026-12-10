@@ -4,7 +4,7 @@
 /**
  * 分类覆层（Kevin 2026-12-09，D 版「画中画缩角」）。
  *
- * 播放窗口里点左下角主图标 ⇒ 本层盖住整页，`<Category embedded />` 铺满；
+ * 播放窗口里点左下角主图标 ⇒ 本层盖住整页，`<Home embedded />` 铺满；
  * 播放器由 CSS 缩成右下角 PiP 继续播（音量降到设置里的 `bgVolume` 比例）。
  *
  * 三件事归这里管：
@@ -14,7 +14,7 @@
  *     Esc、点 PiP、调用方 `setCategoryOverlay(false)`（例如选片后自动让位）。
  */
 import { useSyncExternalStore } from "react";
-import Category from "../pages/Category";
+import Home from "../pages/Home";
 import {
   isCategoryOverlayOpen,
   subscribeCategoryOverlay,
@@ -29,7 +29,7 @@ export default function CategoryOverlay() {
   if (!open) return null;
   return (
     <div className="cat-overlay" data-testid="category-overlay">
-      <Category embedded />
+      <Home embedded />
     </div>
   );
 }

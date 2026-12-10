@@ -257,7 +257,7 @@ function HistTab({
         testId="hist-empty"
         text="还没有观看记录"
         actionLabel="去分类逛逛"
-        onAction={() => navigate("/category")}
+        onAction={() => navigate("/")}
       />
     );
   }

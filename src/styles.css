@@ -511,20 +511,52 @@ html[data-fullscreen="1"] .corner-tl {
    - 视觉弱化：常态 opacity .38，悬停 / 聚焦 .92（Kevin：先弱一档，真机再调）；
    - 在 `.player` 子树内 ⇒ 元素全屏也看得见；显隐由 `[data-fs-reveal]` 统一管；
    - 画中画（分类覆层）时整条隐藏：PiP 只有 190px 宽，塞不下。 */
+/* ── 左侧导轨（Kevin 2026-12-09 定稿）─────────────────────────────────────────
+   定位原点 = **播放画面的垂直中线**，锚点按钮是 `btn_home`（它骑在中线上）。
+   三组各自绝对定位，所以中间那组「不显示时上方按钮自然下落补位」是 CSS 自动的：
+     `.rail-above`  底边贴中线（内容往上长：btn_last → btn_view_status? → btn_list_status）
+     `.rail-home`   垂直居中（btn_home）
+     `.rail-below`  顶边贴中线（btn_next）
+   半按钮 15px + 半个 6px 间隙 = 21px，故上下两组各退 21px。 */
 .player-rail {
   position: absolute;
   left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
+  top: 0;
+  bottom: 0;
+  width: 30px;
   z-index: 6;
+  /* 容器本身不接事件：只在按钮上接，避免这条竖栏挡住画面点击 */
+  pointer-events: none;
+  transition: opacity 160ms ease, visibility 160ms ease;
+}
+
+.rail-above,
+.rail-home,
+.rail-below {
+  position: absolute;
+  left: 0;
+  right: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  transition: opacity 160ms ease, visibility 160ms ease;
+  pointer-events: auto;
 }
 
-/* 画中画（分类覆层）时**保留导轨**：覆层左侧让出一条，按钮就留在这条里（Kevin 2026-12-09） */
+.rail-above {
+  bottom: calc(50% + 21px);
+}
+
+.rail-home {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.rail-below {
+  top: calc(50% + 21px);
+}
+
+/* 画中画（分类覆层 = select_mode）时**保留导轨**：覆层左侧让出一条，按钮就留在这条里 */
 
 .rail-btn {
   display: inline-flex;
@@ -3852,4 +3884,24 @@ button.card:hover {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+}
+
+/* ── home 顶栏（搜索 + 媒体源入口）─────────────────────────────────────────────
+   Kevin 2026-12-09：搜索并入 home（就地搜，不跳页），媒体源入口从左上角簇搬到 home 右上角。 */
+
+/* 媒体源入口：home 右上角（样式沿用页面关钮那一族，位置同右缘 12px） */
+.home-sources {
+  right: 12px;
+}
+
+/* 嵌进 home 的搜索页：不再自带页面留白 / 上限宽度，只当 home 的一段 */
+.page-search.search-embedded {
+  padding: 0 0 10px;
+  max-width: none;
+}
+
+/* 有检索词 ⇒ home 自己的分类块整体让位（标记由 SearchPage 打在 <html> 上） */
+html[data-searching="1"] .page-home > *:not(.search-embedded),
+html[data-searching="1"] [data-testid=page-home] > *:not(.search-embedded) {
+  display: none;
 }

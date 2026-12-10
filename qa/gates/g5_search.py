@@ -114,7 +114,7 @@ def main() -> int:
             "localStorage.setItem(%s, %s);"
             % (json.dumps(HIST_KEY), json.dumps(json.dumps(hist, ensure_ascii=False)))
         )
-        c.navigate(a.base + "/search")
+        c.navigate(a.base + "/")
         require(c, "[data-testid=hist-list]", 6, "历史列表")
         require(c, "[data-testid=hist-list] .hist-chip", 6, "历史词条 chip")
         chips = c.eval(
@@ -185,7 +185,7 @@ def main() -> int:
         click_testid(c, "scope-close", "关闭范围弹层")
 
         # ---- 3) 综合合并卡 badge = 「2 个来源」 ----
-        c.navigate(a.base + "/search?q=" + quote("示例剧集"))
+        c.navigate(a.base + "/?q=" + quote("示例剧集"))
         require(c, "[data-testid=grid-all]", 10, "综合结果网格")
         require(c, "[data-testid=grid-all] .card", 10, "综合首栏合并卡")
         require(c, "[data-testid=grid-all] [data-testid=card-badge]", 8, "合并卡来源 badge")

@@ -148,7 +148,7 @@ function unreachableUpstream(raw: string): string | undefined {
   return FIXTURES && loopback ? undefined : host;
 }
 
-export default function Search() {
+export default function Search({ embedded = false }: { embedded?: boolean } = {}) {
   const { query, navigate } = useRouter();
   const routeQ = query.get("q") ?? "";
   /** 当前可用的可搜源：活源集合（`listLivePeers()`，M2d）到位后以它为准 */
@@ -193,6 +193,15 @@ export default function Search() {
   const [playFail, setPlayFail] = useState(false);
 
   const term = routeQ.trim();
+
+  // 嵌入式（home 页内搜索）：有检索词时给 <html> 打个标记，home 的内容块整体让位
+  useEffect(() => {
+    if (!embedded) return;
+    document.documentElement.dataset.searching = term ? "1" : "0";
+    return () => {
+      delete document.documentElement.dataset.searching;
+    };
+  }, [embedded, term]);
   const scopeKey = `${scope.mode}:${[...scope.peerIds].sort().join(",")}`;
   /** 当前这轮搜索的标识：term / 范围档位 / 同词重搜，任一变化即换轮 */
   const runKey = `${term}|${scopeKey}|${rerun}`;
@@ -425,7 +434,8 @@ export default function Search() {
       setRerun((n) => n + 1);
       return;
     }
-    navigate(`/search?q=${encodeURIComponent(next)}`, { replace: true });
+    // 搜索已并入 home：检索词写在 `/` 的 query 上（路径仍是 home，不跳页）
+    navigate(`/?q=${encodeURIComponent(next)}`, { replace: true });
   };
 
   const applyMode = (mode: ScopeMode) => {
@@ -659,12 +669,13 @@ export default function Search() {
 
   return (
     <div
-      className="page page-search"
+      className={`page page-search${embedded ? " search-embedded" : ""}`}
       data-testid="page-search"
+      data-embedded={embedded ? "1" : "0"}
       data-cols={cols}
     >
-      <PageClose label="关闭搜索" testId="search-close" />
-      <h1 className="page-title">搜索</h1>
+      {embedded ? null : <PageClose label="关闭搜索" testId="search-close" />}
+      {embedded ? null : <h1 className="page-title">搜索</h1>}
 
       <div className="search-bar">
         <form

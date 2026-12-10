@@ -6,9 +6,8 @@ import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { RouterProvider, useRouter } from "./router";
 import CategoryOverlay from "./components/CategoryOverlay";
 import Shell from "./components/Shell";
-import Home from "./pages/Home";
-import CategoryPage from "./pages/Category";
-import SearchPage from "./pages/Search";
+import HomePage from "./pages/Home";
+import Play from "./pages/Play";
 import LibraryPage from "./pages/Library";
 import SourcesPage, { PreviewModal } from "./pages/Sources";
 import SettingsPage from "./pages/Settings";
@@ -38,29 +37,28 @@ import {
   type ImportRow,
 } from "./deeplink";
 
-const KNOWN_ROUTES = [
-  "/",
-  "/category",
-  "/search",
-  "/library",
-  "/sources",
-  "/settings",
-];
+const KNOWN_ROUTES = ["/", "/play", "/library", "/sources", "/settings"];
 
+/**
+ * 路由表（Kevin 2026-12-09 定稿）：
+ *   `/`           = **home 页面**（原分类页）；带 `?urn=` 时兼容老地址、直接进播放窗口
+ *   `/play`       = **play 页面**（播放窗口）
+ *   `/library` `/sources` `/settings` = 其余页面
+ * 已删除：`/category`（分类页就是 home 了，旧地址一律回 `/`）、`/search`（搜索并入 home）；
+ * 未知路径 → `/`（replace，不留历史垃圾）。
+ */
 function Routes() {
   const { path, navigate } = useRouter();
+  const hasUrn = new URLSearchParams(window.location.search).has("urn");
 
-  // 未知路径 → 重定向分类页（replace，不留历史垃圾）
   useEffect(() => {
     if (!KNOWN_ROUTES.includes(path)) {
-      navigate("/category", { replace: true });
+      navigate("/", { replace: true });
     }
   }, [path, navigate]);
 
-  // 启动落点（flow.settings.startup，默认 /category）：
-  //  裸 `/`（无 `?urn=`）一律 replace 到启动页 —— 首页不再是启动页；
-  //  带 `?urn=` 的 `/` 是播放页，原样保留（点卡片跳播的落点）。
-  // applyStoredTheme 只在挂载时跑一次。
+  // 启动落点（flow.settings.startup，默认 home `/`）：只在**冷启动的首页**生效一次，
+  // 之后用户自己点去哪就是哪；带 `?urn=` 的 `/` 永远当播放窗口（深链/点卡片落点）。
   const bootRef = useRef(false);
   const startupRef = useRef<StartupPage | null>(null);
   useEffect(() => {
@@ -71,18 +69,16 @@ function Routes() {
     if (startupRef.current === null) startupRef.current = loadSettings().startup;
     if (path !== "/") return;
     if (new URLSearchParams(window.location.search).has("urn")) return;
-    navigate(startupRef.current === "/" ? "/category" : startupRef.current, {
-      replace: true,
-    });
+    if (startupRef.current === "/") return;
+    navigate(startupRef.current, { replace: true });
   }, [path, navigate]);
 
   switch (path) {
     case "/":
-      return <Home />;
-    case "/category":
-      return <CategoryPage />;
-    case "/search":
-      return <SearchPage />;
+      // 老地址兼容：`/?urn=…` 仍是播放窗口；裸 `/` 是 home
+      return hasUrn ? <Play /> : <HomePage />;
+    case "/play":
+      return <Play />;
     case "/library":
       return <LibraryPage />;
     case "/sources":

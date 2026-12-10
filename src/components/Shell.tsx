@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "../router";
+import { FOCUS_SEARCH_EVENT } from "../state/uiEvents";
 import { getLastPlay } from "../state/lastPlay";
 import {
   isCategoryOverlayOpen,
@@ -16,12 +17,9 @@ import {
 } from "../state/overlay";
 import {
   IconBookmark,
-  IconEye,
   IconGear,
   IconGrid,
-  IconMask,
   IconSearch,
-  IconSource,
 } from "../icons";
 import Logo from "./Logo";
 import { ModeToast, useModeToast } from "./ModeToast";
@@ -35,8 +33,9 @@ import {
 
 /**
  * 壳：没有侧栏，导航是撒在屏幕四角的图标 ——
- *  左上 `.corner-tl`：LunaBox logo（单击开合二级菜单）/ 媒体源管理 / 无痕切换；
- *  左下 `.corner-bl`：分类（在分类页开分区面板，别处点了先跳分类页）；
+ *  左上 `.corner-tl`：只剩 LunaBox logo（单击开合二级菜单）；媒体源移到 home 页面右上角，
+ *  无痕移到 select_mode 导轨（Kevin 2026-12-09）；
+ *  左下 `.corner-bl`：分类 / 分区筛选（home 页面上开分区面板；play 页面上 = 开 home 覆层）；
  *  右上 / 右下留给页面自己的控件（播放舞台的「更多信息」等）。
  * 窗口全屏时四角照常保留（它是唯一导航）；元素全屏时四角不在 `.player` 子树里，自然看不见。
  */
@@ -45,7 +44,6 @@ type MenuLink = { to: string; label: string; icon: typeof IconSearch };
 
 /** logo 二级菜单（隐私态只留「搜索」：设置与片库在隐私态不可见） */
 const LOGO_MENU: MenuLink[] = [
-  { to: "/search", label: "搜索", icon: IconSearch },
   { to: "/library", label: "我的片库", icon: IconBookmark },
   { to: "/settings", label: "设置", icon: IconGear },
 ];
@@ -56,7 +54,7 @@ function isActive(path: string, to: string): boolean {
 }
 
 /** ⌘K / Ctrl+K 落点：搜索页 + 聚焦输入框（Search.tsx 监听这个事件） */
-const FOCUS_SEARCH_EVENT = "flow:focus-search";
+
 
 export default function Shell({ children }: { children: ReactNode }) {
   const { path, navigate } = useRouter();
@@ -128,7 +126,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         pendingFocusRef.current = true;
-        navigate("/search");
+        navigate("/");
         setFocusSeq((n) => n + 1);
       }
     };
@@ -172,22 +170,27 @@ export default function Shell({ children }: { children: ReactNode }) {
   }, []);
 
   /**
-   * 左下角主图标（Kevin 2026-12-09）：
-   *  · 分类页本身 ⇒ 开/关分区面板；
-   *  · **播放窗口** ⇒ 开分类**覆层**（播放器缩成 PiP 继续播，URL 不变）；
-   *    —— 没在播（没有 lastPlay）时退回旧行为，跳 `/category` 独立页，避免出现空白 PiP；
-   *  · 其它页 ⇒ 跳 `/category`。
+   * 分类入口（Kevin 2026-12-09 新版式）：
+   *  · **home 页面**（`/`）⇒ 开/关分区面板（分区筛选是 home 自己的事）；
+   *  · **play 页面**（`/play` 或带 `?urn=` 的 `/`）⇒ 开 home **覆层** = `select_mode`
+   *    （播放器留在后面继续播，左侧留 52px 窄条）；没在播就回 home 页；
+   *  · 其它页 ⇒ 跳 home。
    */
+  /** play 页面的两种地址：`/play` 或带 `?urn=` 的老地址 `/` */
+  const isPlayPath = (p: string) =>
+    p === "/play" || (p === "/" && new URLSearchParams(window.location.search).has("urn"));
+
   const onCategoryClick = () => {
-    if (path === "/category") {
+    if (path === "/") {
       toggleCategoryPanel();
       return;
     }
-    if (path === "/" && getLastPlay()) {
-      setCategoryOverlay(!isCategoryOverlayOpen());
+    if (isPlayPath(path)) {
+      if (getLastPlay()) setCategoryOverlay(!isCategoryOverlayOpen());
+      else navigate("/");
       return;
     }
-    navigate("/category");
+    navigate("/");
   };
 
   const menuItems = privacy ? LOGO_MENU.slice(0, 1) : LOGO_MENU;
@@ -207,32 +210,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           onActivate={() => setMenuOpen((o) => !o)}
           onHidden={() => setMenuOpen(false)}
         />
-        <button
-          type="button"
-          className={`corner-btn${isActive(path, "/sources") ? " is-active" : ""}`}
-          aria-label="媒体源管理"
-          aria-current={isActive(path, "/sources") ? "page" : undefined}
-          onClick={() => {
-            setMenuOpen(false);
-            navigate("/sources");
-          }}
-        >
-          <IconSource />
-        </button>
-        <button
-          type="button"
-          className="corner-btn"
-          data-testid="mode-mask"
-          aria-label={privacy ? "退出无痕" : "无痕模式"}
-          title={privacy ? "退出无痕" : "无痕模式"}
-          aria-pressed={privacy}
-          onClick={() => {
-            // 切换无痕后菜单**不关**：隐私态菜单只剩「搜索」，让用户当场接着走
-            applyModeAction("incognito");
-          }}
-        >
-          {privacy ? <IconEye /> : <IconMask />}
-        </button>
+        {/* 媒体源入口已移到 home 页面右上角；无痕已移到 select_mode 导轨（Kevin 2026-12-09） */}
 
         {menuOpen ? (
           <div className="logo-menu" role="menu" aria-label="LunaBox 菜单">

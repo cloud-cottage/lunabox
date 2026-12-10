@@ -45,9 +45,8 @@ const AUTOPLAY_HINT = FIXTURES
  *  - 快捷键只展示不可改（Ctrl+Q / Ctrl+N 固定注册）。
  */
 
-const STARTUPS: { value: "/" | "/search" | "/category" | "/library"; label: string }[] = [
-  { value: "/category", label: "浏览" },
-  { value: "/search", label: "搜索" },
+const STARTUPS: { value: "/" | "/library" | "/sources"; label: string }[] = [
+  { value: "/", label: "home（浏览）" },
   { value: "/library", label: "我的片库" },
 ];
 

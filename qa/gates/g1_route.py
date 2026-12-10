@@ -34,8 +34,8 @@ EXIT = {"PASS": 0, "FAIL": 1, "SKIP": 2}
 # 2026-12-07「取消首页」后：裸 `/` 会重定向到启动页 `/category`，播放页要显式带 `?urn=`
 # 才能留在 `/`（见下方 START_LANDING / PLAY_PAGE 两段专项断言）。
 ROUTES = [
-    ("/category", ["[data-testid=page-category]"], ""),
-    ("/search", ["[data-testid=page-search]", "[data-testid=search-player]"], ""),
+    ("/", ["[data-testid=page-home]"], ""),
+    ("/", ["[data-testid=page-search]", "[data-testid=search-player]"], ""),
     ("/library", ["[data-testid=page-library]", "[data-testid=library-player]"], ""),
     ("/sources", ["[data-testid=page-sources]"], ""),
     ("/settings", ["[data-testid=page-settings]"], "设置"),
@@ -94,8 +94,8 @@ def main() -> int:
         c.navigate(a.base + "/")
         time.sleep(0.25)
         landing = c.eval("location.pathname")
-        if landing != "/category":
-            problems.append(f"裸 / 实际落在 {landing!r}（期望 /category）")
+        if landing != "/":
+            problems.append(f"裸 / 实际落在 {landing!r}（期望 / = home）")
         c.navigate(a.base + "/?urn=")
         time.sleep(0.25)
         play = cast(
@@ -111,8 +111,8 @@ def main() -> int:
                 f"/?urn= 未停留在播放页（path={play.get('path')!r} stage={play.get('stage')}）"
             )
 
-        # ⌘K → 跳搜索页并让搜索输入框拿到焦点（侧栏已取消，判据改为页面级）
-        c.navigate(a.base + "/category")
+        # ⌘K → 停在 home 并让就地搜索输入框拿到焦点（搜索已并入 home，不再有 /search 页）
+        c.navigate(a.base + "/")
         c.key("k", code="KeyK", vk=75, modifiers=4)
         time.sleep(0.45)
         km = cast(
@@ -126,10 +126,10 @@ def main() -> int:
             ),
         )
         active = f"{km.get('tag')}.{km.get('cls')}#{km.get('testid')}"
-        if km.get("path") != "/search" or km.get("testid") != "search-input":
+        if km.get("path") != "/" or km.get("testid") != "search-input":
             problems.append(
                 f"⌘K 后 path={km.get('path')!r} activeElement={active!r}"
-                "（期望 /search + data-testid=search-input）"
+                "（期望 / + data-testid=search-input，搜索已并入 home）"
                 f"DOM片段：{dom_snippet(c)}"
             )
 

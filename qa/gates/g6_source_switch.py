@@ -68,7 +68,7 @@ def main() -> int:
         storage_reset(c)
         # 多源门不再种开关：demo-b 本身是 safe 源（成人开关已删除；gray 源默认不可见）
 
-        c.navigate(a.base + "/category")
+        c.navigate(a.base + "/")
         require(c, "[data-testid=peer-demo-a]", 8, "demo-a 分栏")
         require(c, "[data-testid=peer-demo-b]", 8, "demo-b 分栏（safe 源，普通态恒在）")
         wait_for(

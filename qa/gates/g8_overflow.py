@@ -37,7 +37,7 @@ WIDTH = 375
 HEIGHT = 812
 POLL_S = 2.0  # 施加覆盖后等 innerWidth 稳定的最长时间
 # 2026-12-07「取消首页」：裸 `/` 会重定向到 `/category`，量溢出要显式带 `?urn=` 才是播放页
-ROUTES = ["/?urn=", "/category", "/search", "/library", "/sources", "/settings"]
+ROUTES = ["/?urn=", "/", "/", "/library", "/sources", "/settings"]
 
 MEASURE_JS = """(function () {
   return {

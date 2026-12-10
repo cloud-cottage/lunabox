@@ -36,7 +36,7 @@ export function saveGridCols(value: GridCols): void {
 export const SETTINGS_KEY = "flow.settings";
 
 /** 启动后打开（路由 path；未知值回落 `/category`，存量 `"/"` 归一成 `/category`） */
-export type StartupPage = "/" | "/search" | "/category" | "/library";
+export type StartupPage = "/" | "/library" | "/sources";
 export type ThemeMode = "dark" | "light";
 export type DataSourceMode = "fixture" | "runtime";
 
@@ -66,7 +66,7 @@ export type FlowSettings = {
 };
 
 export const DEFAULT_SETTINGS: FlowSettings = {
-  startup: "/category",
+  startup: "/",
   autoplay: true,
   rateMemory: true,
   rate: 1,
@@ -103,7 +103,7 @@ export function normalizeBrightness(v: unknown): number {
 }
 
 /* "/" 仍受理（老数据），但 loadSettings 一律归一成 "/category"；设置页只罗列其余三项。 */
-const STARTUPS: readonly string[] = ["/", "/search", "/category", "/library"];
+const STARTUPS: readonly string[] = ["/", "/library", "/sources"];
 
 function readStored(): Record<string, unknown> {
   try {
@@ -123,11 +123,12 @@ function readStored(): Record<string, unknown> {
  * 存量 `startup: "/"`（老首页启动）一律归一成 `/category`：升级后不再把首页当启动页。 */
 export function loadSettings(): FlowSettings {
   const r = readStored();
-  const stored =
-    typeof r.startup === "string" && STARTUPS.includes(r.startup)
-      ? (r.startup as StartupPage)
-      : DEFAULT_SETTINGS.startup;
-  const startup: StartupPage = stored === "/" ? "/category" : stored;
+  const raw = typeof r.startup === "string" ? r.startup : "";
+  // 存量的 `/category`（旧分类页）与 `/search`（搜索已并入 home）一律归一成 home `/`
+  const legacy = raw === "/category" || raw === "/search" ? "/" : raw;
+  const startup: StartupPage = STARTUPS.includes(legacy)
+    ? (legacy as StartupPage)
+    : DEFAULT_SETTINGS.startup;
   const dataSource: DataSourceMode =
     r.dataSource === "runtime" ? "runtime" : "fixture";
   const theme: ThemeMode = r.theme === "light" ? "light" : "dark";

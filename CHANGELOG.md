@@ -35,6 +35,24 @@
 
 ### Added
 
+- **页面重命名与两大模式**（Kevin 2026-12-09 定稿）：
+  原「分类页」= **home 页面**（路由 `/`），原「播放器页」= **play 页面**（路由 `/play`；
+  `/?urn=…` 作为老地址兼容仍直接进播放窗口）。`/category`、`/search` 两个地址**删除**
+  （未知路径一律 replace 回 `/`），启动页选项收敛为 home / 片库 / 源管理，存量值自动归一。
+  两个状态：**play_mode**（home 未打开 = 纯播放）、**select_mode**（home 已打开 = 覆层）。
+- **左侧导轨以画面垂直中线为原点**，锚点按钮改为 `btn_home`：三组绝对定位
+  （`.rail-above` 底边贴中线 / `.rail-home` 骑在中线 / `.rail-below` 顶边贴中线），
+  所以「某个按钮不显示时上方按钮下落补位」是 CSS 自动行为。
+  · play_mode 从上到下：`btn_last` → `btn_view_status`（仅 nature）→ `btn_list_status` → **`btn_home`** → `btn_next`
+  · select_mode 从上到下：`btn_incognito` → **`btn_home`**（关覆层回播放）
+- **home 页内就地搜索**：`<SearchPage embedded />` 嵌在 home 顶部（保留范围三档 / 历史 20 条 /
+  合并卡全部能力），检索词写在 `/?q=` 上、不跳页；有词时 `<html data-searching=1>` 让 home 的
+  分类块整体让位。原有 `/search` 页面不再单独存在。
+- **媒体源入口搬到 home 右上角**（原左上角簇里那枚删除）；无痕开关移到 select_mode 导轨，
+  左上角簇**只剩 logo**（单击仍开二级菜单）。
+
+### Added
+
 - **左侧 52px 窄条 = 全局页面版式**（Kevin 2026-12-09 定稿）：抽出 `--left-gutter: 52px`，
   分类覆层与 `.page`（源管理 / 搜索 / 片库 / 设置）共用同一值；页面内容从 `52 + 16 = 68px` 起
   （那 16px 用来避让左上角那簇圆钮 12+44=56）。以后新页面只要用 `.page` 就自动是这个口径。
