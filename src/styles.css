@@ -613,9 +613,10 @@ html[data-fullscreen="1"] .corner-tl {
   background: transparent;
   padding: 0;
   font-size: 12px;
-  color: var(--accent);
+  /* 小字用亮一档的 accent-strong：靛紫蓝在深底上当小字时 --accent 略暗 */
+  color: var(--accent-strong);
   cursor: pointer;
-  opacity: 0.9;
+  opacity: 0.95;
 }
 
 .pt-eps-link:hover,

@@ -16,8 +16,10 @@
   --surface-2: #232b38;
   --text: #e9edf4;
   --text-dim: #98a2b3;
-  --accent: #4f7df3;
-  --accent-strong: #6a94ff;
+  /* 强调色：靛紫蓝（Kevin 2026-12-09 定稿）—— 与 logo 金色互补，且刻意远离 PPP 的正蓝/宝蓝
+     （两仓不同品牌，不能撞色）。改这里就等于换全站主色（组件只引用变量）。 */
+  --accent: #7c86ff;
+  --accent-strong: #9aa2ff;
   --warn: #d9a441;
   --err: #e06c6c;
   --border: #2a323f;
@@ -58,8 +60,9 @@
   --surface-2: #e3e8f0;
   --text: #1a1f28;
   --text-dim: #5c6675;
-  --accent: #2f5bd0;
-  --accent-strong: #2449ad;
+  /* 浅色套：同一条靛紫蓝压深两档，保证浅底上的文字/描边对比度 */
+  --accent: #4a55c8;
+  --accent-strong: #3a44a8;
   --warn: #9a6b12;
   --err: #c23b3b;
   --border: #d5dbe5;
