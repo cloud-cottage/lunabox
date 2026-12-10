@@ -944,7 +944,7 @@ dependencies = [
 
 [[package]]
 name = "flowplayer"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "axum",
  "base64 0.21.7",
