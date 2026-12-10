@@ -229,3 +229,40 @@ export function IconMask({ className }: IconProps) {
 export function IconEye({ className }: IconProps) {
   return glyph("M600.5-379.5Q650-429 650-500t-49.5-120.5Q551-670 480-670t-120.5 49.5Q310-571 310-500t49.5 120.5Q409-330 480-330t120.5-49.5Zm-200-41Q368-453 368-500t32.5-79.5Q433-612 480-612t79.5 32.5Q592-547 592-500t-32.5 79.5Q527-388 480-388t-79.5-32.5ZM216-283Q98-366 40-500q58-134 176-217t264-83q146 0 264 83t176 217q-58 134-176 217t-264 83q-146 0-264-83Zm264-217Zm222.5 174.5Q804-391 857-500q-53-109-154.5-174.5T480-740q-121 0-222.5 65.5T102-500q54 109 155.5 174.5T480-260q121 0 222.5-65.5Z", className);
 }
+
+/* ---------------- 播放清单 / 视图 / 循环（Kevin 2026-12-09 播放窗口左侧导轨） ---------------- */
+
+/** 返回上一个播放（Material Symbols: `arrow_back`） */
+export function IconArrowBack({ className }: IconProps) {
+  return glyph("m313-440 224 224-57 56-320-320 320-320 57 56-224 224h487v80H313Z", className);
+}
+
+/** 自然播放列表（Material Symbols: `auto_awesome`） */
+export function IconListNature({ className }: IconProps) {
+  return glyph("m760-600-50-110-110-50 110-50 50-110 50 110 110 50-110 50-50 110Zm0 560-50-110-110-50 110-50 50-110 50 110 110 50-110 50-50 110ZM360-160 260-380 40-480l220-100 100-220 100 220 220 100-220 100-100 220Zm0-194 40-86 86-40-86-40-40-86-40 86-86 40 86 40 40 86Zm0-126Z", className);
+}
+
+/** 自选播放列表（Material Symbols: `bookmark_added`） */
+export function IconListCustom({ className }: IconProps) {
+  return glyph("M713-600 600-713l56-57 57 57 141-142 57 57-198 198ZM200-120v-640q0-33 23.5-56.5T280-840h240v80H280v518l200-86 200 86v-278h80v400L480-240 200-120Zm80-640h240-240Z", className);
+}
+
+/** 类视图（Material Symbols: `category`） */
+export function IconViewGenre({ className }: IconProps) {
+  return glyph("m260-520 220-360 220 360H260ZM700-80q-75 0-127.5-52.5T520-260q0-75 52.5-127.5T700-440q75 0 127.5 52.5T880-260q0 75-52.5 127.5T700-80Zm-580-20v-320h320v320H120Zm580-60q42 0 71-29t29-71q0-42-29-71t-71-29q-42 0-71 29t-29 71q0 42 29 71t71 29Zm-500-20h160v-160H200v160Zm202-420h156l-78-126-78 126Zm78 0ZM360-340Zm340 80Z", className);
+}
+
+/** 集视图（Material Symbols: `subscriptions`） */
+export function IconViewSeries({ className }: IconProps) {
+  return glyph("M160-80q-33 0-56.5-23.5T80-160v-400q0-33 23.5-56.5T160-640h640q33 0 56.5 23.5T880-560v400q0 33-23.5 56.5T800-80H160Zm0-80h640v-400H160v400Zm240-40 240-160-240-160v320ZM160-680v-80h640v80H160Zm120-120v-80h400v80H280ZM160-160v-400 400Z", className);
+}
+
+/** 单视频循环（Material Symbols: `repeat_one`） */
+export function IconLoopOne({ className }: IconProps) {
+  return glyph("M460-360v-180h-60v-60h120v240h-60ZM280-80 120-240l160-160 56 58-62 62h406v-160h80v240H274l62 62-56 58Zm-80-440v-240h486l-62-62 56-58 160 160-160 160-56-58 62-62H280v160h-80Z", className);
+}
+
+/** 列表循环（Material Symbols: `repeat`） */
+export function IconLoopList({ className }: IconProps) {
+  return glyph("M280-80 120-240l160-160 56 58-62 62h406v-160h80v240H274l62 62-56 58Zm-80-440v-240h486l-62-62 56-58 160 160-160 160-56-58 62-62H280v160h-80Z", className);
+}

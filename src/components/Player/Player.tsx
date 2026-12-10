@@ -2,6 +2,7 @@
 // Copyright (C) 2026 流播 LunaBox contributors
 
 import {
+  type ReactNode,
   forwardRef,
   useCallback,
   useEffect,
@@ -234,6 +235,16 @@ type Props = {
   onMediaError?: (msg: string) => void;
   /** 播放位置回抛（舞台底部进度条用） */
   onProgress?: (current: number, duration: number) => void;
+  /**
+   * **左侧导轨**（Kevin 2026-12-09）：返回上一个 / 清单状态 / 视图状态。
+   * 挂在 `.player` 子树内 ⇒ 元素全屏也看得见；显隐与控制栏同一套（`html[data-fs-reveal]`）。
+   */
+  rail?: ReactNode;
+  /** **右上角信息块**（计数 / 集号 / 标题 / 选集）—— 同理挂 `.player` 内 */
+  topMeta?: ReactNode;
+  /** 循环状态（控制栏按钮显示 single / list） */
+  loop?: "single" | "list";
+  onToggleLoop?: () => void;
   /** 锁定态回抛（宿主据此禁用手势换片） */
   onLockChange?: (locked: boolean) => void;
   /** 字幕轨来源（fixture 字幕变体；缺省 = 源未提供字幕 → CC disabled） */
@@ -275,6 +286,10 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     episodes,
     episodeIndex,
     onSelectEpisode,
+    rail,
+    topMeta,
+    loop,
+    onToggleLoop,
   },
   ref,
 ) {
@@ -1245,6 +1260,9 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
           setMenu({ x: e.clientX, y: e.clientY });
         }}
       />
+      {/* 左侧导轨（宿主给）+ 右上角信息块：都在 `.player` 子树内，全屏照常可见 */}
+      {rail}
+      {topMeta}
       {/* 亮度 OSD（裸 ↑/↓）：与续播提示同位同样式，800ms 自动消隐；不随画面 filter */}
       {osd && (
         <div className="player-osd" data-testid="player-osd" role="status">
@@ -1277,6 +1295,8 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
           // hover 在控制栏上期间常驻（不移开就不收）；移开交给「指针活动 3s」自然收起
           setCtlHover(hover);
         }}
+        loop={loop}
+        onToggleLoop={onToggleLoop}
       />
       {/* 分集面板：必须在 .player 子树内（元素全屏里只有 .player 可见） */}
       {episodes && episodes.length > 1 && (

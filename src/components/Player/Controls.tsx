@@ -14,6 +14,8 @@ import {
   IconFullscreen,
   IconGrid,
   IconLock,
+  IconLoopList,
+  IconLoopOne,
   IconMute,
   IconPip,
   IconPauseFill,
@@ -52,6 +54,9 @@ type Props = {
   onSubtitleOffset: (next: number) => void;
   /** 分集（UI 单 B）：缺省 / ≤1 集 ⇒ 「选集」按钮不渲染（Search/Library 零变化） */
   episodes?: EpisodeOption[];
+  /** 循环状态（Kevin 2026-12-09）：single 单视频循环 / list 列表循环；缺省不渲染按钮 */
+  loop?: "single" | "list";
+  onToggleLoop?: () => void;
   /** 分集面板开合（`aria-expanded` 跟随） */
   episodesOpen?: boolean;
   onToggleEpisodes?: () => void;
@@ -95,6 +100,8 @@ export default function Controls({
   episodesOpen = false,
   onToggleEpisodes,
   onHoverChange,
+  loop,
+  onToggleLoop,
 }: Props) {
   // ---- 闲置淡出 ----
   const [idle, setIdle] = useState(false);
@@ -464,6 +471,22 @@ export default function Controls({
             if (next > 0 && v.muted) v.muted = false;
           }}
         />
+
+        {/* 循环状态（Kevin 2026-12-09）：single 单视频循环 / list 列表循环 */}
+        {loop && onToggleLoop ? (
+          <button
+            type="button"
+            className={`ctl-btn${loop === "single" ? " is-active" : ""}`}
+            data-testid="loop-btn"
+            data-loop={loop}
+            aria-label={loop === "single" ? "单视频循环（点击切换为列表循环）" : "列表循环（点击切换为单视频循环）"}
+            aria-pressed={loop === "single"}
+            title={loop === "single" ? "单视频循环" : "列表循环"}
+            onClick={onToggleLoop}
+          >
+            {loop === "single" ? <IconLoopOne /> : <IconLoopList />}
+          </button>
+        ) : null}
 
         {/* 选集（UI 单 B 入口之一）：只有 >1 集才渲染；图标复用 IconGrid（本仓无列表图标） */}
         {episodes && episodes.length > 1 ? (

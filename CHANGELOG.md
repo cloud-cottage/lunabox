@@ -29,6 +29,22 @@
 
 ### Added
 
+- **播放清单三态 + 播放窗口改版**（Kevin 2026-12-09 规格）：
+  - `list_status`：`nature` 自然播放列表 / `custom` 自选播放列表，`btn_list_status` 二态切换；
+  - `view_status`：`genre` 类视图（默认）/ `series` 集视图，`btn_view_status` 二态切换，
+    **仅 `nature` 时显示**（自选列表没有同类/剧集之分）；
+  - `loop_status`：`single` 单视频循环 / `list` 列表循环，控制栏 `btn_loop_status` 切换；
+  - **播完自动续播**（`state/nextPick.ts` 纯函数判定）：单循环重播；自然+类视图 → 同类下一个；
+    自然+集视图 → 下一集，**最后一集播完自动切成类视图并接着播同类下一个**；
+    自选 → 按添加顺序取下一条（环形）。
+  - 自选播放列表存储 `flow.customList`（顺序 = 添加顺序，按 `addressKey` 去重）。
+  - **UI**：左侧正中竖排导轨 `btn_back`（原「◀ 上一个」移植，原按钮删除）/ `btn_list_status` /
+    `btn_view_status`，常态 `opacity .38`（弱化，悬停 .92）；
+    「计数 + 第 k/n 集 + 标题 + 选集」从底部正中移到**播放窗口右上角**；
+    导轨与信息块在 `.player` 子树内 ⇒ 元素全屏可见，并随 `[data-fs-reveal]` 与 chrome 同隐同现；
+    分类覆层（PiP）时两者自动隐藏。
+
+### Added
 - **备用域名真正接进运行时**（Kevin 2026-12-09，A+B+C 三件）：
   - **A 持久化**：`SourceEntry.mirrors` 收 URI 的 `m=` + 文档自带 `mirrors`（去重、去尾斜杠、只留 http(s)），
     导入即落盘；`normalize()` 读盘白名单同步放行（否则刷新一次就丢）。

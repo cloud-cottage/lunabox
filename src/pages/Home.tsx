@@ -6,6 +6,20 @@ import { appLog } from "../state/appLog";
 import { deriveMirrorStreams } from "../data/mirrorCandidates";
 import { mirrorsForPeer } from "../state/sources";
 import { loadSettings } from "../state/settings";
+import {
+  readCustomList,
+  readListStatus,
+  readLoopStatus,
+  readViewStatus,
+  setListStatus as persistListStatus,
+  setLoopStatus as persistLoopStatus,
+  setViewStatus as persistViewStatus,
+  subscribeLists,
+  type ListStatus,
+  type LoopStatus,
+  type ViewStatus,
+} from "../state/lists";
+import { pickNext, sameIdentity } from "../state/nextPick";
 import { nextNav, popNav, pushNav, type NavEntry } from "./navStep";
 import {
   useCallback,
@@ -67,10 +81,15 @@ import {
 import { addressKey } from "../ppp-addr";
 import { recordHistory } from "../state/library";
 import {
+  IconArrowBack,
   IconChevronDown,
   IconChevronUp,
+  IconListCustom,
+  IconListNature,
   IconPriorityHigh,
   IconRefresh,
+  IconViewGenre,
+  IconViewSeries,
 } from "../icons";
 import Player, { type PlayerHandle } from "../components/Player/Player";
 import ThrottleRetry from "../components/ThrottleRetry";
@@ -210,6 +229,22 @@ export default function Home() {
    * 还会把新身份标记成「已自动播过」⇒ 真地址到了反而不再播。
    */
   const [streamUrn, setStreamUrn] = useState("");
+  /**
+   * 三组清单/视图/循环状态（Kevin 2026-12-09）。真源在 localStorage（`state/lists`），
+   * 这里只是镜像 + 订阅广播，保证「控制栏点了 / 别处改了」都能即时反映。
+   */
+  const [listStatus, setListStatusState] = useState<ListStatus>(() => readListStatus());
+  const [viewStatus, setViewStatusState] = useState<ViewStatus>(() => readViewStatus());
+  const [loopStatus, setLoopStatusState] = useState<LoopStatus>(() => readLoopStatus());
+  useEffect(
+    () =>
+      subscribeLists(() => {
+        setListStatusState(readListStatus());
+        setViewStatusState(readViewStatus());
+        setLoopStatusState(readLoopStatus());
+      }),
+    [],
+  );
   /**
    * 候选流游标（Kevin 2026-12-09：源给了多条候选地址 / 备用域名，主地址不可达要自动切下一个）。
    * 只对 runtime 档生效；`rtStreams` 换一批（换片 / 换集 / 重试重取）就归零回主地址。
@@ -662,6 +697,91 @@ export default function Home() {
     [lineIndex, epIndex, pushNavNow, releasePinKeepWork],
   );
 
+  /* ---------------- 清单 / 视图 / 循环：切换 + 播完续播（Kevin 2026-12-09） ---------------- */
+
+  /** 清单状态切换：真源在 localStorage，本页 state 由 `subscribeLists` 回灌 */
+  const toggleList = useCallback(() => {
+    persistListStatus(listStatus === "nature" ? "custom" : "nature");
+  }, [listStatus]);
+
+  const toggleView = useCallback(() => {
+    persistViewStatus(viewStatus === "genre" ? "series" : "genre");
+  }, [viewStatus]);
+
+  const toggleLoop = useCallback(() => {
+    persistLoopStatus(loopStatus === "single" ? "list" : "single");
+  }, [loopStatus]);
+
+  /**
+   * **播完 ⇒ 选下一个**（唯一入口，判定全在纯函数 `state/nextPick`）。
+   *
+   * 落点分三种：
+   *  - 重播（单视频循环）→ `seekTo(0) + play()`；
+   *  - 下一集 → 复用 `selectEpisode`（压栈 + 进度各自保存）；
+   *  - 同类 / 池内条目 → 直接改下标（`pushNavNow` 压栈，风格与翻页一致）；
+   *  - 自选列表 / 池外条目 → 走 override 通道（`setRestoreUrn`），与「返回上一个播放」同一条路。
+   *
+   * 剧集播完会先切成类视图再播同类下一个（Kevin 口径：不停下）。
+   */
+  const advanceAfterEnded = useCallback(() => {
+    const episodes = (line?.episodes ?? []).map((ep) => `${baseUrn}#${ep.id || ep.index}`);
+    const action = pickNext({
+      loop: loopStatus,
+      listStatus,
+      view: viewStatus,
+      currentUrn: urn,
+      workIndex: index,
+      siblings: items.map((it) => it.urn ?? "").filter(Boolean),
+      episodes,
+      epIndex: epShown,
+      custom: readCustomList(),
+    });
+    appLog(`next ${action.kind}${action.kind === "urn" ? ` → ${action.urn}` : ""} · ${action.reason}`);
+    if (action.kind === "stop") {
+      playerRef.current?.showOsd("清单里的内容播完了");
+      return;
+    }
+    if (action.kind === "replay") {
+      playerRef.current?.seekTo(0);
+      playerRef.current?.play();
+      playerRef.current?.showOsd("单视频循环");
+      return;
+    }
+    // 剧集播完 ⇒ 切成类视图（先落盘，后面的起播照新视图走）
+    if (action.view && action.view !== viewStatus) persistViewStatus(action.view);
+    const epAt = episodes.findIndex((u) => u === action.urn);
+    if (action.reason === "episode" && epAt >= 0) {
+      selectEpisode(lineIndex, epAt);
+      return;
+    }
+    const workAt = items.findIndex((it) => sameIdentity(it.urn ?? "", action.urn));
+    if (workAt >= 0) {
+      pushNavNow();
+      releasePinForNav();
+      setIndex(workAt);
+      setLineIndex(0);
+      setEpIndex(0);
+      playerRef.current?.showOsd(`▶ ${items[workAt]?.title ?? ""}`);
+      return;
+    }
+    // 自选列表 / 不在当前池：用 override 通道播它
+    setRestoreUrn(action.urn);
+  }, [
+    line,
+    baseUrn,
+    loopStatus,
+    listStatus,
+    viewStatus,
+    urn,
+    index,
+    items,
+    epShown,
+    lineIndex,
+    pushNavNow,
+    releasePinForNav,
+    selectEpisode,
+  ]);
+
   /**
    * C 口径：「◀ 上一个」（按钮 / Alt+← / Backspace）——按集回退、可连退到底。
    * 恢复直接用栈里存的 lineIndex / epIndex（不反查 detail）；池内条目按 urn 定位，
@@ -1022,7 +1142,7 @@ export default function Home() {
           /* 播完**停在本集片尾**，不自动连播：中心给半透明 replay 图标（Kevin 2026-12-08）。
              想继续看下一集走翻页 / PageDown；若以后要“自动连播”，把这里换回 nav(1)，
              并把 replay 图标限制成「没有下一集时才出现」。 */
-          onEnded={() => undefined}
+          onEnded={advanceAfterEnded}
           onPrev={() => nav(-1)}
           onNext={() => nav(1)}
           onPrevPlay={goBack}
@@ -1031,6 +1151,99 @@ export default function Home() {
           episodes={line?.episodes}
           episodeIndex={epIndex}
           onSelectEpisode={(i) => selectEpisode(lineIndex, i)}
+          /* 循环状态（Kevin 2026-12-09）：按钮在控制栏，状态在这里落盘 */
+          loop={loopStatus}
+          onToggleLoop={toggleLoop}
+          /* 左侧导轨：返回上一个 / 清单状态 / 视图状态 */
+          rail={
+            <div className="player-rail" data-testid="player-rail">
+              <button
+                type="button"
+                className="rail-btn"
+                data-testid="btn-back"
+                aria-label="返回上一个播放"
+                title={
+                  stackTop
+                    ? `上一个播放：${stackTop.title}`
+                    : "上一个播放（还没有可回退的记录）"
+                }
+                disabled={!stackTop}
+                onClick={goBack}
+              >
+                <IconArrowBack />
+              </button>
+              <button
+                type="button"
+                className="rail-btn"
+                data-testid="btn-list-status"
+                data-list-status={listStatus}
+                aria-label={
+                  listStatus === "nature"
+                    ? "自然播放列表（点击切换为自选播放列表）"
+                    : "自选播放列表（点击切换为自然播放列表）"
+                }
+                aria-pressed={listStatus === "custom"}
+                title={listStatus === "nature" ? "自然播放列表" : "自选播放列表"}
+                onClick={toggleList}
+              >
+                {listStatus === "nature" ? <IconListNature /> : <IconListCustom />}
+              </button>
+              {/* 视图状态只在自然播放列表下有效（自选列表没有「同类 / 剧集」之分） */}
+              {listStatus === "nature" ? (
+                <button
+                  type="button"
+                  className="rail-btn"
+                  data-testid="btn-view-status"
+                  data-view-status={viewStatus}
+                  aria-label={
+                    viewStatus === "genre"
+                      ? "类视图（点击切换为集视图）"
+                      : "集视图（点击切换为类视图）"
+                  }
+                  aria-pressed={viewStatus === "series"}
+                  title={viewStatus === "genre" ? "类视图：同类视频" : "集视图：本剧剧集"}
+                  onClick={toggleView}
+                >
+                  {viewStatus === "genre" ? <IconViewGenre /> : <IconViewSeries />}
+                </button>
+              ) : null}
+            </div>
+          }
+          /* 右上角信息块：计数 / 集号 / 标题 / 选集（从底部搬来） */
+          topMeta={
+            <div
+              className="player-topmeta"
+              data-testid="stage-meta"
+              title="查看详情"
+              onClick={() => setDrawerOpen(true)}
+            >
+              <span className="pt-count" data-testid="stage-index">
+                {index + 1} / {items.length}
+                {epCount > 1 ? (
+                  <span className="pt-ep" data-testid="stage-ep-index">
+                    {` 第 ${epShown + 1}/${epCount} 集`}
+                  </span>
+                ) : null}
+              </span>
+              <h2 className="pt-title" data-testid="stage-title">
+                {item.title}
+              </h2>
+              {epCount > 1 ? (
+                <button
+                  type="button"
+                  className="pt-eps-link"
+                  data-testid="stage-eps-link"
+                  title="选集：同系列其它剧集"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    playerRef.current?.openEpisodes();
+                  }}
+                >
+                  选集 ›
+                </button>
+              ) : null}
+            </div>
+          }
         />
 
         {/* 「当前源 / <源名>」这条角标已删（Kevin 2026-12-09：保持画面清爽）；
@@ -1071,56 +1284,9 @@ export default function Home() {
         </button>
 
         <div className="stage-bottom">
-          {/* 条目信息区：点击打开详情抽屉（纯文字，不再放重复的进度线） */}
-          <div
-            className="stage-meta"
-            data-testid="stage-meta"
-            title="查看详情"
-            onClick={() => setDrawerOpen(true)}
-          >
-            {/* 底部计数：作品 `N/M`（原有）+ 多集作品右侧补 `第 k/n 集`（口径 E：看清在翻什么） */}
-            <span className="stage-index" data-testid="stage-index">
-              {index + 1} / {items.length}
-              {epCount > 1 ? (
-                <span className="stage-ep-index" data-testid="stage-ep-index">
-                  {` 第 ${epShown + 1}/${epCount} 集`}
-                </span>
-              ) : null}
-            </span>
-            <h2 className="stage-title" data-testid="stage-title">
-              {item.title}
-            </h2>
-            {/* 同系列其它剧集入口（UI 单 B，照 HGhub）：>1 集才出现，点开播放器内的分集面板。
-                集数已由左侧「第 k/n 集」给出，这里只留入口不再重复计数（口径 E）。
-                必须 stopPropagation —— `.stage-meta` 整块点击是「打开详情抽屉」。 */}
-            {epCount > 1 ? (
-              <button
-                type="button"
-                className="stage-eps-link"
-                data-testid="stage-eps-link"
-                title="选集：同系列其它剧集"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  playerRef.current?.openEpisodes();
-                }}
-              >
-                选集 ›
-              </button>
-            ) : null}
-          </div>
+          {/* 条目信息区（计数 / 集号 / 标题 / 选集）已搬到播放窗口右上角（Kevin 2026-12-09），
+              返回上一个也搬到左侧导轨 —— 底部只留上下切换。 */}
           <div className="stage-tools">
-            {/* C 口径：◀ 上一个 —— 按集回退、可连退到底；空栈 disabled */}
-            <button
-              type="button"
-              className="stage-step stage-prev-play"
-              data-testid="prev-play"
-              aria-label="上一个播放"
-              title={stackTop ? `上一个播放：${stackTop.title}` : "上一个播放（还没有可回退的记录）"}
-              disabled={!stackTop}
-              onClick={goBack}
-            >
-              ◀ 上一个
-            </button>
             <button
               type="button"
               className="stage-step"

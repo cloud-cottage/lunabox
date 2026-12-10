@@ -182,6 +182,15 @@ html[data-fullscreen="1"] .corner-bl {
    动鼠标（或处于起播·收尾窗口、暂停、ended、hover 控制栏）⇒ 一起浮现。
    全屏额外一条：**左上角其它图标恒不显示**，只留主图标 + 控制栏。 */
 html[data-fs-reveal="0"] .player-controls,
+html[data-fs-reveal="0"] .stage-bottom,
+html[data-fs-reveal="0"] .player-rail,
+html[data-fs-reveal="0"] .player-topmeta {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+html[data-fs-reveal="0"] .player-controls,
 html[data-fs-reveal="0"] .stage-bottom {
   display: none;
 }
@@ -542,6 +551,129 @@ html[data-fullscreen="1"] .corner-tl {
   font-size: 20px;
   font-weight: 600;
   text-align: center;
+}
+
+/* ── 播放窗口左侧导轨（Kevin 2026-12-09）──────────────────────────────
+   竖排在**播放器左侧正中靠边**：返回上一个 / 清单状态 / 视图状态。
+   - 视觉弱化：常态 opacity .38，悬停 / 聚焦 .92（Kevin：先弱一档，真机再调）；
+   - 在 `.player` 子树内 ⇒ 元素全屏也看得见；显隐由 `[data-fs-reveal]` 统一管；
+   - 画中画（分类覆层）时整条隐藏：PiP 只有 190px 宽，塞不下。 */
+.player-rail {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transition: opacity 160ms ease, visibility 160ms ease;
+}
+
+html[data-ovl="1"] .player-rail {
+  display: none;
+}
+
+.rail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  opacity: 0.38;
+  /* 亮画面白帧上也要看得见，但不抢视线 */
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+  cursor: pointer;
+  transition: opacity 140ms ease, background-color 140ms ease;
+}
+
+.rail-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.rail-btn:hover,
+.rail-btn:focus-visible {
+  opacity: 0.92;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.rail-btn[aria-pressed="true"] {
+  opacity: 0.62;
+}
+
+.rail-btn:disabled {
+  opacity: 0.14;
+  cursor: default;
+  background: transparent;
+}
+
+/* ── 播放窗口右上角信息块（计数 / 集号 / 标题 / 选集）────────────────
+   从底部标题行搬来（Kevin 2026-12-09）；右侧 44px 给「更多信息」感叹号让位。
+   整块可点击 = 打开详情抽屉（原 `.stage-meta` 的语义不变）。 */
+.player-topmeta {
+  position: absolute;
+  top: 10px;
+  right: 44px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: min(52ch, 62%);
+  text-align: right;
+  cursor: pointer;
+  color: var(--text);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  transition: opacity 160ms ease, visibility 160ms ease;
+}
+
+.pt-count {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.pt-ep {
+  color: var(--text-dim);
+}
+
+.pt-title {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 600;
+  /* 长标题最多两行，超出省略（右上角空间有限） */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pt-eps-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  color: var(--accent);
+  cursor: pointer;
+  opacity: 0.9;
+}
+
+.pt-eps-link:hover,
+.pt-eps-link:focus-visible {
+  text-decoration: underline;
+}
+
+html[data-ovl="1"] .player-topmeta {
+  display: none;
 }
 
 /* 播放器右上「更多信息」入口（详情抽屉开关）。
