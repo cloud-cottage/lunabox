@@ -3925,3 +3925,40 @@ html[data-searching="1"] .page-home > *:not(.search-embedded),
 html[data-searching="1"] [data-testid=page-home] > *:not(.search-embedded) {
   display: none;
 }
+
+/* ── home 内置 tab（浏览 / 自选 / 收藏 / 历史）──────────────────────────────
+   Kevin 2026-12-09：原 `/library`「我的片库」拆散成这里的三个分栏。 */
+.home-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.home-tab {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-dim);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.home-tab:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.home-tab.is-on {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* 非「浏览」tab：只留角钮 + tab 条 + 当前分栏面板，浏览/搜索那套整块让位 */
+[data-testid=page-home]:not([data-tab="main"]) > *:not(.home-tools):not(.home-tabs):not(.lib-pane) {
+  display: none;
+}

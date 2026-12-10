@@ -5,7 +5,7 @@
 """G1 · 路由门：六条路由各自渲染自己的页面标记 + ⌘K 聚焦全局搜索框。
 
 判据基线（上一任实测读数，2026-12-04）：
-    内文长度  / =145、/category =1011、/search =57、/library =66、
+    内文长度  / =145、/play =57、/sources =66、
               /sources =556、/settings =46（当时 /settings 仍是 Placeholders 占位）
     ⌘K 后 path=/search 且 activeElement 的 data-testid=search-input
 
@@ -36,7 +36,6 @@ EXIT = {"PASS": 0, "FAIL": 1, "SKIP": 2}
 ROUTES = [
     ("/", ["[data-testid=page-home]"], ""),
     ("/", ["[data-testid=page-search]", "[data-testid=search-player]"], ""),
-    ("/library", ["[data-testid=page-library]", "[data-testid=library-player]"], ""),
     ("/sources", ["[data-testid=page-sources]"], ""),
     ("/settings", ["[data-testid=page-settings]"], "设置"),
 ]

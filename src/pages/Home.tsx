@@ -39,6 +39,7 @@ import { subscribeMode } from "../state/mode";
 import { useCustomListMenu } from "../components/CustomListMenu";
 import PosterCard, { posterData } from "../components/PosterCard";
 import HomeBar from "../components/HomeBar";
+import { CustomListPanel, FavoritesPanel, HistoriesPanel } from "../components/HomePanels";
 import SearchPage from "./Search";
 import { useOpenItem } from "./useOpenItem";
 import { useRouter } from "../router";
@@ -465,8 +466,22 @@ function CategoryGrid({
   );
 }
 
+type HomeTab = "main" | "list" | "fav" | "hist";
+
+const HOME_TABS: { key: HomeTab; label: string; testId: string }[] = [
+  { key: "main", label: "浏览", testId: "tab-main" },
+  { key: "list", label: "自选", testId: "tab-list" },
+  { key: "fav", label: "收藏", testId: "tab-fav" },
+  { key: "hist", label: "历史", testId: "tab-hist" },
+];
+
 export default function Category({ embedded = false }: { embedded?: boolean } = {}) {
-  const { navigate } = useRouter();
+  const { navigate, query } = useRouter();
+  /** home 的内置 tab（Kevin 2026-12-09）：URL 记在 `?tab=` 上，默认 `main`（浏览/分类） */
+  const rawTab = query.get("tab") ?? "main";
+  const tab: HomeTab = (HOME_TABS.find((t) => t.key === rawTab)?.key ?? "main") as HomeTab;
+  const setTab = (next: HomeTab) =>
+    navigate(next === "main" ? "/" : `/?tab=${next}`, { replace: true });
   /** 可用源分栏：停用 / 删除的源、以及非隐藏态的 gray 源，都即时消失（全部不可用 → 空态） */
   const peers = BROWSE_PEERS.filter((p) => isSourceVisible(p.peerId));
   // 模式即时生效：切到隐藏态 → gray 源分栏出现；退出隐藏 → 立即消失（直连 subscribeMode）
@@ -612,6 +627,7 @@ export default function Category({ embedded = false }: { embedded?: boolean } = 
     <div
       className="page page-browse page-home"
       data-testid="page-home"
+      data-tab={tab}
       data-embedded={embedded ? "1" : "0"}
       data-peer={peerId}
       data-cols={cols}
@@ -620,6 +636,28 @@ export default function Category({ embedded = false }: { embedded?: boolean } = 
           媒体源入口在右上角。检索词非空时 SearchPage 会给 <html> 打 data-searching，
           CSS 让下面的分类块整体让位。 */}
       <HomeBar />
+
+      {/* 内置 tab：浏览（默认）/ 自选 / 收藏 / 历史 —— 原 `/library` 的三个分栏就落在这里 */}
+      <div className="home-tabs" role="tablist" aria-label="home 分栏" data-testid="home-tabs">
+        {HOME_TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            className={`home-tab${tab === t.key ? " is-on" : ""}`}
+            data-testid={t.testId}
+            aria-selected={tab === t.key}
+            onClick={() => setTab(t.key)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "list" ? <CustomListPanel /> : null}
+      {tab === "fav" ? <FavoritesPanel /> : null}
+      {tab === "hist" ? <HistoriesPanel /> : null}
+
       <SearchPage embedded />
 
       {/* 顶部固定源分栏：按 peer 切换；只有一个源也保留 */}

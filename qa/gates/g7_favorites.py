@@ -6,7 +6,7 @@
 
 判据基线（上一任实测读数，2026-12-04）：
     详情抽屉点收藏 → localStorage['flow.favorites'] = ["ppp://demo-peer-local/item-1"]；
-    我的片库收藏栏 fav-grid 恰 1 格；
+    home 的收藏分栏（`/?tab=fav`）fav-grid 恰 1 格；
     取消收藏后该格消失（fav-empty 空态）；
     源管理停用 demo-a 后：/search 范围选项只剩 demo-b、/category 分栏只剩 demo-b；
     gray 子项（步骤 7）：普通 / 无痕分栏不含 peer-demo-gray，切到放行态后含。
@@ -179,8 +179,8 @@ def main() -> int:
             "return b?b.getAttribute('aria-pressed'):null;})()"
         )
 
-        # ---- 2) 片库：fav-grid 1 格 ----
-        c.navigate(a.base + "/library")
+        # ---- 2) home 的收藏分栏（原 /library 已拆散，Kevin 2026-12-09）：fav-grid 1 格 ----
+        c.navigate(a.base + "/?tab=fav")
         require(c, "[data-testid=fav-grid]", 6, "fav-grid")
         cells = count_of(c, "[data-testid=fav-grid] .lib-cell")
         if cells != 1:

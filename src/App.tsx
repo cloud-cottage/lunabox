@@ -8,7 +8,6 @@ import CategoryOverlay from "./components/CategoryOverlay";
 import Shell from "./components/Shell";
 import HomePage from "./pages/Home";
 import Play from "./pages/Play";
-import LibraryPage from "./pages/Library";
 import SourcesPage, { PreviewModal } from "./pages/Sources";
 import SettingsPage from "./pages/Settings";
 import { applyStoredTheme, loadSettings, type StartupPage } from "./state/settings";
@@ -40,7 +39,7 @@ import {
   type ImportRow,
 } from "./deeplink";
 
-const KNOWN_ROUTES = ["/", "/play", "/library", "/sources", "/settings"];
+const KNOWN_ROUTES = ["/", "/play", "/sources", "/settings"];
 
 /**
  * 路由表（Kevin 2026-12-09 定稿）：
@@ -99,6 +98,11 @@ function Routes() {
   }, [path, navigate, hasUrn]);
 
   useEffect(() => {
+    // 旧地址兜底（Kevin 2026-12-09）：`/library` 已拆进 home 的 tab，落到收藏分栏
+    if (path === "/library") {
+      navigate("/?tab=fav", { replace: true });
+      return;
+    }
     if (!KNOWN_ROUTES.includes(path)) {
       navigate("/", { replace: true });
     }
@@ -126,8 +130,6 @@ function Routes() {
       return hasUrn ? <Play /> : <HomePage />;
     case "/play":
       return <Play />;
-    case "/library":
-      return <LibraryPage />;
     case "/sources":
       return <SourcesPage />;
     case "/settings":

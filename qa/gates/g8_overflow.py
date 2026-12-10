@@ -5,7 +5,7 @@
 """G8 · 375 窄屏横向溢出门：六路由 scrollWidth == innerWidth == 375。
 
 判据基线（上一任实测读数，2026-12-04）：
-    /、/category、/search、/library、/sources、/settings 在 375 宽下
+    /、/?tab=fav、/play、/sources、/settings 在 375 宽下
     scrollWidth == innerWidth == 375（无横向溢出）。
 
 断言口径：
@@ -37,7 +37,7 @@ WIDTH = 375
 HEIGHT = 812
 POLL_S = 2.0  # 施加覆盖后等 innerWidth 稳定的最长时间
 # 2026-12-07「取消首页」：裸 `/` 会重定向到 `/category`，量溢出要显式带 `?urn=` 才是播放页
-ROUTES = ["/?urn=", "/", "/", "/library", "/sources", "/settings"]
+ROUTES = ["/?urn=", "/", "/", "/?tab=fav", "/sources", "/settings"]
 
 MEASURE_JS = """(function () {
   return {

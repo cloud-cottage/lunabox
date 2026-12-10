@@ -45,9 +45,9 @@ const AUTOPLAY_HINT = FIXTURES
  *  - 快捷键只展示不可改（Ctrl+Q / Ctrl+N 固定注册）。
  */
 
-const STARTUPS: { value: "/" | "/library" | "/sources"; label: string }[] = [
+const STARTUPS: { value: "/" | "/sources" | "/settings"; label: string }[] = [
   { value: "/", label: "home（浏览）" },
-  { value: "/library", label: "我的片库" },
+  { value: "/sources", label: "媒体源管理" },
 ];
 
 const COL_OPTS: GridCols[] = ["auto", "4", "5", "6", "7", "8"];

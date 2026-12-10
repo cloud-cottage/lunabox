@@ -36,7 +36,7 @@ export function saveGridCols(value: GridCols): void {
 export const SETTINGS_KEY = "flow.settings";
 
 /** 启动后打开（路由 path；未知值回落 `/category`，存量 `"/"` 归一成 `/category`） */
-export type StartupPage = "/" | "/library" | "/sources";
+export type StartupPage = "/" | "/sources" | "/settings";
 export type ThemeMode = "dark" | "light";
 export type DataSourceMode = "fixture" | "runtime";
 
@@ -103,7 +103,7 @@ export function normalizeBrightness(v: unknown): number {
 }
 
 /* "/" 仍受理（老数据），但 loadSettings 一律归一成 "/category"；设置页只罗列其余三项。 */
-const STARTUPS: readonly string[] = ["/", "/library", "/sources"];
+const STARTUPS: readonly string[] = ["/", "/sources", "/settings"];
 
 function readStored(): Record<string, unknown> {
   try {
@@ -125,7 +125,8 @@ export function loadSettings(): FlowSettings {
   const r = readStored();
   const raw = typeof r.startup === "string" ? r.startup : "";
   // 存量的 `/category`（旧分类页）与 `/search`（搜索已并入 home）一律归一成 home `/`
-  const legacy = raw === "/category" || raw === "/search" ? "/" : raw;
+  const legacy =
+    raw === "/category" || raw === "/search" || raw === "/library" ? "/" : raw;
   const startup: StartupPage = STARTUPS.includes(legacy)
     ? (legacy as StartupPage)
     : DEFAULT_SETTINGS.startup;

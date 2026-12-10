@@ -8,6 +8,19 @@
 
 ### Changed
 
+- **`/library`「我的片库」拆散，并进 home 的内置 tab**（Kevin 2026-12-09）：
+  home 页现在有四个内置 tab（URL 记在 `?tab=`，默认 `main`）：
+  `tab_main`（浏览：搜索 + 源分栏 + 分类块）/ `tab_list`（**自选清单 custom_list**）/
+  `tab_favorites`（收藏）/ `tab_histories`（历史，带「上次看到 m:ss」）。
+  三个列表栏点卡片一律进 **play 页**（`/play?urn=…`），不再有页内播放器。
+  `/library` 路由删除，旧地址一次软着陆到 `/?tab=fav`；启动页选项收敛为 home / 媒体源。
+- **home 左上角三枚钮**：媒体源 → 设置 → **`btn_update`（检查更新）**；
+  右上角仍是关闭。`btn_update` 读 `__APP_VERSION__` 与更新源比对，
+  更新源常量 `UPDATE_FEED` 默认留空 —— 未配置时只回「当前版本 vX（尚未配置更新源）」，
+  不伪造「已是最新」的结论。
+
+### Changed
+
 - **home 角钮重排**（Kevin 2026-12-09 三次调整）：**左上**（从 68px 起、避开 logo 簇右缘 56px）
   放 **设置 + 媒体源** 两枚并排（各 40px / 图标 22px）；**右上**只留 **关闭**。
   媒体源入口从右上角移走（此前和关闭挤在一排，观感不好）。
