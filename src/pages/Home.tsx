@@ -3,6 +3,8 @@
 
 import { parseEntryUri, entryUri } from "../ppp-addr";
 import { appLog } from "../state/appLog";
+import { deriveMirrorStreams } from "../data/mirrorCandidates";
+import { mirrorsForPeer } from "../state/sources";
 import { loadSettings } from "../state/settings";
 import { nextNav, popNav, pushNav, type NavEntry } from "./navStep";
 import {
@@ -474,8 +476,14 @@ export default function Home() {
       .then((pb) => {
         if (!alive) return;
         // 候选按**域名健康度**排序（退避中的域名沉底但不删，Kevin 2026-12-09 A 版）
+        /**
+         * **备用域名派生候选**（Kevin 2026-12-09 C 件）：源声明了 `m=` / `mirrors` 时，
+         * 用镜像域名 + 原 path/query 猜同路径地址，追加在原候选之后（主地址仍排最前）。
+         * 之后统一按域名健康度排序 —— 主域失败过的会被镜像顶上来。
+         */
+        const withMirrors = deriveMirrorStreams(pb.streams, mirrorsForPeer(item?.peerId ?? ""));
         const ordered = orderByHostHealth(
-          pb.streams,
+          withMirrors,
           healthFor(addressKey(urn.split("#")[0])),
           Date.now(),
         );
@@ -483,7 +491,11 @@ export default function Home() {
         setRtStreamUrl(ordered[0]?.url ?? "");
         setStreamUrn(urn);
         appLog(
-          `playback ${urn} → ${pb.streams.length} 条 · ${(pb.streams[0]?.url ?? "").slice(0, 72) || "（空地址）"}`,
+          `playback ${urn} → ${pb.streams.length} 条` +
+            (withMirrors.length > pb.streams.length
+              ? `（+${withMirrors.length - pb.streams.length} 镜像派生）`
+              : "") +
+            ` · ${(ordered[0]?.url ?? "").slice(0, 72) || "（空地址）"}`,
         );
       })
       .catch((err: unknown) => {

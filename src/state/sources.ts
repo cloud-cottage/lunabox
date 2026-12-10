@@ -56,6 +56,14 @@ export type SourceEntry = {
   /** 用户点「仍要导入（不建议）」的时间戳 */
   hashOverrideAt?: number;
   /**
+   * **备用域名（Kevin 2026-12-09）**：导入时从 `m=` 与文档自带 `mirrors` 收集，
+   * 落盘随源记录一起存。用途两处：
+   *  - 数据层：请求失败（连不上 / 403 / 5xx）换镜像域名重试同一条 path+query（`data/mirrorFetch.ts`）；
+   *  - 播放层：拿不到播放地址时派生同路径候选（`data/mirrorCandidates.ts`）。
+   * 缺省 = 没有镜像（旧记录天然兼容）。
+   */
+  mirrors?: string[];
+  /**
    * 成人内容标记（ppp v0.8）：经 `ppp://x/` 导入的源写 `mature: true`。
    * 只影响展示与播放门禁（成人开关关闭 ⇒ 列表标灰、不可播），不改 `risk` 语义。
    */
@@ -145,6 +153,22 @@ function isStr(v: unknown): v is string {
 }
 
 /** 旧条目（只有 peerId/name/demo）或缺字段条目 → 补齐元数据默认值 */
+/** 备用域名的读盘清洗：只留 http(s)、去尾斜杠、去重（与写入侧同口径） */
+function mirrorsOf(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const base = typeof item === "string" ? item.trim().replace(/\/+$/, "") : "";
+    if (!/^https?:\/\//i.test(base)) continue;
+    const key = base.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(base);
+  }
+  return out;
+}
+
 function normalize(raw: unknown): SourceEntry | null {
   if (typeof raw !== "object" || raw === null) return null;
   const r = raw as Partial<SourceEntry>;
@@ -172,6 +196,8 @@ function normalize(raw: unknown): SourceEntry | null {
     importedAt: typeof r.importedAt === "number" ? r.importedAt : 0,
     // `mature` 是持久标记：读盘必须原样保留，否则刷新一次徽标与门禁就丢了
     ...(r.mature === true ? { mature: true } : {}),
+    // `mirrors` 同理：读盘丢了它 ⇒ 数据层重试 / 播放候选派生全部失效（白名单式 normalize 的坑）
+    ...(mirrorsOf(r.mirrors).length > 0 ? { mirrors: mirrorsOf(r.mirrors) } : {}),
   };
 }
 
@@ -274,6 +300,29 @@ export function upsertSource(entry: SourceEntry): SourceEntry[] {
 }
 
 /** 删除（二次确认后调用）：留墓碑、不清收藏/历史 */
+/**
+ * 取某源的备用域名（全量导入地址，如 `https://hm75.iddprxiou.cc`）。
+ *
+ * 只认 `enabled` 且未删除的记录：源停用后它的域名池也不该再参与重试。
+ * 返回值去重、去掉末尾斜杠，交给调用方拼 path+query。
+ */
+export function mirrorsForPeer(peerId: string): string[] {
+  if (!peerId) return [];
+  const hit = loadSources().find((s) => s.peerId === peerId && !s.deleted);
+  if (!hit?.mirrors?.length) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of hit.mirrors) {
+    const base = (raw || "").trim().replace(/\/+$/, "");
+    if (!/^https?:\/\//i.test(base)) continue;
+    const key = base.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(base);
+  }
+  return out;
+}
+
 export function removeSource(peerId: string): SourceEntry[] {
   const next = loadSources().map((s) =>
     s.peerId === peerId ? { ...s, deleted: true, enabled: false } : s,

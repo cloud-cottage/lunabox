@@ -1283,3 +1283,87 @@ describe("导入地址镜像（m=）候选调度", () => {
     expect(plan.rows[1].entry?.peerId).toBe("multi-src");
   });
 });
+
+describe("备用域名落进源记录（Kevin 2026-12-09 A 件）", () => {
+  const URL_M = "https://example.com/m.json";
+  const SRC_M = encodeURIComponent(URL_M);
+
+  const docOf = (id: string, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      ppp: "0.2",
+      peer: { id, name: `镜像演示源 ${id}`, riskLevel: "safe" },
+      ...extra,
+      items: [
+        {
+          id: "e1",
+          title: "条目",
+          kind: "series",
+          episodes: [
+            {
+              id: "ep1",
+              title: "第 1 集",
+              lines: [{ id: "l1", format: "hls", url: "https://v.example.com/1.m3u8" }],
+            },
+          ],
+        },
+      ],
+    });
+
+  async function digest(text: string): Promise<string> {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  function stubFetch(body: string) {
+    const spy = vi.fn(async () =>
+      new Response(body, { status: 200, headers: { "content-type": "application/json" } }),
+    );
+    vi.stubGlobal("fetch", spy);
+    return spy;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("URI 的 m= 写进 entry.mirrors（去尾斜杠、保序）", async () => {
+    const body = docOf("mirror-src-a");
+    stubFetch(body);
+    const plan = await fetchAndPlan([URL_M], `ppp://w?src=${SRC_M}`, {
+      sha256: await digest(body),
+      mirrors: ["https://m1.example.com/", "https://m2.example.com"],
+      log: vi.fn(),
+    });
+    expect(plan.rows[0].ok).toBe(true);
+    expect(plan.rows[0].entry?.mirrors).toEqual([
+      "https://m1.example.com",
+      "https://m2.example.com",
+    ]);
+  });
+
+  it("没有镜像 ⇒ 不写 mirrors 字段（旧记录形态不变）", async () => {
+    const body = docOf("mirror-src-b");
+    stubFetch(body);
+    const plan = await fetchAndPlan([URL_M], `ppp://c?src=${SRC_M}`, { log: vi.fn() });
+    expect(plan.rows[0].entry?.mirrors).toBeUndefined();
+  });
+
+  it("文档自带 mirrors 与 URI 镜像合并：URI 在前、文档在后、重复只留一次", async () => {
+    const body = docOf("mirror-src-c", {
+      mirrors: ["https://m2.example.com", "https://doc-only.example.com"],
+    });
+    stubFetch(body);
+    const plan = await fetchAndPlan([URL_M], `ppp://w?src=${SRC_M}`, {
+      sha256: await digest(body),
+      mirrors: ["https://m1.example.com", "https://m2.example.com"],
+      log: vi.fn(),
+    });
+    expect(plan.rows[0].entry?.mirrors).toEqual([
+      "https://m1.example.com",
+      "https://m2.example.com",
+      "https://doc-only.example.com",
+    ]);
+  });
+});

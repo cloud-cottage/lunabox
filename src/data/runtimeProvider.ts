@@ -81,6 +81,7 @@ import type {
 } from "../fixtures/browse";
 import type { StageItem } from "../fixtures/ppp-view";
 import { loadSettings } from "../state/settings";
+import { mirrorFetch } from "./mirrorFetch";
 import {
   DETAIL_TTL_MS,
   LIST_TTL_MS,
@@ -578,6 +579,30 @@ export const HPP_SOURCES_KEY = "flow.hppSources";
 /** 源注册表键（与 `src/state/sources.ts` 的 `SOURCES_KEY` 同名同形，此处不 import 以避免成环） */
 const SOURCES_REGISTRY_KEY = "flow.sources";
 
+/**
+ * 读某源的备用域名（Kevin 2026-12-09 的 B 件）。
+ *
+ * 与 `state/sources.ts` 的 `mirrorsForPeer()` 同口径，但**不 import**：`state/sources`
+ * 反过来 import `../data`，直接引用会成环（同上面的注册表键）。
+ */
+function mirrorsOfPeer(peerId: string): string[] {
+  if (!peerId) return [];
+  try {
+    const raw = localStorage.getItem(SOURCES_REGISTRY_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw) as Array<{ peerId?: string; mirrors?: unknown; deleted?: boolean }>;
+    if (!Array.isArray(list)) return [];
+    const hit = list.find((s) => s?.peerId === peerId && !s?.deleted);
+    const mirrors = hit?.mirrors;
+    if (!Array.isArray(mirrors)) return [];
+    return mirrors
+      .map((m) => String(m ?? "").trim().replace(/\/+$/, ""))
+      .filter((m) => /^https?:\/\//i.test(m));
+  } catch {
+    return [];
+  }
+}
+
 type SavedHppSource = { source: string; url?: string; alias?: string };
 
 type RegistryState = { deleted: boolean; enabled: boolean };
@@ -713,8 +738,13 @@ async function attachHppPeer(
     host: {
       // 自造夹具的播放 / 探测地址都是本机占位：出网策略与 L0 夹具同一口径
       policy: { allowHttp: true, allowPrivateHosts: true },
-      // 插件侧 HTTP 同样留痕（它走的是自有 fetch 链路，不吃 runtime 的 fetchImpl）
-      fetchImpl: netFetch(),
+      /**
+       * 插件侧 HTTP：`netFetch()`（留痕）+ **镜像重试**（Kevin 2026-12-09 B 件）。
+       * 主站不可达（连不上 / 403 / 429 / 5xx）时用该源的备用域名重试同一条 path+query，
+       * 命中即用镜像响应；失败一律按「退避 + 不污染主域」处理（见 `data/mirrorFetch.ts`）。
+       * 镜像列表**每次请求现取**：源重新导入换了 mirrors 不用重建 peer。
+       */
+      fetchImpl: mirrorFetch(netFetch(), () => mirrorsOfPeer(id), id),
       storage: hppStorageBackend(),
       proxyBase,
     },

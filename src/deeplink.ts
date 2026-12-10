@@ -715,12 +715,33 @@ async function fetchVerified(
   return result.ok ? { text: result.text } : { text: result.text, mismatch: result.mismatch };
 }
 
+/**
+ * 备用域名合并：URI 声明的 `m=`（`opts.mirrors`，整条链接共用）在前，
+ * 文档自带的 `mirrors` 在后；去重、去尾斜杠、只留 http(s)。
+ *
+ * 落进源记录的顺序就是**重试顺序**：地址声明优先于文档声明（发布方自己排的优先级）。
+ */
+function mergeMirrors(uriMirrors: string[] = [], docMirrors: string[] = []): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [...uriMirrors, ...docMirrors]) {
+    const base = (raw || "").trim().replace(/\/+$/, "");
+    if (!/^https?:\/\//i.test(base)) continue;
+    const key = base.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(base);
+  }
+  return out;
+}
+
 /** L0 静态档 → 预览行 */
 function l0Entry(
   doc: StaticDocLike & { url: string },
   origin: string,
   adult?: boolean,
   docMature?: boolean,
+  mirrors: string[] = [],
 ): SourceEntry {
   return {
     peerId: doc.peer.id,
@@ -740,6 +761,7 @@ function l0Entry(
     ...(adult || docMature === true || doc.peer.riskLevel === "gray"
       ? { mature: true }
       : {}),
+    ...(mirrors.length > 0 ? { mirrors } : {}),
   };
 }
 
@@ -749,6 +771,7 @@ function l1Entry(
   origin: string,
   manifest: ParsedManifest,
   adult?: boolean,
+  mirrors: string[] = [],
 ): SourceEntry {
   /**
    * v1.0.5 三档评级（源文档判定，客户端只收紧不放宽）：
@@ -774,6 +797,7 @@ function l1Entry(
     enabled: true,
     importedAt: Date.now(),
     ...(adult || gray ? { mature: true } : {}),
+    ...(mirrors.length > 0 ? { mirrors } : {}),
   };
 }
 
@@ -781,6 +805,8 @@ function l1Entry(
 type InspectOpts = {
   gate?: HashGate;
   adult?: boolean;
+  /** 备用域名：URI 的 `m=`（已去重、规范化）；落进源记录 `mirrors` 供运行时重试用 */
+  mirrors?: string[];
   /** 镜像调度上下文（URI 镜像 + 健康度归属）；缺省 = 只有主 src 一个候选 */
   sched?: SchedCtx;
   log: (line: string) => void;
@@ -846,7 +872,13 @@ async function inspectOne(url: string, opts: InspectOpts): Promise<ImportRow[]> 
           url,
           ok: true,
           tier: "L0",
-          entry: l0Entry(doc, url, adult, rawMature),
+          entry: l0Entry(
+            doc,
+            url,
+            adult,
+            rawMature,
+            mergeMirrors(opts.mirrors, docMirrorsOf(json)),
+          ),
           itemCount: doc.items.length,
           payload: { kind: "L0", doc },
         }),
@@ -871,7 +903,7 @@ async function inspectOne(url: string, opts: InspectOpts): Promise<ImportRow[]> 
           url,
           ok: true,
           tier: "L1",
-          entry: l1Entry(plugin, url, manifest, adult),
+          entry: l1Entry(plugin, url, manifest, adult, mergeMirrors(opts.mirrors, docMirrorsOf(json))),
           itemCount: manifest.plugins.length,
           payload: { kind: "L1", plugin },
         }),
@@ -930,7 +962,9 @@ export async function fetchAndPlan(
     // 任务 3：可变分支引用在**日志**里也标注（预览那侧由 previewNote 出同一句）
     const notice = mutableRefNotice(url);
     if (notice) log(`${url} → ${notice}`);
-    rows.push(...(await inspectOne(url, { gate, adult: opts.adult, sched, log })));
+    rows.push(
+      ...(await inspectOne(url, { gate, adult: opts.adult, sched, mirrors: opts.mirrors, log })),
+    );
   }
   return { origin, rows };
 }
