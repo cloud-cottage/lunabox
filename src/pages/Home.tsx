@@ -81,9 +81,8 @@ import {
 import { addressKey } from "../ppp-addr";
 import { recordHistory } from "../state/library";
 import {
-  IconArrowBack,
-  IconChevronDown,
-  IconChevronUp,
+  IconArrowDown,
+  IconArrowUp,
   IconListCustom,
   IconListNature,
   IconPriorityHigh,
@@ -723,64 +722,88 @@ export default function Home() {
    *
    * 剧集播完会先切成类视图再播同类下一个（Kevin 口径：不停下）。
    */
+  /** 三份候选（同类 / 剧集 / 自选）——播完续播与手动「下一条」共用 */
+  const nextInputs = useCallback(
+    (loop: LoopStatus) => {
+      const episodes = (line?.episodes ?? []).map((ep) => `${baseUrn}#${ep.id || ep.index}`);
+      return {
+        loop,
+        listStatus,
+        view: viewStatus,
+        currentUrn: urn,
+        workIndex: index,
+        siblings: items.map((it) => it.urn ?? "").filter(Boolean),
+        episodes,
+        epIndex: epShown,
+        custom: readCustomList(),
+      };
+    },
+    [line, baseUrn, listStatus, viewStatus, urn, index, items, epShown],
+  );
+
+  /** 把判定结果落到界面（播完续播 / 手动下一条共用一条通道） */
+  const applyNextAction = useCallback(
+    (action: ReturnType<typeof pickNext>) => {
+      if (action.kind === "stop") {
+        playerRef.current?.showOsd("清单里的内容播完了");
+        return;
+      }
+      if (action.kind === "replay") {
+        playerRef.current?.seekTo(0);
+        playerRef.current?.play();
+        playerRef.current?.showOsd("单视频循环");
+        return;
+      }
+      // 剧集播完 ⇒ 切成类视图（先落盘，后面的起播照新视图走）
+      if (action.view && action.view !== viewStatus) persistViewStatus(action.view);
+      const episodes = (line?.episodes ?? []).map((ep) => `${baseUrn}#${ep.id || ep.index}`);
+      const epAt = episodes.findIndex((u) => u === action.urn);
+      if (action.reason === "episode" && epAt >= 0) {
+        selectEpisode(lineIndex, epAt);
+        return;
+      }
+      const workAt = items.findIndex((it) => sameIdentity(it.urn ?? "", action.urn));
+      if (workAt >= 0) {
+        pushNavNow();
+        releasePinForNav();
+        setIndex(workAt);
+        setLineIndex(0);
+        setEpIndex(0);
+        playerRef.current?.showOsd(`▶ ${items[workAt]?.title ?? ""}`);
+        return;
+      }
+      // 自选列表 / 不在当前池：用 override 通道播它
+      setRestoreUrn(action.urn);
+    },
+    [
+      line,
+      baseUrn,
+      viewStatus,
+      items,
+      lineIndex,
+      pushNavNow,
+      releasePinForNav,
+      selectEpisode,
+    ],
+  );
+
+  /** **播完 ⇒ 选下一个**（按三组状态判定；判定本体在纯函数 `state/nextPick`） */
   const advanceAfterEnded = useCallback(() => {
-    const episodes = (line?.episodes ?? []).map((ep) => `${baseUrn}#${ep.id || ep.index}`);
-    const action = pickNext({
-      loop: loopStatus,
-      listStatus,
-      view: viewStatus,
-      currentUrn: urn,
-      workIndex: index,
-      siblings: items.map((it) => it.urn ?? "").filter(Boolean),
-      episodes,
-      epIndex: epShown,
-      custom: readCustomList(),
-    });
+    const action = pickNext(nextInputs(loopStatus));
     appLog(`next ${action.kind}${action.kind === "urn" ? ` → ${action.urn}` : ""} · ${action.reason}`);
-    if (action.kind === "stop") {
-      playerRef.current?.showOsd("清单里的内容播完了");
-      return;
-    }
-    if (action.kind === "replay") {
-      playerRef.current?.seekTo(0);
-      playerRef.current?.play();
-      playerRef.current?.showOsd("单视频循环");
-      return;
-    }
-    // 剧集播完 ⇒ 切成类视图（先落盘，后面的起播照新视图走）
-    if (action.view && action.view !== viewStatus) persistViewStatus(action.view);
-    const epAt = episodes.findIndex((u) => u === action.urn);
-    if (action.reason === "episode" && epAt >= 0) {
-      selectEpisode(lineIndex, epAt);
-      return;
-    }
-    const workAt = items.findIndex((it) => sameIdentity(it.urn ?? "", action.urn));
-    if (workAt >= 0) {
-      pushNavNow();
-      releasePinForNav();
-      setIndex(workAt);
-      setLineIndex(0);
-      setEpIndex(0);
-      playerRef.current?.showOsd(`▶ ${items[workAt]?.title ?? ""}`);
-      return;
-    }
-    // 自选列表 / 不在当前池：用 override 通道播它
-    setRestoreUrn(action.urn);
-  }, [
-    line,
-    baseUrn,
-    loopStatus,
-    listStatus,
-    viewStatus,
-    urn,
-    index,
-    items,
-    epShown,
-    lineIndex,
-    pushNavNow,
-    releasePinForNav,
-    selectEpisode,
-  ]);
+    applyNextAction(action);
+  }, [nextInputs, loopStatus, applyNextAction]);
+
+  /**
+   * **手动「下一条」**（导轨 `btn_next`）：手动就是明确要往下走 ⇒ 忽略 `single_loop`，
+   * 其余判定与播完续播完全一致（自然+类视图 → 同类；自然+集视图 → 下一集；
+   * 自选 → 自选列表下一条）。
+   */
+  const goNext = useCallback(() => {
+    const action = pickNext(nextInputs("list"));
+    appLog(`next-manual ${action.kind}${action.kind === "urn" ? ` → ${action.urn}` : ""} · ${action.reason}`);
+    applyNextAction(action);
+  }, [nextInputs, applyNextAction]);
 
   /**
    * C 口径：「◀ 上一个」（按钮 / Alt+← / Backspace）——按集回退、可连退到底。
@@ -1157,11 +1180,12 @@ export default function Home() {
           /* 左侧导轨：返回上一个 / 清单状态 / 视图状态 */
           rail={
             <div className="player-rail" data-testid="player-rail">
+              {/* `btn_last`（原 btn_back）：返回**上一个播放**，Kevin 2026-12-09 把箭头改成向上 */}
               <button
                 type="button"
                 className="rail-btn"
-                data-testid="btn-back"
-                aria-label="返回上一个播放"
+                data-testid="btn-last"
+                aria-label="上一个播放"
                 title={
                   stackTop
                     ? `上一个播放：${stackTop.title}`
@@ -1170,7 +1194,7 @@ export default function Home() {
                 disabled={!stackTop}
                 onClick={goBack}
               >
-                <IconArrowBack />
+                <IconArrowUp />
               </button>
               <button
                 type="button"
@@ -1207,6 +1231,18 @@ export default function Home() {
                   {viewStatus === "genre" ? <IconViewGenre /> : <IconViewSeries />}
                 </button>
               ) : null}
+              {/* `btn_next`：播放下一条（按 list_status / view_status 选，见 `goNext`）。
+                  放在这一列最下方 —— 视图按钮不显示时自然落在清单按钮正下方。 */}
+              <button
+                type="button"
+                className="rail-btn"
+                data-testid="btn-next"
+                aria-label="下一条视频"
+                title="下一条视频"
+                onClick={goNext}
+              >
+                <IconArrowDown />
+              </button>
             </div>
           }
           /* 右上角信息块：计数 / 集号 / 标题 / 选集（从底部搬来） */
@@ -1283,29 +1319,8 @@ export default function Home() {
           <IconPriorityHigh />
         </button>
 
-        <div className="stage-bottom">
-          {/* 条目信息区（计数 / 集号 / 标题 / 选集）已搬到播放窗口右上角（Kevin 2026-12-09），
-              返回上一个也搬到左侧导轨 —— 底部只留上下切换。 */}
-          <div className="stage-tools">
-            <button
-              type="button"
-              className="stage-step"
-              aria-label="上一条"
-              onClick={() => nav(-1)}
-            >
-              <IconChevronUp />
-            </button>
-            <span>双击 ↑↓ / 滚轮切换作品</span>
-            <button
-              type="button"
-              className="stage-step"
-              aria-label="下一条"
-              onClick={() => nav(1)}
-            >
-              <IconChevronDown />
-            </button>
-          </div>
-        </div>
+        {/* 底部标题行与上下切换整块移除（Kevin 2026-12-09）：
+            计数据/标题在右上角，上一个/下一个在左侧导轨，滚轮与双击 ↑↓ 快捷键照旧可用。 */}
       </div>
 
       {drawerOpen && (

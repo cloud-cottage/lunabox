@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 流播 LunaBox contributors
 
+import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import type { BrowseItem } from "../data";
 import type { PppImage } from "../fixtures/ppp-view";
 import { useCoverUrl } from "./useCoverUrl";
@@ -35,7 +36,17 @@ type Props = {
   peerId?: string;
   testId?: string;
   onClick?: () => void;
+  /**
+   * **长按**（Kevin 2026-12-09：分类页长按卡片 → 弹「加入自选」菜单）。
+   * 550ms 内不动、不抬起即触发，回调带**按下点的视口坐标**（菜单据此定位）；
+   * 触发后这一次的 click 会被吞掉（避免同时进入播放）。
+   */
+  onLongPress?: (pos: { x: number; y: number }) => void;
 };
+
+/** 长按判定：按下 550ms 内移动 < 10px 才算长按 */
+const LONG_PRESS_MS = 550;
+const LONG_PRESS_SLOP = 10;
 
 export function posterData(
   item: BrowseItem,
@@ -108,15 +119,59 @@ function Cover({ data, peerId }: { data: PosterData; peerId?: string }) {
   );
 }
 
-export default function PosterCard({ data, peerId, testId, onClick }: Props) {
+export default function PosterCard({ data, peerId, testId, onClick, onLongPress }: Props) {
   const shared = {
     "data-testid": testId,
     "data-item-id": data.id,
     "data-peer": peerId,
   };
+  /** 长按：计时器 + 起点 + 「已触发」标记（触发过就吞掉紧随其后的 click） */
+  const longRef = useRef<{ timer: number; x: number; y: number; fired: boolean }>({
+    timer: 0,
+    x: 0,
+    y: 0,
+    fired: false,
+  });
+  const clearLong = () => {
+    if (longRef.current.timer) {
+      window.clearTimeout(longRef.current.timer);
+      longRef.current.timer = 0;
+    }
+  };
+  const longHandlers = onLongPress
+    ? {
+        onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+          if (e.button !== 0) return;
+          const { clientX: x, clientY: y } = e;
+          longRef.current = { timer: 0, x, y, fired: false };
+          longRef.current.timer = window.setTimeout(() => {
+            longRef.current.timer = 0;
+            longRef.current.fired = true;
+            onLongPress({ x, y });
+          }, LONG_PRESS_MS);
+        },
+        onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+          if (!longRef.current.timer) return;
+          const dx = Math.abs(e.clientX - longRef.current.x);
+          const dy = Math.abs(e.clientY - longRef.current.y);
+          if (dx > LONG_PRESS_SLOP || dy > LONG_PRESS_SLOP) clearLong();
+        },
+        onPointerUp: clearLong,
+        onPointerCancel: clearLong,
+        onPointerLeave: clearLong,
+      }
+    : {};
+  /** 长按已触发 ⇒ 吞掉这一次 click（不让它同时进播放） */
+  const guardedClick = () => {
+    if (longRef.current.fired) {
+      longRef.current.fired = false;
+      return;
+    }
+    onClick?.();
+  };
   if (onClick) {
     return (
-      <button type="button" className="card" {...shared} onClick={onClick}>
+      <button type="button" className="card" {...shared} {...longHandlers} onClick={guardedClick}>
         <Cover data={data} peerId={peerId} />
         <Body data={data} />
       </button>

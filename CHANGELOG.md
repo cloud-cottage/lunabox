@@ -29,6 +29,19 @@
 
 ### Added
 
+- **自选播放列表的「加入」入口**（Kevin 2026-12-09，A+B）：详情抽屉标题行加一枚**加号**按钮
+  「加入自选 / 移出自选」（书签图标仍是收藏，两个动作分开）；分类页**长按卡片**（概览横滑与网格都算，
+  550ms）弹出上下文菜单，可加入/移出并显示当前条数；长按触发后那一次点击被吞掉，不会同时进播放。
+  共享实现 `components/CustomListMenu.tsx`（urn 口径与 `useOpenItem` 一致）。
+- **播放窗口导轨定稿**（Kevin 2026-12-09 修版）：
+  - `btn_back` → **`btn_last`**，图标改 `arrow_upward`，功能仍是「返回上一个播放」；
+  - 新增 **`btn_next`**（`arrow_downward`，播放下一条），固定在这一列最下方 ——
+    `btn_view_status` 显示时在它正下方，隐藏时落在 `btn_list_status` 正下方；
+    `btn_next` 走 `pickNext(loop="list")`：手动点击就是要往下走，不受单视频循环影响；
+  - 删除底部文案「双击 ↑↓ / 滚轮切换作品」与两侧上下箭头按钮（滚轮 / 双击 ↑↓ 快捷键照旧），
+    连带清掉 `.stage-bottom` / `.stage-tools` / `.stage-step` / `.stage-meta` / `.stage-title`
+    等一整组死 CSS。
+
 - **播放清单三态 + 播放窗口改版**（Kevin 2026-12-09 规格）：
   - `list_status`：`nature` 自然播放列表 / `custom` 自选播放列表，`btn_list_status` 二态切换；
   - `view_status`：`genre` 类视图（默认）/ `series` 集视图，`btn_view_status` 二态切换，

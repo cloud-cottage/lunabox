@@ -35,6 +35,7 @@ import { FIXTURES } from "../flags";
 import EmptySources from "../components/EmptySources";
 import ThrottleRetry from "../components/ThrottleRetry";
 import { subscribeMode } from "../state/mode";
+import { useCustomListMenu } from "../components/CustomListMenu";
 import PosterCard, { posterData } from "../components/PosterCard";
 import { useOpenItem } from "./useOpenItem";
 import { useRouter } from "../router";
@@ -99,6 +100,8 @@ function CategoryBlock({
   const [retryBusy, setRetryBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const openItem = useOpenItem();
+  /** 长按卡片 → 加入/移出自选（概览横滑与网格共用同一个 hook） */
+  const overviewMenu = useCustomListMenu();
   const Icon = CAT_ICONS[category.icon];
 
   useEffect(() => {
@@ -194,6 +197,7 @@ function CategoryBlock({
               peerId={item.peerId}
               testId={`cat-card-${item.id}`}
               onClick={() => openItem(item)}
+              onLongPress={(pos) => overviewMenu.open(item, pos)}
             />
           ))}
           <button
@@ -208,6 +212,8 @@ function CategoryBlock({
           </button>
         </div>
       )}
+      {/* 长按卡片弹出的「加入/移出自选」菜单（fixed 定位，节点位置不影响观感） */}
+      {overviewMenu.node}
     </section>
   );
 }
@@ -240,6 +246,8 @@ function CategoryGrid({
   const [cursor, setCursor] = useState<string | null>(null);
   const [more, setMore] = useState<"idle" | "loading">("idle");
   const [moreErr, setMoreErr] = useState(false);
+  /** 长按卡片 → 弹出「加入自选 / 移出自选」（Kevin 2026-12-09） */
+  const customMenu = useCustomListMenu();
   /** 首屏请求序号：换子分类/排序/切源后，旧响应一律丢弃 */
   const firstReqRef = useRef(0);
   const moreAcRef = useRef<AbortController | null>(null);
@@ -408,9 +416,12 @@ function CategoryGrid({
                 peerId={item.peerId}
                 testId={`grid-card-${item.id}`}
                 onClick={() => openItem(item)}
+                onLongPress={(pos) => customMenu.open(item, pos)}
               />
             ))}
           </div>
+
+          {customMenu.node}
 
           {cursor !== null && (
             <div className="list-more">

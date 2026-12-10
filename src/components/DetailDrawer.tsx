@@ -14,9 +14,14 @@ import type {
   RiskLevel,
 } from "../data";
 import { hasFavorite, toggleFavorite } from "../state/library";
+import {
+  addToCustomList,
+  isInCustomList,
+  removeFromCustomList,
+} from "../state/lists";
 import { isAdultPeer } from "../state/sources";
 import { shareItemUri } from "../state/share";
-import { IconBookmark, IconClose } from "../icons";
+import { IconBookmark, IconClose, IconPlus } from "../icons";
 import { useCoverUrl } from "./useCoverUrl";
 
 /** 风险标记文案：gray 明确标为成人内容（不存在可切换的开关） */
@@ -120,6 +125,23 @@ export default function DetailDrawer({
     const res = toggleFavorite(detail.urn);
     setFav(res.added);
   };
+  /**
+   * 自选播放列表（Kevin 2026-12-09）：书签图标是**收藏**，加号图标是**加入自选**，两个动作分开。
+   * 再点一次 = 移出自选（`aria-pressed` 表达已在表内）。
+   */
+  const [inCustom, setInCustom] = useState(false);
+  useEffect(() => {
+    setInCustom(isInCustomList(detail.urn));
+  }, [detail.urn]);
+  const onCustomToggle = () => {
+    if (isInCustomList(detail.urn)) {
+      removeFromCustomList(detail.urn);
+      setInCustom(false);
+      return;
+    }
+    addToCustomList(detail.urn);
+    setInCustom(true);
+  };
 
   // ---- 窄屏：下拉关闭（指针拖拽） ----
   // 只在窄屏、且落点不是按钮时才接管指针：否则 setPointerCapture 会把 close 按钮的
@@ -174,6 +196,20 @@ export default function DetailDrawer({
           <IconBookmark />
           <span className="drawer-fav-label" data-testid="fav-label">
             {fav ? "已收藏" : "收藏"}
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`drawer-custom${inCustom ? " is-on" : ""}`}
+          data-testid="custom-toggle"
+          aria-pressed={inCustom}
+          aria-label={inCustom ? "移出自选播放列表" : "加入自选播放列表"}
+          title={inCustom ? "移出自选播放列表" : "加入自选播放列表"}
+          onClick={onCustomToggle}
+        >
+          <IconPlus />
+          <span className="drawer-fav-label" data-testid="custom-label">
+            {inCustom ? "已在自选" : "加入自选"}
           </span>
         </button>
         <button

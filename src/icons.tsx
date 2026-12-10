@@ -266,3 +266,18 @@ export function IconLoopOne({ className }: IconProps) {
 export function IconLoopList({ className }: IconProps) {
   return glyph("M280-80 120-240l160-160 56 58-62 62h406v-160h80v240H274l62 62-56 58Zm-80-440v-240h486l-62-62 56-58 160 160-160 160-56-58 62-62H280v160h-80Z", className);
 }
+
+/** 加入自选播放列表（Material Symbols: `add`） */
+export function IconPlus({ className }: IconProps) {
+  return glyph("M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z", className);
+}
+
+/** 上一个（Material Symbols: `arrow_upward`）—— 导轨 btn_last 用 */
+export function IconArrowUp({ className }: IconProps) {
+  return glyph("M440-160v-487L216-423l-56-57 320-320 320 320-56 57-224-224v487h-80Z", className);
+}
+
+/** 下一个（Material Symbols: `arrow_downward`）—— 导轨 btn_next 用 */
+export function IconArrowDown({ className }: IconProps) {
+  return glyph("M440-800v487L216-537l-56 57 320 320 320-320-56-57-224 224v-487h-80Z", className);
+}
