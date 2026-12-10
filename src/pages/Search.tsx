@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { entryUri } from "../ppp-addr";
 import { invoke } from "@tauri-apps/api/core";
 import { useRouter } from "../router";
+import PageClose from "../components/PageClose";
 import {
   BROWSE_PEERS,
   breakerRetryAt,
@@ -662,6 +663,7 @@ export default function Search() {
       data-testid="page-search"
       data-cols={cols}
     >
+      <PageClose label="关闭搜索" testId="search-close" />
       <h1 className="page-title">搜索</h1>
 
       <div className="search-bar">

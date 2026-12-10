@@ -4,6 +4,7 @@
 import { useEffect, useSyncExternalStore, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useRouter } from "../router";
+import PageClose from "../components/PageClose";
 import {
   findBrowseItem,
   fixtureSections,
@@ -638,6 +639,7 @@ export default function Library() {
 
   return (
     <div className="page page-library" data-testid="page-library" data-adult={adultOn ? "1" : "0"}>
+      <PageClose label="关闭片库" testId="library-close" />
       <header className="lib-head">
         <h1 className="page-title">我的片库</h1>
         <div className="lib-tabs" role="tablist" aria-label="片库分栏">

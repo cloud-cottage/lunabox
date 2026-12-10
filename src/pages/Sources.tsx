@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ensureRuntimeVisible, parseDeepLink } from "../deeplink";
 import { forgetHppSource, forgetL0Source, getDataSource, setDataSource } from "../data";
 import { hasDeepLinkHandler, runDeepLink } from "../deeplink-bus";
+import PageClose from "../components/PageClose";
 import {
   registerHppPeer,
   setPeerEnabled,
@@ -1008,6 +1009,7 @@ export default function Sources() {
 
   return (
     <div className="page page-sources" data-testid="page-sources">
+      <PageClose label="关闭源管理" testId="sources-close" />
       <header className="src-head">
         <div className="src-head-text">
           <h1 className="page-title">源管理</h1>

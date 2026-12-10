@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "../router";
+import PageClose from "../components/PageClose";
 import { useToast } from "../components/Toast";
 import {
   BRIGHTNESS_MAX,
@@ -282,6 +283,7 @@ export default function Settings() {
 
   return (
     <div className="page page-settings" data-testid="page-settings">
+      <PageClose label="关闭设置" testId="settings-close" />
       <h1 className="page-title">设置</h1>
       <p className="page-note">
         改动即时生效并持久化：flow.settings（每行卡片数另存 {GRID_COLS_KEY}）

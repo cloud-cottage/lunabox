@@ -68,6 +68,13 @@ html[data-ovl="1"] {
   --rail-gutter: 52px;
 }
 
+/* **左侧窄条 = 全局页面版式**（Kevin 2026-12-09）：所有页面（分类覆层 / 源管理 / 搜索 /
+   片库 / 设置）都让开这 52px，露出播放器窗口的左边缘；页面内容从 52+16 起，
+   用来避让左上角那簇圆钮（12+44=56）。 */
+:root {
+  --left-gutter: 52px;
+}
+
 .cat-overlay {
   position: fixed;
   top: 0;
@@ -354,11 +361,46 @@ html[data-fullscreen="1"] .corner-tl {
 
 /* ---------- 通用页面（占位五页同版式） ---------- */
 
-/* 左侧让开左上角簇（簇右缘 12+44=56px）：首行内容从 x=68 起，绝不与圆钮相交 */
+/* 左侧让开 52px 窄条 + 左上角簇（簇右缘 12+44=56px）：首行内容从 52+16=68 起，绝不与圆钮相交。
+   52px 这条是全局页面版式（`--left-gutter`），分类覆层与各页面共用同一值。 */
 .page {
   padding: var(--page-pad-y) var(--page-pad-x);
-  padding-left: 68px;
+  padding-left: calc(var(--left-gutter) + 16px);
   max-width: 960px;
+}
+
+/* 页面右上角的圆形关闭钮（Kevin 2026-12-09）：与导轨按钮同一族（圆形 / 无底色 / 常态弱化），
+   嵌在页面内容区右上角；页面自身滚动时仍常驻（`position: fixed`）。 */
+.page-close {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  opacity: 0.42;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+  cursor: pointer;
+  transition: opacity 140ms ease, background-color 140ms ease;
+}
+
+.page-close svg {
+  width: 20px;
+  height: 20px;
+}
+
+.page-close:hover,
+.page-close:focus-visible {
+  opacity: 0.95;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 /* 分类页（取消首页后的启动页）：没有侧栏了，内容铺开到视口（上限 1440，超宽屏不无限拉伸） */
