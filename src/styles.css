@@ -405,20 +405,33 @@ html[data-fullscreen="1"] .corner-tl {
   pointer-events: none;
 }
 
-/* 下层 home：纯视觉底，不吃指针、不进 tab 序（`inert` 由 App 施加）。
-   注意 `left: 0` 而不是 52：home 自己有 52px 让位，若再右移 52，露出来的只会是
-   它那条空 gutter（用户会读成「什么都没露」）。让它按原本的位置铺满，
-   上层从 104 起 ⇒ 52–104 这一条正好是 home 的内容左缘（角钮 / 卡片边），
-   而 0–52 是 home 的 gutter，正是 play 该露出来的位置 —— 三层的几何完全一致。 */
+/* 最底层 play：满屏，纯视觉（`inert`）。它存在时，第二层（home）才有东西可露。 */
+.stack-base {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* 第二层 home：**保持它原本的 52px 让位**（Kevin 2026-12-09：第三层出现时第二层不许铺满、
+   必须继续露着第一层）。0–52 = play 画面；52–104 = home 的 gutter；104 起 = 第三层。 */
 .stack-under {
   position: fixed;
   top: 0;
   bottom: 0;
-  left: 0;
+  left: var(--left-gutter);
   right: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+}
+
+/* 第二层 home 的内容在「露出带」里要看得见：它自己没有 gutter 可看，
+   常规 16px 内边距会把内容推到 120（已在面板之下）。压到 8px ⇒ 内容从 60 起，
+   52–104 这一条就能看到角钮 / 卡片左缘。 */
+.stack-under .page-home {
+  padding-left: 8px;
 }
 
 /* 上层页面内容：相对面板再让一条，落在 104 + 16 = 120 */

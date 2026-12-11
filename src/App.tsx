@@ -52,15 +52,19 @@ const KNOWN_ROUTES = ["/", "/play", "/sources", "/settings"];
  * 不是画一张假底 —— 卡片、tab、源名都会跟着变。
  */
 function StackedPage({ children }: { children: React.ReactNode }) {
+  /** 有上次播放 ⇒ 最底层摆真的播放页（静音），这样「第二层让位露出的 52px」是真画面 */
+  const last = getLastPlay();
+  const inert = (el: HTMLElement | null) => {
+    if (el) el.setAttribute("inert", "");
+  };
   return (
     <div className="page-stack" data-testid="page-stack">
-      <div
-        className="stack-under"
-        aria-hidden="true"
-        ref={(el) => {
-          if (el) el.setAttribute("inert", "");
-        }}
-      >
+      {last ? (
+        <div className="stack-base" aria-hidden="true" ref={inert} data-testid="stack-base">
+          <Play baseUrn={last.urn} silent />
+        </div>
+      ) : null}
+      <div className="stack-under" aria-hidden="true" ref={inert} data-testid="stack-under">
         <HomePage embedded />
       </div>
       {children}

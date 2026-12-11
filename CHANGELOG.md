@@ -58,6 +58,18 @@
 
 ### Fixed
 
+- **第三层出现时第二层不再铺满**（Kevin 2026-12-09）：`.stack-under`（home）从 `left: 0` 改回
+  `left: var(--left-gutter)` —— 它保持自己那条 52px 让位，0–52 继续露第一层。
+- **第一层是真的画面**：`StackedPage` 在 `getLastPlay()` 有值时于最底层挂一份
+  `<Play baseUrn={…} silent />`（`.stack-base`，满屏、`inert`、`pointer-events: none`）；
+  `Player` 新增 `silent` 档（音量恒 0，不复用覆层的 `bgVolume` 规则），`Play` 新增
+  `baseUrn` 兜底（无 `?urn=` 时用它）。
+- **第二层的露出带要看得见**：home 自己没有 gutter 可看，常规 16px 内边距会把内容推到 120
+  （已落在面板之下）⇒ 给 `.stack-under .page-home` 单独压到 `padding-left: 8px`，
+  内容从 60 起，52–104 这一条能看到角钮 / 卡片左缘。
+
+### Fixed
+
 - **上层页面「看不清」的真因是层序反了**（Kevin 2026-12-09）：`.page-stack::before`（面板）与
   `.stack-under`（下层 home）同为 `z-index: 0`，而伪元素先于子树绘制 ⇒ 下层 home 画在面板**之上**，
   于是无论面板调到 74% 还是 95%，下层卡片都直接盖在设置文字上。

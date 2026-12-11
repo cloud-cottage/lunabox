@@ -263,6 +263,11 @@ type Props = {
   episodeIndex?: number;
   /** 选中某一集（宿主换 urn；urn 变化照旧触发播放地址重取） */
   onSelectEpisode?: (index: number) => void;
+  /**
+   * **静音档**（Kevin 2026-12-09）：只给「上层页面的最底层装饰」用 ——
+   * 音量恒 0（覆层/背景音量的规则都不生效），画面照常播。
+   */
+  silent?: boolean;
 };
 
 /**
@@ -296,6 +301,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     overlay,
     loop,
     onToggleLoop,
+    silent = false,
   },
   ref,
 ) {
@@ -777,10 +783,8 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
   const applyBgVolume = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
-    v.volume = isCategoryOverlayOpen()
-      ? loadSettings().bgVolume
-      : 1;
-  }, []);
+    v.volume = silent ? 0 : isCategoryOverlayOpen() ? loadSettings().bgVolume : 1;
+  }, [silent]);
 
   applyBgVolumeRef.current = applyBgVolume;
 

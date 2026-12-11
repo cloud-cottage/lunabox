@@ -169,7 +169,15 @@ function dedupeSources(list: SourceEntry[]): SourceEntry[] {
  * 详情是抽屉不是页（docs §2.2）：桌面右侧滑入并挤压视频宽度，窄屏为底部抽屉。
  * 进度条只保留控制栏一条；舞台中部不再放重复的条目进度线。
  */
-export default function Home() {
+export default function Home({
+  baseUrn: baseUrnProp,
+  silent = false,
+}: {
+  /** 无 `?urn=` 时用的兜底条目（上层页面的最底层装饰用；正常路由不传） */
+  baseUrn?: string;
+  /** 静音档：音量恒 0 */
+  silent?: boolean;
+} = {}) {
   const { navigate, query } = useRouter();
   /** 档位在挂载时定（QA 档随设置页切档、刷新生效）；生产档恒为 runtime 档 */
   const [runtimeMode] = useState(() => isRuntimeData());
@@ -279,7 +287,7 @@ export default function Home() {
   /** 取数失败后的重试世代：一次点击让 分区 / 详情 / 播放地址 三条取数一起重跑 */
   const [rtRetry, setRtRetry] = useState(0);
   /** 错误面入口：`?urn=` 深链（仅 runtime 档生效；非法 urn → 详情失败 → 文案可见） */
-  const urnOverride = runtimeMode ? query.get("urn") ?? "" : "";
+  const urnOverride = runtimeMode ? query.get("urn") ?? baseUrnProp ?? "" : "";
   /**
    * B 口径（Kevin 2026-12-07）：`?urn=` 只是**初始定位**，不再是永久钉死。
    * 任一用户导航（翻页 / 选集 / 返回）后置 true，此后舞台条目随池走。
@@ -1112,6 +1120,7 @@ export default function Home() {
       <div className="stage-main">
         <Player
           ref={playerRef}
+          silent={silent}
           stream={stream}
           streamFormat={runtimeMode ? activeStream?.format : undefined}
           /* 媒体身份：urn 变就重挂媒体，即使两条内容返回了同一个 URL */
