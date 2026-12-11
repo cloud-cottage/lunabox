@@ -13,6 +13,7 @@
 import { useRouter } from "../router";
 import { IconClose } from "../icons";
 import { backToPlayerTarget, getLastPlay } from "../state/lastPlay";
+import { closePageLayer, getPageLayer } from "../state/pageLayer";
 import { isSourceVisible } from "../state/sources";
 
 type Props = {
@@ -35,6 +36,11 @@ export default function PageClose({ onClose, label = "关闭", testId = "page-cl
       onClick={() => {
         if (onClose) {
           onClose();
+          return;
+        }
+        /** 第三层是「层」不是路由：关它 = 收回层，播放实例不动 */
+        if (getPageLayer()) {
+          closePageLayer();
           return;
         }
         /**

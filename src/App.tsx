@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { RouterProvider, useRouter } from "./router";
 import CategoryOverlay from "./components/CategoryOverlay";
+import PageLayerHost from "./components/PageLayerHost";
 import Shell from "./components/Shell";
 import HomePage from "./pages/Home";
 import Play from "./pages/Play";
@@ -16,6 +17,7 @@ import { ensureFirstRunDemo } from "./state/first-run";
 import { requestAdultConsent } from "./state/adult";
 import { setImportFocus } from "./state/importFocus";
 import { isCategoryOverlayOpen, setCategoryOverlay } from "./state/overlay";
+import { closePageLayer, getPageLayer } from "./state/pageLayer";
 import { toggleAppFullscreen } from "./state/fullscreen";
 import { backToPlayerTarget, getLastPlay } from "./state/lastPlay";
 import { isSourceVisible } from "./state/sources";
@@ -122,6 +124,13 @@ function Routes() {
       ).find((el) => (el as HTMLElement).offsetParent !== null);
       if (dialog) return;
 
+      // 第三层（源管理 / 设置，作为层打开）最先关
+      if (getPageLayer()) {
+        e.preventDefault();
+        e.stopPropagation();
+        closePageLayer();
+        return;
+      }
       if (isCategoryOverlayOpen()) {
         e.preventDefault();
         e.stopPropagation();
@@ -468,6 +477,7 @@ export default function App() {
         <Routes />
         {/* 分类覆层（Kevin 2026-12-09）：盖在播放窗口上，播放器缩成 PiP 继续播 */}
         <CategoryOverlay />
+        <PageLayerHost />
       </Shell>
       {/* 用时同意对话框：深链（触发点 ①）与片库播放（触发点 ②）共用的全局单例 */}
       <AdultConsentHost />

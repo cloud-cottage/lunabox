@@ -21,6 +21,7 @@ import { IconClose, IconGear, IconRefresh, IconSearch, IconSource } from "../ico
 import { backToPlayerTarget, getLastPlay } from "../state/lastPlay";
 import { isSourceVisible } from "../state/sources";
 import { isCategoryOverlayOpen, setCategoryOverlay } from "../state/overlay";
+import { openPageLayer } from "../state/pageLayer";
 import { FOCUS_SEARCH_EVENT } from "../state/uiEvents";
 import { useToast } from "./Toast";
 
@@ -44,6 +45,18 @@ export function HomeToolsLeft() {
   const { navigate } = useRouter();
   const { notify, node } = useToast();
   const [checking, setChecking] = useState(false);
+
+  /**
+   * 第三层入口（Kevin 2026-12-09）：覆层里点 ⇒ 开「层」，路径不动、播放实例不重挂；
+   * 独立 home 页点 ⇒ 照旧走路由（身后没有正在播的画面，重挂无所谓）。
+   */
+  const open = (layer: "sources" | "settings") => {
+    if (isCategoryOverlayOpen()) {
+      openPageLayer(layer);
+      return;
+    }
+    navigate(`/${layer}`);
+  };
 
   const checkUpdate = async () => {
     if (checking) return;
@@ -82,7 +95,7 @@ export function HomeToolsLeft() {
         data-testid="home-sources"
         aria-label="媒体源管理"
         title="媒体源管理"
-        onClick={() => navigate("/sources")}
+        onClick={() => open("sources")}
       >
         <IconSource />
       </button>
@@ -92,7 +105,7 @@ export function HomeToolsLeft() {
         data-testid="home-settings"
         aria-label="设置"
         title="设置"
-        onClick={() => navigate("/settings")}
+        onClick={() => open("settings")}
       >
         <IconGear />
       </button>

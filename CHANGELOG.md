@@ -58,6 +58,19 @@
 
 ### Fixed
 
+- **点开第三层时播放卡顿/重新加载**（Kevin 2026-12-09）：根因是 `/sources` `/settings` 做成**路由**，
+  路由一切换就把正在播的播放页整棵卸载重挂（重新取址 + 重新建 `<video>`）。
+  改成「层」：新增 `state/pageLayer.ts` + `components/PageLayerHost.tsx`，
+  在 home 覆层里点入口 ⇒ 只往栈顶加一层（`.page-layer`，z 90），**路径不动、播放实例不重挂、覆层不关**。
+  实测：开/关层前后 `document.querySelector('video')` 是同一个元素（打 dataset 标记验证），
+  `location.pathname` 恒为 `/play`。
+- 退层顺序：ESC / 页面关闭钮都只退**最上面那一层**（层 → 覆层 → 播放页），实测真实按键 ESC 只关层。
+- **第二层的露出带**：`.cat-overlay .page-home` / `.stack-under .page-home` 的 `padding-left` 统一为 16px ——
+  这两处 home 已经整体右移了 52，`.page` 默认的 `calc(--left-gutter + 16px)` 会造成双重让位（内容落到 120，
+  正好被第三层面板盖住）。统一后内容落在 68，52–104 这一条能看到角钮与卡片左缘。
+
+### Fixed
+
 - **第三层出现时第二层不再铺满**（Kevin 2026-12-09）：`.stack-under`（home）从 `left: 0` 改回
   `left: var(--left-gutter)` —— 它保持自己那条 52px 让位，0–52 继续露第一层。
 - **第一层是真的画面**：`StackedPage` 在 `getLastPlay()` 有值时于最底层挂一份

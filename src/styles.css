@@ -427,11 +427,23 @@ html[data-fullscreen="1"] .corner-tl {
   pointer-events: none;
 }
 
-/* 第二层 home 的内容在「露出带」里要看得见：它自己没有 gutter 可看，
-   常规 16px 内边距会把内容推到 120（已在面板之下）。压到 8px ⇒ 内容从 60 起，
-   52–104 这一条就能看到角钮 / 卡片左缘。 */
+/* 第二层 home 的**内容左缘**：它自己已经整体右移了 52（`.cat-overlay` / `.stack-under`），
+   所以页面内只需再让 16 ⇒ 内容落在 52 + 16 = 68，52–104 这一条正好能看到角钮 / 卡片左缘。
+   （`.page` 的默认 `calc(--left-gutter + 16px)` 是给**独立页**用的，在层里会变成双重让位 120。） */
+.cat-overlay .page-home,
 .stack-under .page-home {
-  padding-left: 8px;
+  padding-left: 16px;
+}
+
+/* ── 第三层作为「层」打开时（`PageLayerHost`，Kevin 2026-12-09）────────────────
+   路径不变、播放实例不重挂，只是往栈顶再加一层：`.player`(z 默认) < `.cat-overlay`(70) < 本层(90)。
+   面板与内边距直接复用 `.page-stack` 那套。 */
+.page-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 /* 上层页面内容：相对面板再让一条，落在 104 + 16 = 120 */
