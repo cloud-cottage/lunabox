@@ -5,6 +5,7 @@ import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import type { BrowseItem } from "../data";
 import type { PppImage } from "../fixtures/ppp-view";
 import { useCoverUrl } from "./useCoverUrl";
+import { IconBookmark, IconPlus } from "../icons";
 
 /**
  * 海报卡片（分类网格 / 横滑预览 / 搜索结果共用）：
@@ -42,6 +43,16 @@ type Props = {
    * 触发后这一次的 click 会被吞掉（避免同时进入播放）。
    */
   onLongPress?: (pos: { x: number; y: number }) => void;
+  /**
+   * **hover 动作**（Kevin 2026-12-09）：卡片右上角两枚小圆钮 —— 书签 = 收藏、加号 = 加入自选。
+   * 只在 home 的 tab_main 里传；点它们不会触发卡片本身（`stopPropagation` + 不长按）。
+   */
+  actions?: {
+    favOn: boolean;
+    listOn: boolean;
+    onToggleFav: () => void;
+    onToggleList: () => void;
+  };
 };
 
 /** 长按判定：按下 550ms 内移动 < 10px 才算长按 */
@@ -119,7 +130,14 @@ function Cover({ data, peerId }: { data: PosterData; peerId?: string }) {
   );
 }
 
-export default function PosterCard({ data, peerId, testId, onClick, onLongPress }: Props) {
+export default function PosterCard({
+  data,
+  peerId,
+  testId,
+  onClick,
+  onLongPress,
+  actions,
+}: Props) {
   const shared = {
     "data-testid": testId,
     "data-item-id": data.id,
@@ -169,18 +187,67 @@ export default function PosterCard({ data, peerId, testId, onClick, onLongPress 
     }
     onClick?.();
   };
-  if (onClick) {
-    return (
-      <button type="button" className="card" {...shared} {...longHandlers} onClick={guardedClick}>
-        <Cover data={data} peerId={peerId} />
-        <Body data={data} />
-      </button>
-    );
-  }
+  /**
+   * 根元素恒为 `div.card`（网格子项 / 长宽比都靠它）；可点时加 `card-hit` + `role="button"`。
+   * 用 div 而不是 button 是为了能内嵌两枚动作钮（button 里不许再套 button）。
+   */
   return (
-    <div className="card" {...shared}>
+    <div
+      className={`card${onClick ? " card-hit" : ""}`}
+      {...shared}
+      {...longHandlers}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick ? guardedClick : undefined}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                guardedClick();
+              }
+            }
+          : undefined
+      }
+    >
       <Cover data={data} peerId={peerId} />
       <Body data={data} />
+      {actions ? (
+        <span className="card-actions">
+          <button
+            type="button"
+            className="card-act"
+            data-testid="card-fav"
+            data-on={actions.favOn ? "1" : "0"}
+            aria-pressed={actions.favOn}
+            aria-label={actions.favOn ? "取消收藏" : "加入收藏"}
+            title={actions.favOn ? "取消收藏" : "加入收藏"}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              actions.onToggleFav();
+            }}
+          >
+            <IconBookmark />
+          </button>
+          <button
+            type="button"
+            className="card-act"
+            data-testid="card-add-list"
+            data-on={actions.listOn ? "1" : "0"}
+            aria-pressed={actions.listOn}
+            aria-label={actions.listOn ? "移出自选" : "加入自选"}
+            title={actions.listOn ? "移出自选" : "加入自选"}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              actions.onToggleList();
+            }}
+          >
+            <IconPlus />
+          </button>
+        </span>
+      ) : null}
     </div>
   );
 }

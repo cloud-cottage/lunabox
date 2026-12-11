@@ -17,6 +17,24 @@
 
 ### Added
 
+- **卡片 hover 动作**（Kevin 2026-12-09）：home 的 tab_main 里视频卡片右上角浮现两枚小圆钮 ——
+  **书签 = 收藏**、**加号 = 加入/移出自选**（`flow.favorites` / `custom_list`）；点它们不触发卡片
+  （`stopPropagation` + 不长按），点完图标立刻点亮。实现：`PosterCard` 根元素由 `button` 改为
+  `div.card[role=button]`（button 里不许嵌 button，长按/点击/键盘自理），新增
+  `components/useCardActions.ts` 统一读写两个 store。
+
+### Changed
+
+- **`btn_incognito` 换脚印图标**：Material Symbols `footprint`（960 网格官方 path），
+  与模式提示 toast 的图标同一枚（`ModeToast` 的 incognito 也换成脚印）。
+
+### Fixed
+
+- **无痕切换的 toast 在 select_mode 里看不见**：`.shell-mode-toast` 的 `z-index` 46 < 覆层 70，
+  被 home 覆层盖住了 ⇒ 提到 **80**（实测 `z=80`，动画 0→1→0 全程可见）。
+
+### Added
+
 - **`F` 在 home 页也能全屏**（Kevin 2026-12-09）：新增 `state/fullscreen.ts#toggleAppFullscreen`
   （元素全屏 + Tauri 窗口全屏两条通道，与播放器同口径），`App` 的全局键盘处理器接 `F`；
   play 页的 `F` 仍归播放器（`keymap`），输入框聚焦时不抢键。

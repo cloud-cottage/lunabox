@@ -1562,9 +1562,10 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
   animation: mode-toast-inout 1400ms ease both;
 }
 
-/* 壳级提示：压在四角钮（40/41）与分区遮罩（38）之上，免得被它们盖住 */
+/* 壳级提示：压在四角钮（40/41）、分区遮罩（38）与 home 覆层（70）之上 ——
+   select_mode 里点导轨的无痕钮，提示也必须看得见（Kevin 2026-12-09 报「toast 没了」） */
 .shell-mode-toast {
-  z-index: 46;
+  z-index: 80;
 }
 
 /* 中央提示期间让开中央播放/暂停钮：两枚图标叠在同一处会互相压边（暂停态尤其明显）。
@@ -1646,6 +1647,7 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
 
 /* --- 海报卡（分类网格 / 横滑预览 / 搜索结果共用） --- */
 .card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1663,12 +1665,61 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
   overflow: hidden;
 }
 
-button.card {
+/* 可点的卡片（根元素是 div.card + role=button，为的是能内嵌两枚 hover 动作钮） */
+.card-hit {
   cursor: pointer;
 }
 
-button.card:hover {
+.card-hit:hover,
+.card-hit:focus-visible {
   border-color: var(--accent);
+  outline: none;
+}
+
+/* hover 动作：右上角「书签（收藏）」「加号（自选）」，常态不显，悬停 / 键盘聚焦浮现 */
+.card-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.card:hover .card-actions,
+.card:focus-within .card-actions {
+  opacity: 1;
+}
+
+.card-act {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--media-solid) 62%, transparent);
+  color: var(--media-ink);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.card-act svg {
+  width: 16px;
+  height: 16px;
+}
+
+.card-act:hover {
+  background: color-mix(in srgb, var(--media-solid) 82%, transparent);
+  transform: scale(1.06);
+}
+
+/* 已收藏 / 已在自选：图标点亮 */
+.card-act[data-on="1"] {
+  color: var(--accent-strong);
 }
 
 .card-cover {

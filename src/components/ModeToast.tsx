@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getMode, subscribeMode, type Mode } from "../state/mode";
-import { IconEye, IconLockOpen, IconMask } from "../icons";
+import { IconEye, IconFootprint, IconLockOpen } from "../icons";
 
 /**
  * 模式切换提示（Kevin 2026-12-09）：普通 ⇄ 无痕 ⇄ 隐身 切换时，在**画面中央**弹一枚图标，
@@ -18,9 +18,10 @@ import { IconEye, IconLockOpen, IconMask } from "../icons";
 export const MODE_TOAST_MS = 1400;
 
 /** 只提示「切到了哪个模式」，图标沿用各模式在四角钮上的同一族符号 */
-const MODE_TOAST_META: Record<Mode, { label: string; icon: typeof IconMask }> = {
+const MODE_TOAST_META: Record<Mode, { label: string; icon: typeof IconFootprint }> = {
   normal: { label: "普通模式", icon: IconEye },
-  incognito: { label: "无痕模式", icon: IconMask },
+  // 无痕与导轨上的按钮同一枚脚印图标（Kevin 2026-12-09 统一）
+  incognito: { label: "无痕模式", icon: IconFootprint },
   hidden: { label: "隐身模式", icon: IconLockOpen },
 };
 

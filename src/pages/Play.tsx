@@ -89,9 +89,8 @@ import { recordHistory } from "../state/library";
 import {
   IconArrowDown,
   IconArrowUp,
-  IconEye,
   IconGrid,
-  IconMask,
+  IconFootprint,
   IconListCustom,
   IconListNature,
   IconPriorityHigh,
@@ -1213,7 +1212,7 @@ export default function Home() {
                   aria-pressed={privacy}
                   onClick={() => applyModeAction("incognito")}
                 >
-                  {privacy ? <IconEye /> : <IconMask />}
+                  <IconFootprint />
                 </button>
               </div>
               <div className="rail-home">
