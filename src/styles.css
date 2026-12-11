@@ -380,6 +380,8 @@ html[data-fullscreen="1"] .corner-tl {
 .page-stack {
   position: relative;
   min-height: 100vh;
+  /* 自成层叠上下文：下面三层的 z 只在栈内比较，不会漏到外面去 */
+  isolation: isolate;
 }
 
 .page-stack::before {
@@ -389,12 +391,17 @@ html[data-fullscreen="1"] .corner-tl {
   bottom: 0;
   left: calc(var(--left-gutter) * 2);
   right: 0;
-  z-index: 0;
-  background: color-mix(in srgb, var(--bg) 74%, transparent);
-  border-left: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(1.1);
-  backdrop-filter: blur(22px) saturate(1.1);
-  box-shadow: -2px 0 30px rgba(0, 0, 0, 0.5);
+  /* ⚠️ 必须是正数：`::before` 在子树之前绘制，若与 `.stack-under` 同为 0，
+     下层 home 会画在面板**之上**（一度表现为「95% 还透得刺眼」，其实是层序反了）。 */
+  z-index: 1;
+  /* 底色：**近乎不透明的底 + 一成不到的透**（92%）—— 第三层要能自成一页、文字不与下层抢读；
+     透的那 5% 只用来「暗示下面还有一层」，不是用来看内容的
+     （Kevin 2026-12-09：74% 太透 → 90% 仍嫌花 → 定 92%，与 home 覆层同档）。 */
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  -webkit-backdrop-filter: blur(26px) saturate(1.12);
+  backdrop-filter: blur(26px) saturate(1.12);
+  box-shadow: -2px 0 34px rgba(0, 0, 0, 0.6);
   pointer-events: none;
 }
 
@@ -417,7 +424,7 @@ html[data-fullscreen="1"] .corner-tl {
 /* 上层页面内容：相对面板再让一条，落在 104 + 16 = 120 */
 .page-stack > .page {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   padding-left: calc(var(--left-gutter) * 2 + 16px);
 }
 
