@@ -63,6 +63,12 @@ export type FlowSettings = {
    * 只影响覆层期间的 `video.volume`，关掉覆层立刻回到 1.0；不写进静音状态。
    */
   bgVolume: number;
+  /**
+   * **更新源**（JSON 清单 URL；空 = 未配置）。
+   * 清单契约（`latest.json`）：`{ "latest": "1.0.45", "url": "https://…/LunaBox_1.0.45.dmg", "notes": "..." }`
+   * 只认 http(s)；`btn_update` 用它做版本比较，优于内置默认（`HomeBar.UPDATE_FEED`）。
+   */
+  updateFeed: string;
 };
 
 export const DEFAULT_SETTINGS: FlowSettings = {
@@ -74,7 +80,15 @@ export const DEFAULT_SETTINGS: FlowSettings = {
   theme: "dark",
   brightness: 1,
   bgVolume: 0.4,
+  updateFeed: "",
 };
+
+/** 更新源归一：只认 http(s) URL，其余（空串 / 残缺 / 非字符串）一律回落空 = 未配置 */
+export function normalizeUpdateFeed(v: unknown): string {
+  if (typeof v !== "string") return "";
+  const t = v.trim();
+  return /^https?:\/\/\S+$/i.test(t) ? t : "";
+}
 
 /** 背景播放音量上下界（0 = 静音保留画面，1 = 不降） */
 export const BG_VOLUME_MIN = 0;
@@ -146,6 +160,7 @@ export function loadSettings(): FlowSettings {
     theme,
     brightness: normalizeBrightness(r.brightness),
     bgVolume: normalizeBgVolume(r.bgVolume),
+    updateFeed: normalizeUpdateFeed(r.updateFeed),
   };
 }
 
@@ -158,6 +173,7 @@ export function saveSettings(patch: Partial<FlowSettings>): FlowSettings {
   const next: FlowSettings = { ...loadSettings(), ...patch };
   next.brightness = normalizeBrightness(next.brightness);
   next.bgVolume = normalizeBgVolume(next.bgVolume);
+  next.updateFeed = normalizeUpdateFeed(next.updateFeed);
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
   } catch {

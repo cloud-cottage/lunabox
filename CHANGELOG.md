@@ -8,6 +8,17 @@
 
 ### Changed
 
+- **第三层页面版式与 home 统一**（Kevin 2026-12-09）：新增 `components/PageTopBar.tsx`
+  （标题 + 说明在左、动作区居中靠右、关闭钮在最右，度量与 `.home-topbar` 同：一行、40px、gap 14、下留 16）；
+  设置页 / 源管理页改用该顶栏，关闭钮从「fixed 到视口右上」改为**顶栏里的一枚**（`PageClose inline`）；
+  分组块统一成卡片面（`border 1px + radius 14 + --surface-1`），区块标题统一 15px/600。
+- **`btn_update` 有了真实落点**：设置新增 `flow.settings.updateFeed`（关于 → 更新源，只认 http(s)），
+  `btn_update` 读它（> 内置常量）→ 取清单 `{latest,url,notes}` → 比较版本 →
+  有新版本时把下载地址写入剪贴板（写不进就附在提示里）。未配置时明确提示去设置页填。
+  三种状态的文案都实测过：未配置 / 旧版 / 新版。
+
+### Changed
+
 - **home 顶栏重排**（Kevin 2026-12-09 版式定稿）：新增两个容器 ——
   `container_btns`（左上 媒体源/设置/检查更新 + 右上关闭）与 `container_tabs`（四个 tab + **搜索栏**）。
   · 宽 ≥ 900px：同一行，`container_tabs` 左端紧贴 `btn_update` 右侧（实测 gap 14px），关闭顶到最右；

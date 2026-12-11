@@ -453,6 +453,52 @@ html[data-fullscreen="1"] .corner-tl {
   padding-left: calc(var(--left-gutter) * 2 + 16px);
 }
 
+/* ── 第三层页面顶栏（Kevin 2026-12-09：与 home 顶栏同一套度量）────────────────
+   一行、40px 高、gap 14、下留 16；左标题块、中段动作、最右关闭钮。 */
+.page-topbar {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 0 0 16px;
+  min-height: 40px;
+}
+
+.page-topbar-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.page-topbar .page-title {
+  margin: 0;
+  font-size: 20px;
+}
+
+.page-topbar .page-note {
+  margin: 0;
+}
+
+.page-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+/* 顶栏里的关闭钮：与 home 一样是「内容里的一枚钮」，不再 fixed 到视口 */
+.page-close.is-inline {
+  position: static;
+  flex: 0 0 auto;
+}
+
+.page-topbar .page-close.is-inline {
+  margin-left: 2px;
+}
+
 /* 页面右上角的圆形关闭钮（Kevin 2026-12-09）：与导轨按钮同一族（圆形 / 无底色 / 常态弱化），
    嵌在页面内容区右上角；页面自身滚动时仍常驻（`position: fixed`）。 */
 .page-close {
@@ -2599,15 +2645,20 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
   min-width: 0;
 }
 
-/* 区块标题（已导入源 / 导入） */
+/* 区块标题（已导入源 / 导入）—— 与设置页 `.set-h` 同一档 */
 .src-h {
-  margin: 26px 0 12px;
-  font-size: 16px;
+  margin: 0 0 4px;
+  font-size: 15px;
   font-weight: 600;
 }
 
-.src-list-sec:first-of-type .src-h {
-  margin-top: 18px;
+/* 源管理每个区块也是一张卡片面（与设置页分组、home 卡片同族） */
+.src-list-sec {
+  margin-top: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-1);
 }
 
 /* --- 已导入源列表：行间空隙 12px --- */
@@ -3515,10 +3566,12 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
 .set-group {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 22px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
+  gap: 14px;
+  margin-top: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-1);
 }
 
 .set-h {
@@ -4242,4 +4295,31 @@ html[data-searching="1"] [data-testid=page-home] > *:not(.search-embedded) {
 /* 播放器内那份：压在视频与导轨之上（控制栏 z-index 更低），元素全屏里也居中可见 */
 .player .mode-toast {
   z-index: 30;
+}
+
+/* 设置页「关于」里的更新源输入（与全站输入框同一族：胶囊边、surface-1 底） */
+.set-about-feed {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.set-input {
+  width: 100%;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-1);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.set-input:focus {
+  border-color: var(--accent);
+}
+
+.set-input::placeholder {
+  color: var(--text-dim);
+  opacity: 0.85;
 }

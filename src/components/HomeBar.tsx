@@ -21,13 +21,17 @@ import { IconClose, IconGear, IconRefresh, IconSearch, IconSource } from "../ico
 import { backToPlayerTarget, getLastPlay } from "../state/lastPlay";
 import { isSourceVisible } from "../state/sources";
 import { isCategoryOverlayOpen, setCategoryOverlay } from "../state/overlay";
+import { loadSettings } from "../state/settings";
 import { openPageLayer } from "../state/pageLayer";
 import { FOCUS_SEARCH_EVENT } from "../state/uiEvents";
 import { useToast } from "./Toast";
 
 declare const __APP_VERSION__: string;
 
-/** 版本清单地址（JSON：`{ "latest": "1.0.37" }`）；留空 = 未配置更新源 */
+/**
+ * 内置更新源（JSON：`{ "latest": "1.0.45", "url": "https://…", "notes": "…" }`）。
+ * 留空 = 出厂未配置；用户在设置页填的 `flow.settings.updateFeed` 优先。
+ */
 const UPDATE_FEED = "";
 
 function cmpVersion(a: string, b: string): number {
@@ -61,24 +65,43 @@ export function HomeToolsLeft() {
   const checkUpdate = async () => {
     if (checking) return;
     const local = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "0.0.0";
-    if (!UPDATE_FEED) {
-      notify(`当前版本 v${local}（尚未配置更新源）`);
+    const feed = loadSettings().updateFeed || UPDATE_FEED;
+    if (!feed) {
+      notify(`当前版本 v${local}（尚未配置更新源：设置 → 更新源）`);
       return;
     }
     setChecking(true);
     try {
-      const res = await fetch(UPDATE_FEED, { cache: "no-store" });
+      const res = await fetch(feed, { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const body: unknown = await res.json();
-      const latest =
-        body && typeof body === "object" && "latest" in body
-          ? String((body as { latest: unknown }).latest)
-          : "";
+      const rec = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+      const latest = typeof rec.latest === "string" ? rec.latest : "";
+      const url = typeof rec.url === "string" ? rec.url : "";
       if (!latest) throw new Error("清单里没有 latest 字段");
+      if (cmpVersion(latest, local) <= 0) {
+        notify(`已是最新：v${local}`);
+        return;
+      }
+      /**
+       * 有新版本：先把下载地址放进剪贴板（Tauri webview 不许 `window.open`），
+       * 用户粘到浏览器就能下 —— 这是「还没有自动安装通道」阶段的落地方式。
+       */
+      let copied = false;
+      if (url) {
+        try {
+          await navigator.clipboard.writeText(url);
+          copied = true;
+        } catch {
+          copied = false;
+        }
+      }
       notify(
-        cmpVersion(latest, local) > 0
-          ? `发现新版本 v${latest}（当前 v${local}）`
-          : `已是最新：v${local}`,
+        copied
+          ? `发现新版本 v${latest}（当前 v${local}），下载地址已复制`
+          : url
+            ? `发现新版本 v${latest}（当前 v${local}）：${url}`
+            : `发现新版本 v${latest}（当前 v${local}）`,
       );
     } catch (err) {
       notify(`检查更新失败：${err instanceof Error ? err.message : String(err)}`);

@@ -3,7 +3,8 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "../router";
-import PageClose from "../components/PageClose";
+import PageTopBar from "../components/PageTopBar";
+import { normalizeUpdateFeed } from "../state/settings";
 import { useToast } from "../components/Toast";
 import {
   BRIGHTNESS_MAX,
@@ -282,11 +283,12 @@ export default function Settings() {
 
   return (
     <div className="page page-settings" data-testid="page-settings">
-      <PageClose label="关闭设置" testId="settings-close" />
-      <h1 className="page-title">设置</h1>
-      <p className="page-note">
-        改动即时生效并持久化：flow.settings（每行卡片数另存 {GRID_COLS_KEY}）
-      </p>
+      <PageTopBar
+        title="设置"
+        note={<>改动即时生效并持久化：flow.settings（每行卡片数另存 {GRID_COLS_KEY}）</>}
+        closeTestId="settings-close"
+        closeLabel="关闭设置"
+      />
 
       {/* 1. 外观与播放 */}
       <section className="set-group" data-testid="set-appearance">
@@ -637,6 +639,25 @@ export default function Settings() {
           <div className="set-about-row">
             <dt>协议</dt>
             <dd data-testid="set-protocol">PPP v0.2</dd>
+          </div>
+          <div className="set-about-row">
+            <dt>更新源</dt>
+            <dd className="set-about-feed">
+              <input
+                type="url"
+                className="set-input"
+                data-testid="set-update-feed"
+                aria-label="更新源 JSON 地址"
+                placeholder="https://…/latest.json（留空 = 只用内置版本号）"
+                defaultValue={s.updateFeed}
+                onBlur={(e) => {
+                  const v = normalizeUpdateFeed(e.target.value);
+                  setS(saveSettings({ updateFeed: v }));
+                  e.target.value = v;
+                  notify(v ? "更新源已保存" : "更新源已清空（只报当前版本）");
+                }}
+              />
+            </dd>
           </div>
           <div className="set-about-row">
             <dt>许可证</dt>

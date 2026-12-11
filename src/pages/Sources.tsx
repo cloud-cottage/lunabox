@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ensureRuntimeVisible, parseDeepLink } from "../deeplink";
 import { forgetHppSource, forgetL0Source, getDataSource, setDataSource } from "../data";
 import { hasDeepLinkHandler, runDeepLink } from "../deeplink-bus";
-import PageClose from "../components/PageClose";
+import PageTopBar from "../components/PageTopBar";
 import {
   registerHppPeer,
   setPeerEnabled,
@@ -1009,24 +1009,27 @@ export default function Sources() {
 
   return (
     <div className="page page-sources" data-testid="page-sources">
-      <PageClose label="关闭源管理" testId="sources-close" />
-      <header className="src-head">
-        <div className="src-head-text">
-          <h1 className="page-title">源管理</h1>
-          <p className="page-note" data-testid="src-count">
+      <PageTopBar
+        title="源管理"
+        note={
+          <span data-testid="src-count">
             已导入 {list.length} 个源 · 档次标签与校验状态只在此显示，UI 不因档次区别对待
-          </p>
-        </div>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          data-testid="export-btn"
-          onClick={exportManifest}
-        >
-          <IconDownload className="btn-icon" />
-          导出清单
-        </button>
-      </header>
+          </span>
+        }
+        closeTestId="sources-close"
+        closeLabel="关闭源管理"
+        right={
+          <button
+            type="button"
+            className="btn btn-ghost"
+            data-testid="export-btn"
+            onClick={exportManifest}
+          >
+            <IconDownload className="btn-icon" />
+            导出清单
+          </button>
+        }
+      />
 
       {FIXTURES && getDataSource() !== "runtime" && list.some((s) => !s.demo) ? (
         <div className="src-datamode" data-testid="src-datamode-banner">

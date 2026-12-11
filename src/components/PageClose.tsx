@@ -22,14 +22,24 @@ type Props = {
   /** 无障碍名（缺省「关闭」） */
   label?: string;
   testId?: string;
+  /**
+   * `true` ⇒ 不再 `fixed` 到视口右上角，而是作为顶栏里的一枚普通钮（`PageTopBar` 用）。
+   * 第三层页面的版式与 home 统一：关闭钮都在顶栏最右，跟着内容走。
+   */
+  inline?: boolean;
 };
 
-export default function PageClose({ onClose, label = "关闭", testId = "page-close" }: Props) {
+export default function PageClose({
+  onClose,
+  label = "关闭",
+  testId = "page-close",
+  inline = false,
+}: Props) {
   const { navigate } = useRouter();
   return (
     <button
       type="button"
-      className="page-close"
+      className={`page-close${inline ? " is-inline" : ""}`}
       data-testid={testId}
       aria-label={label}
       title={label}
