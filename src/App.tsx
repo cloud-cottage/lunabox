@@ -43,6 +43,32 @@ import {
 const KNOWN_ROUTES = ["/", "/play", "/sources", "/settings"];
 
 /**
+ * **上层页面**（Kevin 2026-12-09 版式）：`/sources` `/settings` 是 home 的上层页面 ——
+ * 在 home 已经为播放器让出 52px（`--left-gutter`）的基础上，**再让同样的 52px**，
+ * 于是左侧露出：0–52 play、52–104 home；本层从 104 起、背景半透明 + 毛玻璃，
+ * 下层内容透出来（逻辑与 home 覆在 play 之上完全一致）。
+ *
+ * 下层放的是真的 `<Home embedded />`（只读视觉：`inert` + `pointer-events:none`），
+ * 不是画一张假底 —— 卡片、tab、源名都会跟着变。
+ */
+function StackedPage({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="page-stack" data-testid="page-stack">
+      <div
+        className="stack-under"
+        aria-hidden="true"
+        ref={(el) => {
+          if (el) el.setAttribute("inert", "");
+        }}
+      >
+        <HomePage embedded />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/**
  * 路由表（Kevin 2026-12-09 定稿）：
  *   `/`           = **home 页面**（原分类页）；带 `?urn=` 时兼容老地址、直接进播放窗口
  *   `/play`       = **play 页面**（播放窗口）
@@ -149,9 +175,17 @@ function Routes() {
     case "/play":
       return <Play />;
     case "/sources":
-      return <SourcesPage />;
+      return (
+        <StackedPage>
+          <SourcesPage />
+        </StackedPage>
+      );
     case "/settings":
-      return <SettingsPage />;
+      return (
+        <StackedPage>
+          <SettingsPage />
+        </StackedPage>
+      );
     default:
       return null;
   }

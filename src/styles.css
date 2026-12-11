@@ -369,6 +369,58 @@ html[data-fullscreen="1"] .corner-tl {
   max-width: 960px;
 }
 
+/* ── 上层页面（`/sources` `/settings`，Kevin 2026-12-09）────────────────────────
+   它们是 home 的上层页面：在 home 已为播放器让出 52px 的基础上**再让 52px**，
+   于是左侧 0–52 是 play、52–104 是 home；本层从 104 起，背景半透明 + 毛玻璃，
+   下层内容透出来 —— 与「home 覆在 play 之上」完全同一套逻辑。
+
+   面板用 `::before` 画成整幅（全高、通栏），这样 `.page` 的 `max-width: 960px`
+   内容区不必跟着变宽；`z-index` 0 的下层 `<Home embedded />` 在 DOM 里排在前面，
+   面板后绘制 ⇒ 天然压住它。 */
+.page-stack {
+  position: relative;
+  min-height: 100vh;
+}
+
+.page-stack::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--left-gutter) * 2);
+  right: 0;
+  z-index: 0;
+  background: color-mix(in srgb, var(--bg) 74%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.1);
+  backdrop-filter: blur(22px) saturate(1.1);
+  box-shadow: -2px 0 30px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+/* 下层 home：纯视觉底，不吃指针、不进 tab 序（`inert` 由 App 施加）。
+   注意 `left: 0` 而不是 52：home 自己有 52px 让位，若再右移 52，露出来的只会是
+   它那条空 gutter（用户会读成「什么都没露」）。让它按原本的位置铺满，
+   上层从 104 起 ⇒ 52–104 这一条正好是 home 的内容左缘（角钮 / 卡片边），
+   而 0–52 是 home 的 gutter，正是 play 该露出来的位置 —— 三层的几何完全一致。 */
+.stack-under {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* 上层页面内容：相对面板再让一条，落在 104 + 16 = 120 */
+.page-stack > .page {
+  position: relative;
+  z-index: 1;
+  padding-left: calc(var(--left-gutter) * 2 + 16px);
+}
+
 /* 页面右上角的圆形关闭钮（Kevin 2026-12-09）：与导轨按钮同一族（圆形 / 无底色 / 常态弱化），
    嵌在页面内容区右上角；页面自身滚动时仍常驻（`position: fixed`）。 */
 .page-close {

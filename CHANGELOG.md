@@ -33,6 +33,18 @@
 
 ### Added
 
+- **上层页面分层露出**（Kevin 2026-12-09）：`/sources` `/settings` 是 home 的上层页面 ——
+  在 home 已为播放器让出 52px 的基础上**再让同样的 52px**（内容左缘 104 + 16 = 120），
+  背景 `color-mix(bg 74%)` + `backdrop-filter: blur(22px) saturate(1.1)` + 左缘 1px 分隔线与投影，
+  下层内容透出来（与「home 覆在 play 之上」同一套逻辑）。
+  下层放的是**真的** `<Home embedded />`（`inert` + `pointer-events: none`，纯视觉），
+  不是画一张假底 —— 卡片/tab/源名跟着变（实测 48 张卡片在底下）。
+  实现：`App.tsx` 新增 `StackedPage`；CSS 为 `.page-stack` / `.page-stack::before` / `.stack-under`。
+  下层 home 用 `left: 0`（不是 52）：它自己有 52px 让位，再右移只会露出空 gutter；
+  现在 0–52 是 home 的 gutter（正是 play 该露的位置）、52–104 是 home 的内容左缘，三层几何一致。
+
+### Added
+
 - **卡片 hover 动作**（Kevin 2026-12-09）：home 的 tab_main 里视频卡片右上角浮现两枚小圆钮 ——
   **书签 = 收藏**、**加号 = 加入/移出自选**（`flow.favorites` / `custom_list`）；点它们不触发卡片
   （`stopPropagation` + 不长按），点完图标立刻点亮。实现：`PosterCard` 根元素由 `button` 改为
