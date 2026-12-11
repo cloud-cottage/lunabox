@@ -69,6 +69,24 @@
 
 ### Fixed
 
+- **进 tab 后 home 的菜单全没了**（Kevin 2026-12-09）：`[data-tab]:not([data-tab="main"]) > *`
+  的放行名单还是 `home-tools` / `home-tabs` —— 顶栏容器化之后这两个类不再是 `<home>` 的直接子元素，
+  于是整个 `.home-topbar` 被 `display: none`。放行名单改成 `.home-topbar`；
+  同一条毛病的搜索态规则（`html[data-searching="1"]`）一并修（它会把搜索框自己藏掉）。
+- 搜索栏改为**四个分栏都常驻**：在历史/收藏里打字 ⇒ 自动回「浏览」分栏看结果。
+
+### Changed
+
+- **更新源内置**（Kevin 2026-12-09：不给用户填）：`UPDATE_FEED` 指向
+  `https://api.github.com/repos/cloud-cottage/lunabox/releases/latest`；
+  解析 GitHub Release 的 `tag_name` + `assets[]`，按平台挑产物（macOS dmg/app.zip、
+  Windows exe/msi、Linux AppImage/deb），跳过 `SHA256SUMS.txt`；无产物退回 `html_url`。
+  设置页的「更新源」输入行与 `flow.settings.updateFeed` 一并移除。
+- 新增 `scripts/release-gh.sh`：一条命令把当前版本发成 GitHub Release（构建 → 打包 dmg/app.zip →
+  `SHA256SUMS.txt` → 建 Release 并上传；同 tag 幂等，重跑只补传产物）。需要 `GITHUB_TOKEN`。
+
+### Fixed
+
 - **点开第三层时播放卡顿/重新加载**（Kevin 2026-12-09）：根因是 `/sources` `/settings` 做成**路由**，
   路由一切换就把正在播的播放页整棵卸载重挂（重新取址 + 重新建 `<video>`）。
   改成「层」：新增 `state/pageLayer.ts` + `components/PageLayerHost.tsx`，

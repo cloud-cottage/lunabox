@@ -21,7 +21,6 @@ import { IconClose, IconGear, IconRefresh, IconSearch, IconSource } from "../ico
 import { backToPlayerTarget, getLastPlay } from "../state/lastPlay";
 import { isSourceVisible } from "../state/sources";
 import { isCategoryOverlayOpen, setCategoryOverlay } from "../state/overlay";
-import { loadSettings } from "../state/settings";
 import { openPageLayer } from "../state/pageLayer";
 import { FOCUS_SEARCH_EVENT } from "../state/uiEvents";
 import { useToast } from "./Toast";
@@ -29,10 +28,29 @@ import { useToast } from "./Toast";
 declare const __APP_VERSION__: string;
 
 /**
- * 内置更新源（JSON：`{ "latest": "1.0.45", "url": "https://…", "notes": "…" }`）。
- * 留空 = 出厂未配置；用户在设置页填的 `flow.settings.updateFeed` 优先。
+ * **内置更新源**（Kevin 2026-12-09：由仓库的 Release 提供，不让用户填）。
+ *
+ * 用 GitHub 的 releases/latest 接口：仓库 `cloud-cottage/lunabox`（公开），
+ * 发布一个 Release 就等于发布一次更新 —— 客户端不需要任何额外托管与密钥。
+ *   `{ "tag_name": "v1.0.46", "assets": [{ "name": "…dmg", "browser_download_url": "…" }] }`
+ * 未认证调用有 60 次/小时 的速率上限，手动点按钮完全够用。
  */
-const UPDATE_FEED = "";
+const UPDATE_FEED = "https://api.github.com/repos/cloud-cottage/lunabox/releases/latest";
+
+/** 按当前平台挑最合适的产物（macOS 优先 dmg，其次 zip；Windows exe/msi；Linux AppImage/deb） */
+function pickAsset(assets: Array<{ name: string; url: string }>): { name: string; url: string } | null {
+  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  const prefs = /Mac/i.test(ua)
+    ? [/\.dmg$/i, /\.app\.zip$/i, /\.zip$/i]
+    : /Win/i.test(ua)
+      ? [/\.exe$/i, /\.msi$/i, /\.zip$/i]
+      : [/\.AppImage$/i, /\.deb$/i, /\.tar\.gz$/i];
+  for (const re of prefs) {
+    const hit = assets.find((a) => re.test(a.name));
+    if (hit) return hit;
+  }
+  return assets[0] ?? null;
+}
 
 function cmpVersion(a: string, b: string): number {
   const pa = a.replace(/^v/, "").split(".").map((n) => Number(n) || 0);
@@ -65,27 +83,37 @@ export function HomeToolsLeft() {
   const checkUpdate = async () => {
     if (checking) return;
     const local = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "0.0.0";
-    const feed = loadSettings().updateFeed || UPDATE_FEED;
-    if (!feed) {
-      notify(`当前版本 v${local}（尚未配置更新源：设置 → 更新源）`);
-      return;
-    }
     setChecking(true);
     try {
-      const res = await fetch(feed, { cache: "no-store" });
+      const res = await fetch(UPDATE_FEED, {
+        cache: "no-store",
+        headers: { Accept: "application/vnd.github+json" },
+      });
+      if (res.status === 404) throw new Error("仓库还没有发布 Release");
+      if (res.status === 403) throw new Error("GitHub 接口限流，稍后再试");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const body: unknown = await res.json();
       const rec = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
-      const latest = typeof rec.latest === "string" ? rec.latest : "";
-      const url = typeof rec.url === "string" ? rec.url : "";
-      if (!latest) throw new Error("清单里没有 latest 字段");
+
+      // GitHub Release 形状：tag_name + assets[]；同时兼容简单清单 { latest, url }
+      const tag = typeof rec.tag_name === "string" ? rec.tag_name : "";
+      const latest = (tag || (typeof rec.latest === "string" ? rec.latest : "")).replace(/^v/i, "");
+      if (!latest) throw new Error("清单里没有版本号");
+      const assets = Array.isArray(rec.assets)
+        ? (rec.assets as Array<Record<string, unknown>>)
+            .map((a) => ({ name: String(a.name ?? ""), url: String(a.browser_download_url ?? "") }))
+            .filter((a) => a.name && a.url && !/SHA256SUMS|sig$/i.test(a.name))
+        : [];
+      const asset = assets.length ? pickAsset(assets) : null;
+      const url = asset?.url ?? (typeof rec.html_url === "string" ? rec.html_url : "");
+
       if (cmpVersion(latest, local) <= 0) {
         notify(`已是最新：v${local}`);
         return;
       }
       /**
-       * 有新版本：先把下载地址放进剪贴板（Tauri webview 不许 `window.open`），
-       * 用户粘到浏览器就能下 —— 这是「还没有自动安装通道」阶段的落地方式。
+       * 有新版本：把**对应平台的下载地址**放进剪贴板（Tauri webview 不许 `window.open`），
+       * 用户粘到浏览器就能下 —— 自动安装通道（tauri-plugin-updater）见《客户端更新方案.md》。
        */
       let copied = false;
       if (url) {
@@ -96,9 +124,10 @@ export function HomeToolsLeft() {
           copied = false;
         }
       }
+      const what = asset?.name ? `（${asset.name}）` : "";
       notify(
         copied
-          ? `发现新版本 v${latest}（当前 v${local}），下载地址已复制`
+          ? `发现新版本 v${latest}（当前 v${local}）${what}，下载地址已复制`
           : url
             ? `发现新版本 v${latest}（当前 v${local}）：${url}`
             : `发现新版本 v${latest}（当前 v${local}）`,

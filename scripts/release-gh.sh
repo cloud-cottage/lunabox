@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 流播 LunaBox contributors
+#
+# 发布一个 macOS 版到 GitHub Releases —— 客户端 `btn_update` 的更新源就是这个 Release。
+#
+# 用法：
+#   GITHUB_TOKEN=ghp_xxx bash scripts/release-gh.sh            # 构建 + 发版
+#   GITHUB_TOKEN=ghp_xxx bash scripts/release-gh.sh --skip-build
+#   GITHUB_TOKEN=ghp_xxx bash scripts/release-gh.sh --draft
+#
+# 依赖：pnpm / cargo / curl / python3；token 需要 `repo` 权限（私有仓库）或 `public_repo`
+# （公开仓库）。token 只从环境变量读，不落盘、不写进仓库。
+#
+# 产物：LunaBox_<ver>_universal.dmg、LunaBox_<ver>_universal.app.zip（若构建产出）、
+#       SHA256SUMS.txt（客户端可用来核对，与 PPP 的「有 m 必有 sha256」同一口径）。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+REPO="cloud-cottage/lunabox"
+SKIP_BUILD=0
+DRAFT=0
+for arg in "$@"; do
+  case "$arg" in
+    --skip-build) SKIP_BUILD=1 ;;
+    --draft) DRAFT=1 ;;
+    *) echo "未知参数：$arg" >&2; exit 2 ;;
+  esac
+done
+
+if [ -z "${GITHUB_TOKEN:-}" ]; then
+  echo "缺少 GITHUB_TOKEN（需要 repo / public_repo 权限）" >&2
+  exit 2
+fi
+
+VER="$(python3 -c 'import json;print(json.load(open("package.json"))["version"])')"
+TAG="v${VER}"
+echo "== 发布 $REPO $TAG =="
+
+if [ "$SKIP_BUILD" -eq 0 ]; then
+  echo "-- 构建（Vite + Tauri）"
+  pnpm build >/dev/null
+  # shellcheck disable=SC1091
+  [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+  pnpm tauri build >/dev/null
+fi
+
+BUNDLE="src-tauri/target/release/bundle/macos"
+DMG="$(ls -t "$BUNDLE"/*.dmg 2>/dev/null | head -1 || true)"
+APP="$(ls -td "$BUNDLE"/*.app 2>/dev/null | head -1 || true)"
+if [ -z "$DMG" ]; then
+  echo "没找到 dmg（$BUNDLE）" >&2
+  exit 1
+fi
+
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+OUT_DMG="$STAGE/LunaBox_${VER}_universal.dmg"
+cp "$DMG" "$OUT_DMG"
+OUT_ZIP=""
+if [ -n "$APP" ]; then
+  OUT_ZIP="$STAGE/LunaBox_${VER}_universal.app.zip"
+  ( cd "$(dirname "$APP")" && ditto -c -k --sequesterRsrc --keepParent "$(basename "$APP")" "$OUT_ZIP" )
+fi
+
+SUMS="$STAGE/SHA256SUMS.txt"
+( cd "$STAGE" && shasum -a 256 ./*.dmg ./*.zip 2>/dev/null > "$SUMS" || shasum -a 256 ./*.dmg > "$SUMS" )
+
+echo "-- 生成 Release（tag $TAG）"
+CHANGELOG_HEAD="$(sed -n '1,40p' CHANGELOG.md)"
+API="https://api.github.com/repos/${REPO}"
+AUTH=(-H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json")
+
+# 已有同 tag 的 Release ⇒ 复用，只补传产物（幂等，可重复跑）
+REL_ID="$(curl -sS "${AUTH[@]}" "$API/releases/tags/$TAG" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("id",""))' || true)"
+if [ -z "$REL_ID" ]; then
+  BODY_FILE="$STAGE/body.json"
+  python3 - "$TAG" "$CHANGELOG_HEAD" "$DRAFT" > "$BODY_FILE" <<'PY'
+import json, sys
+tag, body, draft = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+print(json.dumps({
+    "tag_name": tag,
+    "name": f"LunaBox 流播 {tag[1:]}",
+    "body": body,
+    "draft": draft,
+    "prerelease": False,
+}))
+PY
+  RESP="$(curl -sS -X POST "${AUTH[@]}" -H 'Content-Type: application/json' --data @"$BODY_FILE" "$API/releases")"
+  REL_ID="$(printf '%s' "$RESP" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get("id","") or "")')"
+  if [ -z "$REL_ID" ]; then
+    echo "创建 Release 失败：$RESP" >&2
+    exit 1
+  fi
+  echo "   Release id=$REL_ID"
+else
+  echo "   Release 已存在，id=$REL_ID（只补传产物）"
+fi
+
+echo "-- 上传产物"
+for f in "$OUT_DMG" ${OUT_ZIP:+"$OUT_ZIP"} "$SUMS"; do
+  name="$(basename "$f")"
+  # 同名资产已存在 ⇒ 先删后传（GitHub 不接受同名覆盖）
+  OLD_ASSET="$(curl -sS "${AUTH[@]}" "$API/releases/$REL_ID/assets" \
+    | python3 -c 'import json,sys,os;n=os.environ["N"];print(next((a["id"] for a in json.load(sys.stdin) if a["name"]==n),""))' N="$name" || true)"
+  if [ -n "$OLD_ASSET" ]; then
+    curl -sS -X DELETE "${AUTH[@]}" "$API/releases/assets/$OLD_ASSET" >/dev/null
+  fi
+  echo "   ↑ $name ($(du -h "$f" | cut -f1))"
+  curl -sS -X POST "${AUTH[@]}" \
+    -H "Content-Type: application/octet-stream" \
+    --data-binary @"$f" \
+    "https://uploads.github.com/repos/${REPO}/releases/${REL_ID}/assets?name=${name}" >/dev/null
+done
+
+echo "== 完成：https://github.com/${REPO}/releases/tag/${TAG} =="
+echo "客户端 btn_update 读 $API/releases/latest —— 该 Release 若不是 latest（draft 或版本更低），需要先设为最新发布。"

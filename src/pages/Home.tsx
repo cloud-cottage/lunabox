@@ -485,6 +485,15 @@ export default function Category({ embedded = false }: { embedded?: boolean } = 
   /** home 的内置 tab（Kevin 2026-12-09）：URL 记在 `?tab=` 上，默认 `main`（浏览/分类） */
   const rawTab = query.get("tab") ?? "main";
   const tab: HomeTab = (HOME_TABS.find((t) => t.key === rawTab)?.key ?? "main") as HomeTab;
+  /**
+   * 检索词任何时候都归「浏览」分栏看结果（Kevin 2026-12-09）：
+   * 搜索栏在四个 tab 都在，在历史/收藏里打字 ⇒ 自动回到浏览，否则结果无处显示。
+   */
+  const searching = (query.get("q") ?? "").trim().length > 0;
+  useEffect(() => {
+    if (searching && tab !== "main") setTab("main");
+  }, [searching, tab]);
+
   const setTab = (next: HomeTab) =>
     navigate(next === "main" ? "/" : `/?tab=${next}`, { replace: true });
   /** 可用源分栏：停用 / 删除的源、以及非隐藏态的 gray 源，都即时消失（全部不可用 → 空态） */
@@ -663,7 +672,8 @@ export default function Category({ embedded = false }: { embedded?: boolean } = 
               </button>
             ))}
           </div>
-          {tab === "main" ? <HomeSearchBox /> : null}
+          {/* 搜索栏在四个分栏都常驻（Kevin 2026-12-09）：输入即回浏览分栏看结果 */}
+          <HomeSearchBox />
         </div>
         <HomeClose />
       </div>

@@ -4,7 +4,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "../router";
 import PageTopBar from "../components/PageTopBar";
-import { normalizeUpdateFeed } from "../state/settings";
 import { useToast } from "../components/Toast";
 import {
   BRIGHTNESS_MAX,
@@ -639,25 +638,6 @@ export default function Settings() {
           <div className="set-about-row">
             <dt>协议</dt>
             <dd data-testid="set-protocol">PPP v0.2</dd>
-          </div>
-          <div className="set-about-row">
-            <dt>更新源</dt>
-            <dd className="set-about-feed">
-              <input
-                type="url"
-                className="set-input"
-                data-testid="set-update-feed"
-                aria-label="更新源 JSON 地址"
-                placeholder="https://…/latest.json（留空 = 只用内置版本号）"
-                defaultValue={s.updateFeed}
-                onBlur={(e) => {
-                  const v = normalizeUpdateFeed(e.target.value);
-                  setS(saveSettings({ updateFeed: v }));
-                  e.target.value = v;
-                  notify(v ? "更新源已保存" : "更新源已清空（只报当前版本）");
-                }}
-              />
-            </dd>
           </div>
           <div className="set-about-row">
             <dt>许可证</dt>

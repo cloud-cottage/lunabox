@@ -4139,8 +4139,10 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
 }
 
 /* 有检索词 ⇒ home 自己的分类块整体让位（标记由 SearchPage 打在 <html> 上） */
-html[data-searching="1"] .page-home > *:not(.search-embedded),
-html[data-searching="1"] [data-testid=page-home] > *:not(.search-embedded) {
+/* 有检索词：只留顶栏（搜索框本身就在里面，不能连它一起藏）与搜索结果。
+   ⚠️ 同理不能只放行 `.search-embedded` —— 那会把顶栏连同输入框一起藏掉。 */
+html[data-searching="1"] .page-home > *:not(.home-topbar):not(.search-embedded),
+html[data-searching="1"] [data-testid=page-home] > *:not(.home-topbar):not(.search-embedded) {
   display: none;
 }
 
@@ -4183,7 +4185,10 @@ html[data-searching="1"] [data-testid=page-home] > *:not(.search-embedded) {
 }
 
 /* 非「浏览」tab：只留角钮 + tab 条 + 当前分栏面板，浏览/搜索那套整块让位 */
-[data-testid=page-home]:not([data-tab="main"]) > *:not(.home-tools):not(.home-tabs):not(.lib-pane) {
+/* 非 main 分栏只留顶栏（角钮 + tab + 搜索都在 `.home-topbar` 里）与分栏面板本身。
+   ⚠️ 这里曾写成放行 `.home-tools` / `.home-tabs` —— 顶栏容器化后那两个类都不再是
+   `<home>` 的直接子元素，结果整个顶栏被隐藏（Kevin 2026-12-09 报「进 tab 后菜单全没了」）。 */
+[data-testid=page-home]:not([data-tab="main"]) > *:not(.home-topbar):not(.lib-pane) {
   display: none;
 }
 
