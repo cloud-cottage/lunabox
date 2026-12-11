@@ -25,19 +25,23 @@ export type ToastKey =
 /** 停留时长（ms）：与 `styles.css` 的 `mode-toast-inout` 动画同长 */
 export const MODE_TOAST_MS = 1400;
 
-let current: ToastKey | null = null;
+/** 当前提示 + 序号：同一 key 连点也换 seq，组件据此重播动画（否则「第二次没反应」） */
+export type ToastState = { key: ToastKey; seq: number } | null;
+
+let current: ToastState = null;
+let seq = 0;
 let timer = 0;
-const listeners = new Set<(k: ToastKey | null) => void>();
+const listeners = new Set<(s: ToastState) => void>();
 
 function emit(): void {
   for (const fn of listeners) fn(current);
 }
 
-export function getModeToast(): ToastKey | null {
+export function getModeToast(): ToastState {
   return current;
 }
 
-export function subscribeModeToast(fn: (k: ToastKey | null) => void): () => void {
+export function subscribeModeToast(fn: (s: ToastState) => void): () => void {
   listeners.add(fn);
   return () => {
     listeners.delete(fn);
@@ -46,7 +50,8 @@ export function subscribeModeToast(fn: (k: ToastKey | null) => void): () => void
 
 /** 弹一条提示（同一 key 连点也重算计时，让动画重播一遍） */
 export function showModeToast(key: ToastKey): void {
-  current = key;
+  seq += 1;
+  current = { key, seq };
   emit();
   if (typeof window !== "undefined") {
     window.clearTimeout(timer);

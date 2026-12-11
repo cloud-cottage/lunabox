@@ -12,6 +12,7 @@
  * 位置由 `className` 决定 —— 播放窗口里那份跟着 `.player` 子树，元素全屏也看得见。
  */
 import { useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { getModeToast, subscribeModeToast, type ToastKey, MODE_TOAST_MS } from "../state/modeToast";
 import {
   IconEye,
@@ -40,15 +41,25 @@ const META: Record<ToastKey, { label: string; icon: () => JSX.Element }> = {
   nature_list: { label: "自然列表", icon: () => <IconListNature /> },
 };
 
-export function ModeToast({ className }: { className?: string }) {
-  const key = useSyncExternalStore(subscribeModeToast, getModeToast, getModeToast);
-  if (!key) return null;
+export function ModeToast({
+  className,
+  portal = false,
+}: {
+  className?: string;
+  /** `true` ⇒ 挂到 `document.body`：跨过壳的层叠上下文，真正做到「所有页面最上层」 */
+  portal?: boolean;
+}) {
+  const state = useSyncExternalStore(subscribeModeToast, getModeToast, getModeToast);
+  if (!state) return null;
+  const { key, seq } = state;
   const { label, icon: Icon } = META[key];
-  return (
+  const node = (
     <div
+      key={seq}
       className={`mode-toast${className ? ` ${className}` : ""}`}
       data-testid="mode-toast"
       data-toast={key}
+      data-seq={seq}
       role="status"
       aria-live="polite"
       aria-label={label}
@@ -58,4 +69,5 @@ export function ModeToast({ className }: { className?: string }) {
       <span className="mode-toast-label">{label}</span>
     </div>
   );
+  return portal ? createPortal(node, document.body) : node;
 }

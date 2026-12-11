@@ -16,7 +16,7 @@
 - **搜索栏入顶栏**：新增 `HomeSearchBox`，检索词直接写 `/?q=`（不跳页）；
   嵌在 home 的 `SearchPage` 隐掉自己的输入行（范围档与提交按钮保留），不再出现两个搜索框。
 - **中央提示（toast）统一为「图标 + 4~5 个汉字」**，新增 `state/modeToast.ts` 单一数据源，
-  覆盖八种切换：普通模式 / 无痕模式 / 隐藏模式 / 单视频循环 / 列表循环 / 分类列表 / 剧集列表 / 自选列表
+  覆盖八种切换：普通模式 / 无痕模式 / 第三态 / 单视频循环 / 列表循环 / 分类列表 / 剧集列表 / 自选列表
   （另含「自然列表」，与自选列表对称）；图标取该模式在按钮上的同一枚符号。
   样式由圆形图标块改为**药丸**（图标 20px + 文案 14px/600）。
 - `no-feature-disclosure` 门禁新增第 4 处例外：**toast 标签行**允许写出第三态的名字
@@ -43,6 +43,18 @@
 
 - **`btn_incognito` 换脚印图标**：Material Symbols `footprint`（960 网格官方 path），
   与模式提示 toast 的图标同一枚（`ModeToast` 的 incognito 也换成脚印）。
+
+### Fixed
+
+- **个别 toast 不显示**（Kevin 2026-12-09）：
+  1. 同一个模式连点两次，key 没变 ⇒ 组件不重渲染、动画不重播（看起来「没反应」）—— store 增加 `seq`，
+     组件按 `seq` 重挂，动画重播（实测连点 seq 1→2→3）；
+  2. 播放页此前只有壳级那一份，**元素全屏时壳级叠加层不可见** —— 给 `Player` 加 `overlay` 槽，
+     播放页的 toast 挂在 `.player` 子树内（`z 30`）；壳级那份改走 `createPortal(document.body)`，
+     且**播放页不再渲染壳级副本**（避免同屏两条，实测 `shellCopy=false`）。
+- **toast 层级**：`.shell-mode-toast` 改为 `.mode-toast.shell-mode-toast`（双类）—— 基类在文件末尾，
+  单类后写会覆盖定位，导致实测 `computed z` 仍是 7；现在 `position: fixed; z-index: 9999`，
+  实测压在首次启动提示等模态之上。
 
 ### Fixed
 

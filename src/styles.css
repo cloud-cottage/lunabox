@@ -1578,8 +1578,11 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
 
 /* 壳级提示：压在四角钮（40/41）、分区遮罩（38）与 home 覆层（70）之上 ——
    select_mode 里点导轨的无痕钮，提示也必须看得见（Kevin 2026-12-09 报「toast 没了」） */
-.shell-mode-toast {
-  z-index: 80;
+/* 壳级那条：**所有页面最上层**。用双类提升特异性 —— 基类 `.mode-toast` 在文件末尾，
+   单类选择器后写会覆盖这里的定位（踩过一次：computed z 仍是 7）。 */
+.mode-toast.shell-mode-toast {
+  position: fixed;
+  z-index: 9999;
 }
 
 /* 中央提示期间让开中央播放/暂停钮：两枚图标叠在同一处会互相压边（暂停态尤其明显）。
@@ -4150,4 +4153,9 @@ html[data-searching="1"] [data-testid=page-home] > *:not(.search-embedded) {
 
 .mode-toast-label {
   line-height: 1;
+}
+
+/* 播放器内那份：压在视频与导轨之上（控制栏 z-index 更低），元素全屏里也居中可见 */
+.player .mode-toast {
+  z-index: 30;
 }

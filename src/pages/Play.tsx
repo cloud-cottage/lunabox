@@ -66,6 +66,7 @@ import {
 import { FIXTURES } from "../flags";
 import { applyModeAction, getMode, subscribeMode, type Mode } from "../state/mode";
 import { showModeToast } from "../state/modeToast";
+import { ModeToast } from "../components/ModeToast";
 import {
   isCategoryOverlayOpen,
   setCategoryOverlay,
@@ -1318,6 +1319,8 @@ export default function Home() {
               </div>
             </div>
           )}
+          /* 中央提示：挂在 .player 子树内 ⇒ 元素全屏时也看得见（Kevin 2026-12-09） */
+          overlay={<ModeToast />}
           /* 右上角信息块：计数 / 集号 / 标题 / 选集（从底部搬来） */
           topMeta={
             <div

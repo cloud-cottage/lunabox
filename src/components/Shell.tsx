@@ -207,7 +207,10 @@ export default function Shell({ children }: { children: ReactNode }) {
       {/* 左下角的分类钮已移除（Kevin 2026-12-09）：分类入口现在是播放窗口导轨上的 btn_home */}
 
       {/* 模式切换提示：整窗中央（播放页就是播放窗口中央），1.4s 自动隐去 */}
-      <ModeToast className="shell-mode-toast" />
+      {/* 播放页不挂壳级那条：播放器内部有一份（元素全屏时只有 .player 子树可见），避免同屏两条 */}
+      {path === "/play" || (path === "/" && new URLSearchParams(window.location.search).has("urn")) ? null : (
+        <ModeToast className="shell-mode-toast" portal />
+      )}
 
       <main className="main">{children}</main>
     </div>

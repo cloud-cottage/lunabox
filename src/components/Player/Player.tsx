@@ -242,6 +242,11 @@ type Props = {
   rail?: ReactNode;
   /** **右上角信息块**（计数 / 集号 / 标题 / 选集）—— 同理挂 `.player` 内 */
   topMeta?: ReactNode;
+  /**
+   * 挂在 `.player` **子树内最末**的叠加层（模式提示 toast 用）：
+   * 元素全屏时只有 `.player` 子树可见，壳级叠加层在那时是看不见的（Kevin 2026-12-09）。
+   */
+  overlay?: ReactNode;
   /** 循环状态（控制栏按钮显示 single / list） */
   loop?: "single" | "list";
   onToggleLoop?: () => void;
@@ -288,6 +293,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
     onSelectEpisode,
     rail,
     topMeta,
+    overlay,
     loop,
     onToggleLoop,
   },
@@ -1263,6 +1269,7 @@ const Player = forwardRef<PlayerHandle, Props>(function Player(
       {/* 左侧导轨（宿主给）+ 右上角信息块：都在 `.player` 子树内，全屏照常可见 */}
       {rail}
       {topMeta}
+      {overlay}
       {/* 亮度 OSD（裸 ↑/↓）：与续播提示同位同样式，800ms 自动消隐；不随画面 filter */}
       {osd && (
         <div className="player-osd" data-testid="player-osd" role="status">
