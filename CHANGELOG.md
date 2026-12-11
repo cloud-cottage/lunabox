@@ -8,6 +8,21 @@
 
 ### Changed
 
+- **tab 视觉分层**（Kevin 2026-12-09）：home 的四个 tab 升为一级导航 —— 14px / 600 / `padding 9px 22px`，
+  选中态是**实心强调色药丸 + 反相文字 + 微阴影**；源分栏 `peer-tab` 降到次级
+  （12px、描边淡、选中不用实心）；分类块的「查看更多」同步降权。
+- **home 顶部让位**：`.page-home { padding-top: 62px }`，固定角钮（top 12 + 40）不再压住 tab 条。
+- **无痕 / 隐藏态隐藏「历史」tab**：`HOME_TABS` 按模式过滤，`?tab=hist` 也不再渲染历史栏
+  （历史写入本来就被 `canWriteHistory()` 闸掉，这里只是把入口也收掉）。
+
+### Added
+
+- **`F` 在 home 页也能全屏**（Kevin 2026-12-09）：新增 `state/fullscreen.ts#toggleAppFullscreen`
+  （元素全屏 + Tauri 窗口全屏两条通道，与播放器同口径），`App` 的全局键盘处理器接 `F`；
+  play 页的 `F` 仍归播放器（`keymap`），输入框聚焦时不抢键。
+
+### Changed
+
 - **`/library`「我的片库」拆散，并进 home 的内置 tab**（Kevin 2026-12-09）：
   home 页现在有四个内置 tab（URL 记在 `?tab=`，默认 `main`）：
   `tab_main`（浏览：搜索 + 源分栏 + 分类块）/ `tab_list`（**自选清单 custom_list**）/

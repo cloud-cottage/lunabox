@@ -429,6 +429,11 @@ html[data-fullscreen="1"] .corner-tl {
   max-width: 1440px;
 }
 
+/* home 顶上有一排固定角钮（top 12 + 40 高 = 52）：内容从 62 起，tab 条不被压住 */
+.page-home {
+  padding-top: 62px;
+}
+
 .page-title {
   margin: 0 0 6px;
   font-size: 22px;
@@ -1801,25 +1806,28 @@ button.card:hover {
   margin: 16px 0 4px;
 }
 
+/* 源分栏：home 的**次级**控件，视觉压到 tab 之下（药丸更小、描边更淡、选中不用实心） */
 .peer-tab {
-  padding: 7px 16px;
+  padding: 5px 12px;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
-  background: var(--surface-1);
+  background: transparent;
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: 12px;
+  opacity: 0.85;
   cursor: pointer;
 }
 
 .peer-tab:hover {
   border-color: var(--accent);
   color: var(--text);
+  opacity: 1;
 }
 
 .peer-tab[aria-selected="true"] {
-  background: var(--accent);
   border-color: var(--accent);
-  color: var(--text);
+  color: var(--accent-strong);
+  opacity: 1;
 }
 
 .cat-overview {
@@ -1857,6 +1865,17 @@ button.card:hover {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
+}
+
+/* 「查看更多」是分类块的次级动作：与源名同一档视觉权重 */
+.cat-more,
+[data-testid^="cat-more-"] {
+  opacity: 0.8;
+}
+
+.cat-more:hover,
+[data-testid^="cat-more-"]:hover {
+  opacity: 1;
 }
 
 .cat-desc {
@@ -3931,31 +3950,36 @@ html[data-searching="1"] [data-testid=page-home] > *:not(.search-embedded) {
 .home-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 12px;
+  gap: 8px;
+  margin: 0 0 18px;
 }
 
+/* tab 是 home 的一级导航，视觉要压过源名与分类块（Kevin 2026-12-09） */
 .home-tab {
-  border: 1px solid var(--border);
-  background: transparent;
+  border: 1px solid transparent;
+  background: var(--surface-1);
   color: var(--text-dim);
   border-radius: 999px;
-  padding: 5px 14px;
+  padding: 9px 22px;
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   cursor: pointer;
   transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
 }
 
 .home-tab:hover {
   color: var(--text);
-  border-color: var(--accent);
+  border-color: var(--border);
 }
 
+/* 选中：实心强调色 + 反相文字（两个主题下对比度都够），并带一点外扩阴影坐实层级 */
 .home-tab.is-on {
-  color: var(--accent-strong);
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--accent);
+  border-color: var(--accent-strong);
+  color: var(--bg);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 /* 非「浏览」tab：只留角钮 + tab 条 + 当前分栏面板，浏览/搜索那套整块让位 */

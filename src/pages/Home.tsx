@@ -35,7 +35,7 @@ import { availableSources, isSourceVisible, subscribeSources } from "../state/so
 import { FIXTURES } from "../flags";
 import EmptySources from "../components/EmptySources";
 import ThrottleRetry from "../components/ThrottleRetry";
-import { subscribeMode } from "../state/mode";
+import { getMode, subscribeMode, type Mode } from "../state/mode";
 import { useCustomListMenu } from "../components/CustomListMenu";
 import PosterCard, { posterData } from "../components/PosterCard";
 import HomeBar from "../components/HomeBar";
@@ -486,7 +486,10 @@ export default function Category({ embedded = false }: { embedded?: boolean } = 
   const peers = BROWSE_PEERS.filter((p) => isSourceVisible(p.peerId));
   // 模式即时生效：切到隐藏态 → gray 源分栏出现；退出隐藏 → 立即消失（直连 subscribeMode）
   const [, setTick] = useState(0);
-  useEffect(() => subscribeMode(() => setTick((n) => n + 1)), []);
+  /** 当前模式：无痕 / 隐藏态下「历史」tab 整个不出现（历史写入本来也被闸掉） */
+  const [mode, setModeState] = useState<Mode>(getMode);
+  useEffect(() => subscribeMode((m) => { setModeState(m); setTick((n) => n + 1); }), []);
+  const privacy = mode !== "normal";
   /**
    * **订阅源变化**（Kevin 2026-12-09 修「home 一直提示还没导入任何源」）：
    * `BROWSE_PEERS` 要等 runtime 把导入的源登记进来才有内容，而 home 现在就是启动页，
@@ -639,7 +642,7 @@ export default function Category({ embedded = false }: { embedded?: boolean } = 
 
       {/* 内置 tab：浏览（默认）/ 自选 / 收藏 / 历史 —— 原 `/library` 的三个分栏就落在这里 */}
       <div className="home-tabs" role="tablist" aria-label="home 分栏" data-testid="home-tabs">
-        {HOME_TABS.map((t) => (
+        {HOME_TABS.filter((t) => !(privacy && t.key === "hist")).map((t) => (
           <button
             key={t.key}
             type="button"
@@ -656,7 +659,7 @@ export default function Category({ embedded = false }: { embedded?: boolean } = 
 
       {tab === "list" ? <CustomListPanel /> : null}
       {tab === "fav" ? <FavoritesPanel /> : null}
-      {tab === "hist" ? <HistoriesPanel /> : null}
+      {tab === "hist" && !privacy ? <HistoriesPanel /> : null}
 
       <SearchPage embedded />
 

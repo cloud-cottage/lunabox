@@ -16,6 +16,7 @@ import { ensureFirstRunDemo } from "./state/first-run";
 import { requestAdultConsent } from "./state/adult";
 import { setImportFocus } from "./state/importFocus";
 import { isCategoryOverlayOpen, setCategoryOverlay } from "./state/overlay";
+import { toggleAppFullscreen } from "./state/fullscreen";
 import { backToPlayerTarget, getLastPlay } from "./state/lastPlay";
 import { isSourceVisible } from "./state/sources";
 import { appLog } from "./state/appLog";
@@ -65,7 +66,24 @@ function Routes() {
    * 命中 1~3 时 `preventDefault + stopPropagation`，避免播放器 keymap 同一按键再动作一次。
    */
   useEffect(() => {
+    /** 焦点在输入框里时，单键快捷键一律不抢（打字优先） */
+    const isTyping = (t: EventTarget | null): boolean => {
+      const el = t as HTMLElement | null;
+      if (!el || !el.tagName) return false;
+      const tag = el.tagName.toLowerCase();
+      return tag === "input" || tag === "textarea" || tag === "select" || el.isContentEditable;
+    };
+
     const onKey = (e: KeyboardEvent) => {
+      // `F` 全屏（Kevin 2026-12-09：home 页也要能全屏）；play 页的 F 归播放器
+      const key = e.key.toLowerCase();
+      if (key === "f" && !e.metaKey && !e.ctrlKey && !e.altKey && !isTyping(e.target)) {
+        const playPath = path === "/play" || (path === "/" && hasUrn);
+        if (playPath) return;
+        e.preventDefault();
+        void toggleAppFullscreen();
+        return;
+      }
       if (e.key !== "Escape" || e.metaKey || e.ctrlKey || e.altKey) return;
       // 有打开的弹层（分集面板 / 右键菜单 / 范围弹层 / 合并源选择 / logo 菜单 / 抽屉）
       // ⇒ ESC 先归它们（各自已有自己的处理），别在它们身上顺手关掉整页。

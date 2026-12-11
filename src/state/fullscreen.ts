@@ -187,3 +187,47 @@ export function useFullscreenChrome(): void {
     };
   }, []);
 }
+
+/**
+ * **任意页面**切全屏（Kevin 2026-12-09：home 页按 `F` 也要能全屏）。
+ *
+ * 两路通道与播放器同口径：元素全屏（`documentElement.requestFullscreen`）+ Tauri 窗口全屏；
+ * 退出时两路都试一遍。返回「操作后是否处于全屏」，落地仍只走 `setFullscreenFlag`。
+ * 浏览器预览 / 无宿主时元素全屏照常可用，窗口那一路静默跳过。
+ */
+export async function toggleAppFullscreen(root?: HTMLElement | null): Promise<boolean> {
+  const doc = typeof document !== "undefined" ? document : null;
+  if (!doc) return false;
+
+  // 退出：先元素全屏，再窗口全屏
+  if (current) {
+    if (doc.fullscreenElement) {
+      await doc.exitFullscreen().then(() => true).catch(() => false);
+    }
+    try {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      await getCurrentWindow().setFullscreen(false);
+    } catch {
+      /* 无宿主：忽略 */
+    }
+    setFullscreenFlag(false, root);
+    return false;
+  }
+
+  let ok = false;
+  const host = doc.documentElement;
+  if (host && typeof host.requestFullscreen === "function") {
+    ok = await host.requestFullscreen().then(() => true).catch(() => false);
+  }
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    const win = getCurrentWindow();
+    const winOk = await win.setFullscreen(true).then(() => true).catch(() => false);
+    ok = ok || winOk;
+  } catch {
+    /* 无宿主：忽略 */
+  }
+  if (!ok) return false;
+  setFullscreenFlag(true, root);
+  return true;
+}
