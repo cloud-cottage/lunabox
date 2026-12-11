@@ -38,7 +38,7 @@ import ThrottleRetry from "../components/ThrottleRetry";
 import { getMode, subscribeMode, type Mode } from "../state/mode";
 import { useCustomListMenu } from "../components/CustomListMenu";
 import PosterCard, { posterData } from "../components/PosterCard";
-import HomeBar from "../components/HomeBar";
+import { HomeClose, HomeSearchBox, HomeToolsLeft } from "../components/HomeBar";
 import { useCardActions } from "../components/useCardActions";
 import { CustomListPanel, FavoritesPanel, HistoriesPanel } from "../components/HomePanels";
 import SearchPage from "./Search";
@@ -643,23 +643,29 @@ export default function Category({ embedded = false }: { embedded?: boolean } = 
       {/* home 顶栏（Kevin 2026-12-09）：搜索就地嵌在页面顶部（不跳页），
           媒体源入口在右上角。检索词非空时 SearchPage 会给 <html> 打 data-searching，
           CSS 让下面的分类块整体让位。 */}
-      <HomeBar />
-
-      {/* 内置 tab：浏览（默认）/ 自选 / 收藏 / 历史 —— 原 `/library` 的三个分栏就落在这里 */}
-      <div className="home-tabs" role="tablist" aria-label="home 分栏" data-testid="home-tabs">
-        {HOME_TABS.filter((t) => !(privacy && t.key === "hist")).map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            className={`home-tab${tab === t.key ? " is-on" : ""}`}
-            data-testid={t.testId}
-            aria-selected={tab === t.key}
-            onClick={() => setTab(t.key)}
-          >
-            {t.label}
-          </button>
-        ))}
+      {/* 顶部两簇（Kevin 2026-12-09）：container_btns（左上三枚 + 右上关闭）+ container_tabs（tab + 搜索）
+          宽度够 ⇒ 同一行、container_tabs 紧贴 btn_update 右侧；不够 ⇒ 折两行 */}
+      <div className="home-topbar" data-testid="home-topbar">
+        <HomeToolsLeft />
+        <div className="container-tabs" data-testid="container-tabs">
+          <div className="home-tabs" role="tablist" aria-label="home 分栏" data-testid="home-tabs">
+            {HOME_TABS.filter((t) => !(privacy && t.key === "hist")).map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                className={`home-tab${tab === t.key ? " is-on" : ""}`}
+                data-testid={t.testId}
+                aria-selected={tab === t.key}
+                onClick={() => setTab(t.key)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          {tab === "main" ? <HomeSearchBox /> : null}
+        </div>
+        <HomeClose />
       </div>
 
       {tab === "list" ? <CustomListPanel /> : null}

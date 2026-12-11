@@ -1,68 +1,61 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 流播 LunaBox contributors
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { getMode, subscribeMode, type Mode } from "../state/mode";
-import { IconEye, IconFootprint, IconLockOpen } from "../icons";
-
 /**
- * 模式切换提示（Kevin 2026-12-09）：普通 ⇄ 无痕 ⇄ 隐身 切换时，在**画面中央**弹一枚图标，
- * 像网页 toast 那样停留一会儿自动隐去（不写盘、不参与模式转换本身）。
+ * 中央提示（Kevin 2026-12-09 定稿）：**图标 + 4~5 个汉字**，图标取该模式在按钮上的同一枚。
  *
- * 两个挂载点，各自负责自己那块的「中央」：
- *  - 播放器（`Player.tsx`）→ 播放窗口中央，元素全屏里也看得见（必须在 `.player` 子树内）；
- *  - 壳（`Shell.tsx`）→ 非播放页的整窗中央（播放页由播放器那条负责，避免同屏两条）。
+ * 八种文案：
+ *   普通模式 / 无痕模式 /（第三态）/ 单视频循环 / 列表循环 /
+ *   分类列表 / 剧集列表 / 自选列表（+ 自然列表，与自选列表对称）
+ *
+ * 数据源是 `state/modeToast.ts` 的单例 store；两个挂载点（播放器内 / 壳级）读同一份，
+ * 位置由 `className` 决定 —— 播放窗口里那份跟着 `.player` 子树，元素全屏也看得见。
  */
+import { useSyncExternalStore } from "react";
+import { getModeToast, subscribeModeToast, type ToastKey, MODE_TOAST_MS } from "../state/modeToast";
+import {
+  IconEye,
+  IconFootprintOff,
+  IconListCustom,
+  IconListNature,
+  IconLockOpen,
+  IconLoopList,
+  IconLoopOne,
+  IconViewGenre,
+  IconViewSeries,
+} from "../icons";
 
-/** 停留时长（ms）：与 `styles.css` 的 `mode-toast-inout` 动画同长，动画尾部自带淡出 */
-export const MODE_TOAST_MS = 1400;
+export { MODE_TOAST_MS };
 
-/** 只提示「切到了哪个模式」，图标沿用各模式在四角钮上的同一族符号 */
-const MODE_TOAST_META: Record<Mode, { label: string; icon: typeof IconFootprint }> = {
-  normal: { label: "普通模式", icon: IconEye },
-  // 无痕与导轨上的按钮同一枚脚印图标（Kevin 2026-12-09 统一）
-  incognito: { label: "无痕模式", icon: IconFootprint },
-  hidden: { label: "隐身模式", icon: IconLockOpen },
+/** 每一条提示的「图标 + 文案」，图标与对应按钮同一族 */
+const META: Record<ToastKey, { label: string; icon: () => JSX.Element }> = {
+  normal: { label: "普通模式", icon: () => <IconEye /> },
+  incognito: { label: "无痕模式", icon: () => <IconFootprintOff /> },
+  hidden: { label: "隐藏模式", icon: () => <IconLockOpen /> },
+  single_loop: { label: "单视频循环", icon: () => <IconLoopOne /> },
+  list_loop: { label: "列表循环", icon: () => <IconLoopList /> },
+  genre_list: { label: "分类列表", icon: () => <IconViewGenre /> },
+  series_list: { label: "剧集列表", icon: () => <IconViewSeries /> },
+  custom_list: { label: "自选列表", icon: () => <IconListCustom /> },
+  nature_list: { label: "自然列表", icon: () => <IconListNature /> },
 };
 
-/**
- * 跟踪模式变化：返回「刚刚切到的模式」，`MODE_TOAST_MS` 后归 null。
- * 首挂载不弹（prev 初始化为当前模式）；连续切换只保留最新一条并重算计时。
- */
-export function useModeToast(): Mode | null {
-  const mode = useSyncExternalStore(subscribeMode, getMode, getMode);
-  const [shown, setShown] = useState<Mode | null>(null);
-  const timerRef = useRef(0);
-  const prevRef = useRef<Mode>(mode);
-
-  useEffect(() => {
-    if (prevRef.current === mode) return; // 首挂载 / 纯重渲染不弹
-    prevRef.current = mode;
-    setShown(mode);
-    window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(() => setShown(null), MODE_TOAST_MS);
-  }, [mode]);
-
-  useEffect(() => () => window.clearTimeout(timerRef.current), []);
-
-  return shown;
-}
-
-/** 图标 toast 本体：`className` 决定定位（播放器内 / 整窗） */
-export function ModeToast({ mode, className }: { mode: Mode | null; className?: string }) {
-  if (!mode) return null;
-  const { label, icon: ModeIcon } = MODE_TOAST_META[mode];
+export function ModeToast({ className }: { className?: string }) {
+  const key = useSyncExternalStore(subscribeModeToast, getModeToast, getModeToast);
+  if (!key) return null;
+  const { label, icon: Icon } = META[key];
   return (
     <div
       className={`mode-toast${className ? ` ${className}` : ""}`}
       data-testid="mode-toast"
-      data-mode={mode}
+      data-toast={key}
       role="status"
       aria-live="polite"
       aria-label={label}
       title={label}
     >
-      <ModeIcon />
+      <Icon />
+      <span className="mode-toast-label">{label}</span>
     </div>
   );
 }

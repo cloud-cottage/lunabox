@@ -16,7 +16,8 @@ import {
   IconSearch,
 } from "../icons";
 import Logo from "./Logo";
-import { ModeToast, useModeToast } from "./ModeToast";
+import { ModeToast } from "./ModeToast";
+import { getModeToast, showModeToast, subscribeModeToast } from "../state/modeToast";
 import { applyModeAction, getMode, subscribeMode, type ModeAction } from "../state/mode";
 import { useFullscreenChrome } from "../state/fullscreen";
 
@@ -49,12 +50,21 @@ export default function Shell({ children }: { children: ReactNode }) {
   const { path, navigate } = useRouter();
 
   const mode = useSyncExternalStore(subscribeMode, getMode, getMode);
+  const toastKey = useSyncExternalStore(subscribeModeToast, getModeToast, getModeToast);
   const privacy = mode !== "normal";
   /** 模式切换提示（Kevin 2026-12-09）：整窗中央的图标 toast，停留一会儿自动隐去。
    *  **挂在壳上而不是播放器里** —— 进隐身态时播放页可能整体换成空态（播放器卸载），
    *  挂在播放器里那一份会跟着消失（实测：普通→无痕有提示、进隐身零反馈）。
    *  元素全屏（`.player` 成为全屏元素）时壳级叠加层看不到，那条路由 Tauri 窗口全屏兜住。 */
-  const modeToast = useModeToast();
+
+  /** 模式变化 → 中央提示（首挂载不弹：prev 初始化为当前模式） */
+  const prevModeRef = useRef(mode);
+  useEffect(() => {
+    if (prevModeRef.current === mode) return;
+    prevModeRef.current = mode;
+    showModeToast(mode === "incognito" ? "incognito" : mode === "hidden" ? "hidden" : "normal");
+  }, [mode]);
+
   const [menuOpen, setMenuOpen] = useState(false);
   /** 左上角簇：菜单与 logo 同簇，点簇内不算「点外面」 */
   const clusterRef = useRef<HTMLDivElement | null>(null);
@@ -157,7 +167,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       className="shell"
       data-mode={mode}
       data-privacy={privacy ? "on" : "off"}
-      data-mode-toast={modeToast ?? undefined}
+      data-mode-toast={toastKey ?? undefined}
     >
       {/* 左上：logo / 源管理 / 无痕切换（竖列三枚圆钮）+ logo 二级菜单 */}
       <div className="corner-tl" ref={clusterRef}>
@@ -197,7 +207,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       {/* 左下角的分类钮已移除（Kevin 2026-12-09）：分类入口现在是播放窗口导轨上的 btn_home */}
 
       {/* 模式切换提示：整窗中央（播放页就是播放窗口中央），1.4s 自动隐去 */}
-      <ModeToast mode={modeToast} className="shell-mode-toast" />
+      <ModeToast className="shell-mode-toast" />
 
       <main className="main">{children}</main>
     </div>

@@ -397,25 +397,56 @@ html[data-fullscreen="1"] .corner-tl {
   height: 22px;
 }
 
-/* home 的角钮组：左上（设置 + 媒体源）/ 右上（关闭），同一行、同一尺寸 */
+/* ── home 顶部两簇（Kevin 2026-12-09 版式定稿）──────────────────────────────
+   container_btns = 左上三枚 + 右上关闭；container_tabs = 四个 tab + 搜索栏。
+   宽度够：同一行，container_tabs 紧贴 btn_update 右侧，close 顶到最右；
+   宽度不够：折两行（角钮一行，tab+搜索一行）。 */
+.home-topbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 14px;
+  margin: 0 0 16px;
+}
+
 .home-tools {
-  position: fixed;
-  top: 12px;
-  right: 12px;
-  z-index: 45;
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: 0 0 auto;
 }
 
-/* 左上组从 68px 起：左上角 logo 簇右缘 56px，留 12px 间距不与之相交 */
-.home-tools-left {
-  left: calc(var(--left-gutter) + 16px);
-  right: auto;
+.home-tools-right {
+  margin-left: auto;
 }
 
 .home-tools .page-close {
   position: static;
+}
+
+.container-tabs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .home-topbar {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  /* 折行后：角钮行在上（关闭仍顶右），tab + 搜索独占一行 */
+  .home-tools-right {
+    order: 2;
+  }
+
+  .container-tabs {
+    order: 3;
+    flex-basis: 100%;
+  }
 }
 
 .page-close:hover,
@@ -429,9 +460,9 @@ html[data-fullscreen="1"] .corner-tl {
   max-width: 1440px;
 }
 
-/* home 顶上有一排固定角钮（top 12 + 40 高 = 52）：内容从 62 起，tab 条不被压住 */
+/* home 顶栏已回到文档流（角钮不再是 fixed）：只留常规上边距 */
 .page-home {
-  padding-top: 62px;
+  padding-top: var(--page-pad-y);
 }
 
 .page-title {
@@ -1544,23 +1575,6 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
 /* 模式切换提示（普通 ⇄ 无痕 ⇄ 隐身，Kevin 2026-12-09）：画面正中的图标 toast。
    停留时长与 `MODE_TOAST_MS`（1400ms）一致 —— 动画尾部自带淡出，组件在计时结束时卸载。
    两个挂载点共用这一套视觉：播放器内（`.player`，元素全屏也可见）与非播放页的壳（`.shell`）。 */
-.mode-toast {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 7;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 104px;
-  height: 104px;
-  border-radius: 50%;
-  background: var(--stage-veil);
-  color: var(--text);
-  pointer-events: none;
-  animation: mode-toast-inout 1400ms ease both;
-}
 
 /* 壳级提示：压在四角钮（40/41）、分区遮罩（38）与 home 覆层（70）之上 ——
    select_mode 里点导轨的无痕钮，提示也必须看得见（Kevin 2026-12-09 报「toast 没了」） */
@@ -1573,12 +1587,6 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
 .shell[data-mode-toast] .stage-center-btn {
   opacity: 0;
   pointer-events: none;
-}
-
-.mode-toast svg {
-  width: 52px;
-  height: 52px;
-  opacity: 0.92;
 }
 
 @keyframes mode-toast-inout {
@@ -3982,7 +3990,7 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
 /* ── home 顶栏（搜索 + 媒体源入口）─────────────────────────────────────────────
    Kevin 2026-12-09：搜索并入 home（就地搜，不跳页），媒体源入口从左上角簇搬到 home 右上角。 */
 
-/* 媒体源入口：home 右上角、关闭钮左侧（样式沿用页面关钮那一族） */
+/* 媒体源入口：home 左上第一枚（样式沿用页面关钮那一族） */
 
 /* 嵌进 home 的搜索页：不再自带页面留白 / 上限宽度，只当 home 的一段 */
 .page-search.search-embedded {
@@ -4000,9 +4008,10 @@ html[data-searching="1"] [data-testid=page-home] > *:not(.search-embedded) {
    Kevin 2026-12-09：原 `/library`「我的片库」拆散成这里的三个分栏。 */
 .home-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
-  margin: 0 0 18px;
+  margin: 0;
+  flex: 0 0 auto;
 }
 
 /* tab 是 home 的一级导航，视觉要压过源名与分类块（Kevin 2026-12-09） */
@@ -4036,4 +4045,109 @@ html[data-searching="1"] [data-testid=page-home] > *:not(.search-embedded) {
 /* 非「浏览」tab：只留角钮 + tab 条 + 当前分栏面板，浏览/搜索那套整块让位 */
 [data-testid=page-home]:not([data-tab="main"]) > *:not(.home-tools):not(.home-tabs):not(.lib-pane) {
   display: none;
+}
+
+/* ── container_tabs 里的搜索栏（Kevin 2026-12-09 新增）─────────────────────
+   检索词写进 `/?q=`，由嵌在 home 的 SearchPage 读 URL 出结果 ——
+   所以嵌入式 SearchPage 自己的输入行要隐掉，避免出现两个搜索框。 */
+.home-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-1);
+  color: var(--text-dim);
+}
+
+.home-search:focus-within {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.home-search-icon,
+.home-search svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.home-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.home-search-input::placeholder {
+  color: var(--text-dim);
+  opacity: 0.85;
+}
+
+.home-search-clear {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.home-search-clear svg {
+  width: 14px;
+  height: 14px;
+}
+
+.home-search-clear:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+/* 顶部已有搜索栏 ⇒ 嵌在 home 的 SearchPage 不再显示自己的输入行（范围档与提交按钮保留） */
+.page-search.search-embedded .search-field {
+  display: none;
+}
+
+/* ── 中央提示：图标 + 4~5 个汉字（Kevin 2026-12-09 定稿）────────────────── */
+.mode-toast {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--stage-veil);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: mode-toast-inout 1400ms ease both;
+}
+
+.mode-toast svg {
+  width: 20px;
+  height: 20px;
+  opacity: 0.92;
+}
+
+.mode-toast-label {
+  line-height: 1;
 }

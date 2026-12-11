@@ -65,6 +65,7 @@ import {
 } from "../state/sources";
 import { FIXTURES } from "../flags";
 import { applyModeAction, getMode, subscribeMode, type Mode } from "../state/mode";
+import { showModeToast } from "../state/modeToast";
 import {
   isCategoryOverlayOpen,
   setCategoryOverlay,
@@ -91,6 +92,7 @@ import {
   IconArrowUp,
   IconGrid,
   IconFootprint,
+  IconFootprintOff,
   IconListCustom,
   IconListNature,
   IconPriorityHigh,
@@ -718,15 +720,18 @@ export default function Home() {
 
   /** 清单状态切换：真源在 localStorage，本页 state 由 `subscribeLists` 回灌 */
   const toggleList = useCallback(() => {
-    persistListStatus(listStatus === "nature" ? "custom" : "nature");
+    const next = persistListStatus(listStatus === "nature" ? "custom" : "nature");
+    showModeToast(next === "custom" ? "custom_list" : "nature_list");
   }, [listStatus]);
 
   const toggleView = useCallback(() => {
-    persistViewStatus(viewStatus === "genre" ? "series" : "genre");
+    const next = persistViewStatus(viewStatus === "genre" ? "series" : "genre");
+    showModeToast(next === "series" ? "series_list" : "genre_list");
   }, [viewStatus]);
 
   const toggleLoop = useCallback(() => {
-    persistLoopStatus(loopStatus === "single" ? "list" : "single");
+    const next = persistLoopStatus(loopStatus === "single" ? "list" : "single");
+    showModeToast(next === "list" ? "list_loop" : "single_loop");
   }, [loopStatus]);
 
   /**
@@ -1212,7 +1217,7 @@ export default function Home() {
                   aria-pressed={privacy}
                   onClick={() => applyModeAction("incognito")}
                 >
-                  <IconFootprint />
+                  {privacy ? <IconFootprintOff /> : <IconFootprint />}
                 </button>
               </div>
               <div className="rail-home">

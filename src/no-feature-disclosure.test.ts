@@ -49,6 +49,11 @@ const MODE_NAME = ["隐藏", "模式"].join("");
 const MODE_NAME_ALLOWED_SNIPPETS = [
   ["仅在", MODE_NAME, "下可见"].join(""),
   ["退出", MODE_NAME].join(""),
+  /**
+   * 第 4 处例外（Kevin 2026-12-09 裁定）：模式切换的中央 toast 要点名当前状态，
+   * 否则切进第三态后没有任何反馈。只放行「toast 标签行」这一种写法。
+   */
+  ["label: \"", MODE_NAME, "\""].join(""),
 ];
 
 const FILES = ["README.md", "CHANGELOG.md", "index.html", "src-tauri/Cargo.toml"];

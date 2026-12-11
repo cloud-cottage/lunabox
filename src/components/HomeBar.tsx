@@ -2,20 +2,26 @@
 // Copyright (C) 2026 流播 LunaBox contributors
 
 /**
- * home 页的固定角钮（Kevin 2026-12-09 定稿）：
- *   · **左上**（`x = 52 + 16 = 68`，避开 logo 簇右缘 56）：媒体源 → 设置 → **检查更新**
- *   · **右上**：关闭（覆层态 = 收回覆层；独立页 = 回播放窗口那一条）
+ * home 顶部两簇（Kevin 2026-12-09 版式定稿）：
  *
- * `btn_update`：拿本地 `__APP_VERSION__` 跟更新源比一次。
- * 更新源留成常量 `UPDATE_FEED`（默认空）—— 本仓是私有库，没有公开的版本清单，
- * 没配置时只回一句「当前版本 vX」，不做任何假的「已是最新」判断。
+ *   `container_btns` = 左：`btn_page_sources` / `btn_page_settings` / `btn_update`
+ *                      右：`btn_close`
+ *   `container_tabs` = 四个 tab + 搜索栏
+ *
+ * 布局规则（见 `styles.css` 的 `.home-topbar`）：
+ *   · 宽度够：两者**同一行**，`container_tabs` 的左端紧贴 `btn_update` 右侧，close 顶到最右；
+ *   · 宽度不够：折成两行（上面角钮那一行，下面 tab+搜索），即原来的形态。
+ *
+ * 本文件拆成三个导出：`HomeToolsLeft`（三枚钮 + 更新逻辑）、`HomeClose`（关闭）、
+ * `HomeSearchBox`（container_tabs 里的搜索栏）。
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "../router";
-import { IconClose, IconGear, IconRefresh, IconSource } from "../icons";
+import { IconClose, IconGear, IconRefresh, IconSearch, IconSource } from "../icons";
 import { backToPlayerTarget, getLastPlay } from "../state/lastPlay";
 import { isSourceVisible } from "../state/sources";
 import { isCategoryOverlayOpen, setCategoryOverlay } from "../state/overlay";
+import { FOCUS_SEARCH_EVENT } from "../state/uiEvents";
 import { useToast } from "./Toast";
 
 declare const __APP_VERSION__: string;
@@ -33,23 +39,11 @@ function cmpVersion(a: string, b: string): number {
   return 0;
 }
 
-export default function HomeBar() {
+/** 左上三枚：媒体源 → 设置 → 检查更新 */
+export function HomeToolsLeft() {
   const { navigate } = useRouter();
   const { notify, node } = useToast();
   const [checking, setChecking] = useState(false);
-
-  const closeHome = () => {
-    /**
-     * select_mode（home 覆层浮在播放窗口上）时「关闭」= 收回覆层：
-     * 此时 URL 本来就是 `?urn=…`，再 navigate 同一个地址是**空操作**。
-     */
-    if (isCategoryOverlayOpen()) {
-      setCategoryOverlay(false);
-      return;
-    }
-    // 独立 home 页：回播放窗口那一条；裸 `/` 会被路由当 home，所以必须带 `?urn=`
-    navigate(backToPlayerTarget(getLastPlay(), isSourceVisible));
-  };
 
   const checkUpdate = async () => {
     if (checking) return;
@@ -81,57 +75,151 @@ export default function HomeBar() {
   };
 
   return (
-    <>
-      {/* 左上：媒体源 → 设置 → 检查更新 */}
-      <div className="home-tools home-tools-left" data-testid="home-tools-left">
-        <button
-          type="button"
-          className="page-close home-sources"
-          data-testid="home-sources"
-          aria-label="媒体源管理"
-          title="媒体源管理"
-          onClick={() => navigate("/sources")}
-        >
-          <IconSource />
-        </button>
-        <button
-          type="button"
-          className="page-close"
-          data-testid="home-settings"
-          aria-label="设置"
-          title="设置"
-          onClick={() => navigate("/settings")}
-        >
-          <IconGear />
-        </button>
-        <button
-          type="button"
-          className="page-close"
-          data-testid="home-update"
-          aria-label="检查更新"
-          title="检查更新"
-          aria-busy={checking}
-          disabled={checking}
-          onClick={checkUpdate}
-        >
-          <IconRefresh />
-        </button>
-      </div>
+    <div className="home-tools home-tools-left" data-testid="home-tools-left">
+      <button
+        type="button"
+        className="page-close home-sources"
+        data-testid="home-sources"
+        aria-label="媒体源管理"
+        title="媒体源管理"
+        onClick={() => navigate("/sources")}
+      >
+        <IconSource />
+      </button>
+      <button
+        type="button"
+        className="page-close"
+        data-testid="home-settings"
+        aria-label="设置"
+        title="设置"
+        onClick={() => navigate("/settings")}
+      >
+        <IconGear />
+      </button>
+      <button
+        type="button"
+        className="page-close"
+        data-testid="home-update"
+        aria-label="检查更新"
+        title="检查更新"
+        aria-busy={checking}
+        disabled={checking}
+        onClick={checkUpdate}
+      >
+        <IconRefresh />
+      </button>
+      {node}
+    </div>
+  );
+}
 
-      {/* 右上：关闭（回播放窗口那一条） */}
-      <div className="home-tools" data-testid="home-tools">
+/** 右上：关闭（覆层态 = 收回覆层；独立页 = 回播放窗口那一条） */
+export function HomeClose() {
+  const { navigate } = useRouter();
+  const closeHome = () => {
+    if (isCategoryOverlayOpen()) {
+      setCategoryOverlay(false);
+      return;
+    }
+    navigate(backToPlayerTarget(getLastPlay(), isSourceVisible));
+  };
+  return (
+    <div className="home-tools home-tools-right" data-testid="home-tools">
+      <button
+        type="button"
+        className="page-close"
+        data-testid="home-close"
+        aria-label="关闭 home"
+        title="关闭 home（回播放窗口）"
+        onClick={closeHome}
+      >
+        <IconClose />
+      </button>
+    </div>
+  );
+}
+
+const SEARCH_DEBOUNCE_MS = 220;
+
+/**
+ * container_tabs 里的搜索栏：直接把检索词写进 `/?q=…`（路径不变 ⇒ 不跳页），
+ * 由嵌在 home 里的 `<SearchPage embedded />` 读 URL 出结果。
+ * 因此嵌入式的 SearchPage 自己的输入行会被 CSS 隐掉，避免两个搜索框。
+ */
+export function HomeSearchBox() {
+  const { navigate, query } = useRouter();
+  const routeQ = query.get("q") ?? "";
+  const [text, setText] = useState(routeQ);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const timerRef = useRef(0);
+
+  // 路由 q 回填（前进/后退、清空时同步）
+  useEffect(() => {
+    setText(routeQ);
+  }, [routeQ]);
+
+  // ⌘K（Shell 派发）：聚焦这个搜索框
+  useEffect(() => {
+    const onFocus = () => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    };
+    window.addEventListener(FOCUS_SEARCH_EVENT, onFocus);
+    return () => window.removeEventListener(FOCUS_SEARCH_EVENT, onFocus);
+  }, []);
+
+  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+
+  const commit = (next: string) => {
+    const q = next.trim();
+    navigate(q ? `/?q=${encodeURIComponent(q)}` : "/", { replace: true });
+  };
+
+  const onChange = (next: string) => {
+    setText(next);
+    window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => commit(next), SEARCH_DEBOUNCE_MS);
+  };
+
+  return (
+    <div className="home-search" data-testid="home-search">
+      <IconSearch className="home-search-icon" />
+      <input
+        ref={inputRef}
+        type="search"
+        className="home-search-input"
+        data-testid="search-input"
+        placeholder="搜索标题 / 作者"
+        aria-label="搜索"
+        value={text}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            window.clearTimeout(timerRef.current);
+            commit(text);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            setText("");
+            commit("");
+            inputRef.current?.blur();
+          }
+        }}
+      />
+      {text ? (
         <button
           type="button"
-          className="page-close"
-          data-testid="home-close"
-          aria-label="关闭 home"
-          title="关闭 home（回播放窗口）"
-          onClick={closeHome}
+          className="home-search-clear"
+          aria-label="清空搜索"
+          onClick={() => {
+            setText("");
+            commit("");
+            inputRef.current?.focus();
+          }}
         >
           <IconClose />
         </button>
-      </div>
-      {node}
-    </>
+      ) : null}
+    </div>
   );
 }
