@@ -3430,22 +3430,47 @@ html[data-fullscreen="1"][data-fs-reveal="1"] .player-controls.is-idle {
 }
 
 /* --- 写操作反馈条（片库 / 源管理共用） --- */
+/* 写操作反馈条（片库 / 源管理 / 检查更新共用）。
+   Kevin 2026-12-09：**与 `.mode-toast` 统一样式** —— 同一处居中、同一枚药丸
+   （`--stage-veil` 底、radius 999、14px/600、10/18 内距），同样从缩放淡入淡出，
+   只是停留 3s（写操作文案更长，1.4s 读不完）。层级 9999：压在页面与覆层之上。 */
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 28px;
-  z-index: 60;
-  max-width: min(460px, calc(100vw - 32px));
-  padding: 10px 16px;
-  transform: translateX(-50%);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  box-shadow: 0 14px 34px var(--stage-veil);
+  top: 50%;
+  z-index: 9999;
+  max-width: min(460px, calc(100vw - 48px));
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--stage-veil);
   color: var(--text);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
   text-align: center;
+  pointer-events: none;
+  animation: toast-inout 3000ms ease both;
+}
+
+/* 与 `mode-toast-inout` 同一节奏：0→1 用 12%，1→0 收尾在最后 22%（时长按 3s 铺开） */
+@keyframes toast-inout {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.9);
+  }
+  8% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  88% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.98);
+  }
 }
 
 /* （已删）首页舞台左上角「当前源 / <源名>」角标 —— Kevin 2026-12-09：保持画面清爽。 */
