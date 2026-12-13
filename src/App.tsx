@@ -119,9 +119,14 @@ function Routes() {
       if (e.key !== "Escape" || e.metaKey || e.ctrlKey || e.altKey) return;
       // 有打开的弹层（分集面板 / 右键菜单 / 范围弹层 / 合并源选择 / logo 菜单 / 抽屉）
       // ⇒ ESC 先归它们（各自已有自己的处理），别在它们身上顺手关掉整页。
+      /**
+       * 可见性判定不能用 `offsetParent !== null`：`position: fixed` 的元素（`.pick-mask` 这类
+       * 模态遮罩）offsetParent 恒为 null，会被当成「没有弹层」，于是 ESC 既关弹层又顺手把整页退掉
+       * （Kevin 2026-12-09 踩到：删除确认框按 ESC，页面也一起退了）。改用 getClientRects()。
+       */
       const dialog = Array.from(
         document.querySelectorAll("[role=dialog], [role=menu], .logo-menu"),
-      ).find((el) => (el as HTMLElement).offsetParent !== null);
+      ).find((el) => (el as HTMLElement).getClientRects().length > 0);
       if (dialog) return;
 
       // 第三层（源管理 / 设置，作为层打开）最先关

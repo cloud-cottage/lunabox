@@ -22,6 +22,8 @@
   --accent-strong: #9aa2ff;
   --warn: #d9a441;
   --err: #e06c6c;
+  /* 破坏性动作（删除类按钮）专用：比 --err 更饱和，配 18%/30% 透明底用 */
+  --danger: #e0534f;
   --border: #2a323f;
   /* 媒体叠加层用（字幕/缩略图压画面上的字与底）—— 两种主题都固定用不透明黑白，
      因为它们永远压在视频画面上，不跟随主题反相 */
@@ -65,6 +67,7 @@
   --accent-strong: #3a44a8;
   --warn: #9a6b12;
   --err: #c23b3b;
+  --danger: #b8332f;
   --border: #d5dbe5;
 
   --stage-veil: rgba(24, 28, 36, 0.66);

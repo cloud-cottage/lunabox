@@ -6,6 +6,7 @@ import { ensureRuntimeVisible, parseDeepLink } from "../deeplink";
 import { forgetHppSource, forgetL0Source, getDataSource, setDataSource } from "../data";
 import { hasDeepLinkHandler, runDeepLink } from "../deeplink-bus";
 import PageTopBar from "../components/PageTopBar";
+import ConfirmDialog from "../components/ConfirmDialog";
 import {
   registerHppPeer,
   setPeerEnabled,
@@ -294,24 +295,19 @@ function SourceRow({
   s,
   i,
   expanded,
-  confirming,
   focused = false,
   onToggle,
   onAskDelete,
-  onCancelDelete,
-  onConfirmDelete,
   onExpand,
 }: {
   s: SourceEntry;
   i: number;
   expanded: boolean;
-  confirming: boolean;
   /** 刚装/判定重复的那一行：短暂高亮（导入后"看得见"的落点） */
   focused?: boolean;
   onToggle: (next: boolean) => void;
+  /** 打开二次确认模态框（Kevin 2026-12-09：不再用行内两枚钮） */
   onAskDelete: () => void;
-  onCancelDelete: () => void;
-  onConfirmDelete: () => void;
   onExpand: () => void;
 }) {
   const longVerify = verifyText(s);
@@ -393,36 +389,15 @@ function SourceRow({
           />
           详情
         </button>
-        {confirming ? (
-          <>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              data-testid={`src-del-ok-${i}`}
-              onClick={onConfirmDelete}
-            >
-              确认删除
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              data-testid={`src-del-cancel-${i}`}
-              onClick={onCancelDelete}
-            >
-              取消
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            data-testid={`src-del-${i}`}
-            onClick={onAskDelete}
-          >
-            <IconTrash className="btn-icon" />
-            删除
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          data-testid={`src-del-${i}`}
+          onClick={onAskDelete}
+        >
+          <IconTrash className="btn-icon" />
+          删除
+        </button>
       </div>
 
       {expanded ? (
@@ -925,7 +900,8 @@ export default function Sources() {
   const { notify, node } = useToast();
   const [list, setList] = useState<SourceEntry[]>(() => readList());
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
+  /** 待删除的那一条（模态框的数据源；null = 没有待确认的删除） */
+  const [pendingDelete, setPendingDelete] = useState<SourceEntry | null>(null);
   /** 刚导入/判定重复的源：滚动到它并高亮 2.6s（导入后"看得见"的落点） */
   const [focusId, setFocusId] = useState<string | null>(null);
   const focusTimerRef = useRef(0);
@@ -984,7 +960,7 @@ export default function Sources() {
     forgetL0Source(s.peerId);
     // L1 脚本同理：缓存里留着就会被判成「这个源还在」（再导入报「已经有此媒体源」）
     forgetHppSource(s.peerId);
-    setConfirming(null);
+    setPendingDelete(null);
     setExpanded(null);
     notify(`已删除「${s.name}」：收藏与历史保留，条目标为来源不可用`);
   };
@@ -1066,12 +1042,9 @@ export default function Sources() {
                 s={s}
                 i={i}
                 expanded={expanded === s.peerId}
-                confirming={confirming === s.peerId}
                 focused={s.peerId === focusId}
                 onToggle={(next) => toggle(s, next)}
-                onAskDelete={() => setConfirming(s.peerId)}
-                onCancelDelete={() => setConfirming(null)}
-                onConfirmDelete={() => doDelete(s)}
+                onAskDelete={() => setPendingDelete(s)}
                 onExpand={() =>
                   setExpanded(expanded === s.peerId ? null : s.peerId)
                 }
@@ -1085,6 +1058,30 @@ export default function Sources() {
         list={list}
         notify={notify}
         onImported={(next) => setList(next.filter((s) => !s.deleted))}
+      />
+
+      {/* 删除源的二次确认（Kevin 2026-12-09：模态框，不再用行内两枚钮） */}
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="删除这个媒体源？"
+        danger
+        confirmLabel="删除"
+        cancelLabel="取消"
+        testId="src-del-confirm"
+        body={
+          pendingDelete ? (
+            <>
+              将从列表移除 <strong>「{pendingDelete.name}」</strong>（{pendingDelete.origin}）。
+              <br />
+              已收藏的条目与观看历史<strong>保留</strong>，只会标为「来源不可用」；
+              删除后想再要回来，需要重新导入这个源。
+            </>
+          ) : null
+        }
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) doDelete(pendingDelete);
+        }}
       />
 
       {node}

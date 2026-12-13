@@ -8,6 +8,21 @@
 
 ### Changed
 
+- **删除媒体源改为模态框二次确认**（Kevin 2026-12-09）：原先点「删除」把该行换成
+  「确认删除 / 取消」两枚按钮（连点容易误触）。新增通用 `components/ConfirmDialog.tsx`
+  （面沿用导入预览的 `.pick-mask` / `.pick-panel`）：标题「删除这个媒体源？」+ 正文点名源名与来源、
+  说明「收藏与历史保留、只标为来源不可用、想要需重新导入」，按钮「取消（默认焦点） / 删除（危险色）」；
+  遮罩点击 / Esc = 取消，Enter = 确认。
+- 新增主题 token `--danger`（深/浅两套），危险按钮改用它 —— `g9_static` 禁 hex 字面量，样式里的颜色一律走变量。
+
+### Fixed
+
+- **ESC 会连整页一起退掉**（Kevin 2026-12-09 踩到）：全局 ESC 判定「有没有弹层」用的是
+  `offsetParent !== null`，而 `position: fixed` 的模态遮罩（`.pick-mask` 一族）`offsetParent` 恒为 null
+  ⇒ 被当成「没有弹层」，同一个 Esc 既关弹框又顺手把页面退掉。改用 `getClientRects().length > 0`。
+
+### Changed
+
 - **写操作提示条与模式提示条样式统一**（Kevin 2026-12-09）：`.toast`（片库 / 源管理 / 检查更新这些
   `notify()` 文案）从「底部方角条」改为与 `.mode-toast` 完全同一枚药丸 ——
   屏幕正中、`--stage-veil` 底、`radius 999`、14px/600、`10px 18px` 内距、缩放淡入淡出，
