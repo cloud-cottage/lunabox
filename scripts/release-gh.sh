@@ -44,31 +44,35 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
   pnpm build >/dev/null
   # shellcheck disable=SC1091
   [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
-  pnpm tauri build >/dev/null
+  # ⚠️ tauri.conf 的 bundle.targets 只有 app/msi/nsis（Windows 用的两档在 macOS 不产出），
+  # 所以 dmg 必须在这里显式指定，否则 `bundle/macos/` 里只会有 .app，产物只剩 zip。
+  pnpm tauri build --bundles app,dmg >/dev/null
 fi
 
 BUNDLE="src-tauri/target/release/bundle/macos"
-DMG="$(ls -t "$BUNDLE"/*.dmg 2>/dev/null | head -1 || true)"
+DMG_DIR="src-tauri/target/release/bundle/dmg"
+# 只认**当前版本**的 dmg，且排除 `rw.*`（那是 dmgbuild 的中间镜像，历史遗留会骗过 `ls -t`）
+DMG="$(ls -t "$DMG_DIR"/LunaBox_"${VER}"_*.dmg 2>/dev/null | grep -v '/rw\.' | head -1 || true)"
 APP="$(ls -td "$BUNDLE"/*.app 2>/dev/null | head -1 || true)"
 if [ -z "$DMG" ]; then
-  echo "没找到 dmg（$BUNDLE）" >&2
+  echo "没找到 dmg（${DMG_DIR}/LunaBox_${VER}_*.dmg）—— 先跑 pnpm tauri build --bundles app,dmg" >&2
   exit 1
 fi
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-OUT_DMG="$STAGE/LunaBox_${VER}_universal.dmg"
+OUT_DMG="$STAGE/$(basename "$DMG")"
 cp "$DMG" "$OUT_DMG"
 OUT_ZIP=""
 if [ -n "$APP" ]; then
-  OUT_ZIP="$STAGE/LunaBox_${VER}_universal.app.zip"
+  OUT_ZIP="$STAGE/LunaBox_${VER}_$(basename "$DMG" | sed -E 's/^LunaBox_[0-9.]+_//; s/\.dmg$//').app.zip"
   ( cd "$(dirname "$APP")" && ditto -c -k --sequesterRsrc --keepParent "$(basename "$APP")" "$OUT_ZIP" )
 fi
 
 SUMS="$STAGE/SHA256SUMS.txt"
 ( cd "$STAGE" && shasum -a 256 ./*.dmg ./*.zip 2>/dev/null > "$SUMS" || shasum -a 256 ./*.dmg > "$SUMS" )
 
-echo "-- 生成 Release（tag $TAG）"
+echo "-- 生成 Release（tag ${TAG}）"
 CHANGELOG_HEAD="$(sed -n '1,40p' CHANGELOG.md)"
 API="https://api.github.com/repos/${REPO}"
 AUTH=(-H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json")
@@ -96,15 +100,28 @@ PY
   fi
   echo "   Release id=$REL_ID"
 else
-  echo "   Release 已存在，id=$REL_ID（只补传产物）"
+  echo "   Release 已存在，id=${REL_ID}（只补传产物）"
 fi
+
+# 清掉**同版本但名字不在本次清单里**的旧资产（例如早期命名 `LunaBox_1.0.49_universal.dmg`）
+KEEP_NAMES="$(basename "$OUT_DMG") $( [ -n "$OUT_ZIP" ] && basename "$OUT_ZIP" ) SHA256SUMS.txt"
+curl -sS "${AUTH[@]}" "$API/releases/$REL_ID/assets" \
+  | env PREFIX="LunaBox_${VER}_" KEEP="$KEEP_NAMES" python3 -c 'import json,sys,os
+keep = set(os.environ["KEEP"].split())
+for a in json.load(sys.stdin):
+    if a["name"].startswith(os.environ["PREFIX"]) and a["name"] not in keep:
+        print(a["id"], a["name"])' \
+  | while read -r aid aname; do
+      echo "   ✗ 清理旧资产 $aname"
+      curl -sS -X DELETE "${AUTH[@]}" "$API/releases/assets/$aid" >/dev/null
+    done || true
 
 echo "-- 上传产物"
 for f in "$OUT_DMG" ${OUT_ZIP:+"$OUT_ZIP"} "$SUMS"; do
   name="$(basename "$f")"
   # 同名资产已存在 ⇒ 先删后传（GitHub 不接受同名覆盖）
   OLD_ASSET="$(curl -sS "${AUTH[@]}" "$API/releases/$REL_ID/assets" \
-    | python3 -c 'import json,sys,os;n=os.environ["N"];print(next((a["id"] for a in json.load(sys.stdin) if a["name"]==n),""))' N="$name" || true)"
+    | python3 -c 'import json,sys;n=sys.argv[1];print(next((a["id"] for a in json.load(sys.stdin) if a["name"]==n),""))' "$name" || true)"
   if [ -n "$OLD_ASSET" ]; then
     curl -sS -X DELETE "${AUTH[@]}" "$API/releases/assets/$OLD_ASSET" >/dev/null
   fi

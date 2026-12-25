@@ -17,6 +17,16 @@
 
 ### Fixed
 
+- **发布脚本三处硬伤**（首版发布 v1.0.49 时逐个暴露）：
+  1. `bundle.targets` 只有 `app/msi/nsis`（Windows 那两档在 macOS 不产出）⇒ 构建时 `macos/` 下只有 `.app`，
+     脚本 `ls -t *.dmg` 抓到了历史遗留的 `rw.*.dmg` 中间镜像（还是 1.0.0 的）当产物上传。
+     改为显式 `pnpm tauri build --bundles app,dmg`，并从 `bundle/dmg/LunaBox_<ver>_*.dmg` 取件（排除 `rw.*`）。
+  2. token 变量紧跟全角括号（`（tag $TAG）`）被 bash 当成变量名的一部分 ⇒ `unbound variable`，一律写 `${VAR}`。
+  3. `python3 -c '…' N="$name"` 里的 `N=` 是 argv 不是 env ⇒ `KeyError`；改用 `env N=… python3`（或 sys.argv）。
+  另：重复发布时会清理「同版本但不在本次清单里」的旧资产（如旧的 `_universal` 命名）。
+
+### Fixed
+
 - **ESC 会连整页一起退掉**（Kevin 2026-12-09 踩到）：全局 ESC 判定「有没有弹层」用的是
   `offsetParent !== null`，而 `position: fixed` 的模态遮罩（`.pick-mask` 一族）`offsetParent` 恒为 null
   ⇒ 被当成「没有弹层」，同一个 Esc 既关弹框又顺手把页面退掉。改用 `getClientRects().length > 0`。
