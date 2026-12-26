@@ -381,10 +381,18 @@ pub fn run() {
                 .build(),
         );
     }
-    builder
+    builder = builder
         // ppp:// 深链：macOS 由 tauri-cli 按 plugins.deep-link.desktop.schemes 写 Info.plist；
         // 这里挂插件本体（RunEvent::Opened → `current` + `deep-link://new-url` 事件）。
-        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_deep_link::init());
+    // 扫码导入（源管理页「扫码导入」按钮）：只在移动端挂——插件官方平台表桌面三端均不支持，
+    // 且 crate 只在 cfg(any(target_os = "ios", "android")) 依赖段里（照官方文档 target 限定装法）。
+    // 注意：**不能**放进上面的 #[cfg(desktop)] 块——移动端需要它，桌面不需要。
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    {
+        builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+    }
+    builder
         .invoke_handler(tauri::generate_handler![
             proxy_info,
             proxy_fetch,

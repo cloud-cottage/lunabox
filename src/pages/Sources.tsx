@@ -32,10 +32,12 @@ import { FIXTURES } from "../flags";
 import { subscribeMode } from "../state/mode";
 import { useToast } from "../components/Toast";
 import { subscribeImportFocus, takeImportFocus } from "../state/importFocus";
+import { classifyScanned, isMobileLike, runScan, type ScanResult } from "../scan";
 import {
   IconChevronDown,
   IconClose,
   IconDownload,
+  IconQrCodeScanner,
   IconTrash,
   IconUpload,
 } from "../icons";
@@ -553,9 +555,11 @@ function ImportPanel({
   const isJson = (text: string) =>
     text.startsWith("{") || text.startsWith("[");
 
-  /** 通道 ①：清单 URL / ppp:// 导入地址 / 粘贴 JSON → 校验 → 预览弹层（默认全选） */
-  const importManifest = async () => {
-    const raw = manifestUrl.trim();
+  /** 通道 ①：清单 URL / ppp:// 导入地址 / 粘贴 JSON → 校验 → 预览弹层（默认全选）
+   *  `override`：扫码导入写入的文本直接传进来（setManifestUrl 是异步 state，同 tick 读不到）；
+   *  不传 = 读输入框 state，行为与既有「解析并预览」一字不变。 */
+  const importManifest = async (override?: string) => {
+    const raw = (override ?? manifestUrl).trim();
     setErr(null);
     if (!raw) {
       fail("manifest", "invalid-url", "请先粘贴清单 URL、ppp:// 导入地址，或导出的 JSON 文本");
@@ -781,6 +785,66 @@ function ImportPanel({
     fail("file", "bad-file", `${file.name}：只接受 .json / .js 文件`);
   };
 
+  /**
+   * 扫码导入（通道 ①，仅移动端）：runScan() 拿回文本后按 classifyScanned 分流——
+   * ppp / url 都**复用**手工粘贴的同一套分支（ppp→runDeepLink 深链管线；
+   * url→写 manifestUrl 并 importManifest()，与点「解析并预览」等效），不另写解析。
+   */
+  const onScan = async () => {
+    const r: ScanResult = await runScan();
+    if (r.kind === "cancelled") return; // 用户取消：不弹任何提示
+    if (r.kind === "error") {
+      notify(
+        r.reason === "unsupported"
+          ? "当前设备不支持扫码，请手动粘贴"
+          : r.reason === "denied"
+            ? "未获得相机权限，请在系统设置里允许 LunaBox 使用相机，或改用手动粘贴"
+            : "扫码失败，请重试或改用粘贴",
+      );
+      return;
+    }
+    const kind = classifyScanned(r.text);
+    if (kind === "ppp") {
+      // 与粘贴 ppp:// 完全相同的一条分支（见 importManifest 里的 ppp:// 段）
+      setErr(null);
+      const d = parseDeepLink(r.text.trim());
+      if (!d.ok) {
+        fail(
+          "manifest",
+          "invalid-url",
+          d.reason === "insecure"
+            ? `ppp 地址指向不安全的目标（仅允许 https 公网地址）：${r.text.trim()}`
+            : `ppp 地址格式不正确：${r.text.trim()}`,
+        );
+        return;
+      }
+      if (d.kind !== "import") {
+        fail(
+          "manifest",
+          "invalid-url",
+          "这是条目分享链接（ppp://<源>/<条目>），不是源导入链接",
+        );
+        return;
+      }
+      if (!hasDeepLinkHandler()) {
+        fail("manifest", "invalid-url", "深链管线尚未就绪，请稍后重试");
+        return;
+      }
+      await runDeepLink(r.text.trim());
+      setManifestUrl("");
+      onImported(readList());
+      return;
+    }
+    if (kind === "url") {
+      // 写进 manifestUrl 状态（界面可见）并触发 importManifest()，与点「解析并预览」等效；
+      // 文本经 override 传入，避免 setState 同 tick 读不到。
+      setManifestUrl(r.text.trim());
+      await importManifest(r.text.trim());
+      return;
+    }
+    notify("这不是 PPP 导入地址");
+  };
+
   return (
     <section className="src-import" data-testid="import-panel">
       <h2 className="src-h">导入</h2>
@@ -806,6 +870,20 @@ function ImportPanel({
               spellCheck={false}
               onChange={(e) => setManifestUrl(e.target.value)}
             />
+            {/* 扫码导入：仅移动端渲染（isMobileLike 条件渲染，不是 CSS 隐藏）；
+                type=button 防止提交 form；点击走 runScan() → classifyScanned 分流（见 onScan） */}
+            {isMobileLike() ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                data-testid="manifest-scan"
+                aria-label="扫码导入"
+                onClick={() => void onScan()}
+              >
+                <IconQrCodeScanner className="btn-icon" />
+                扫码导入
+              </button>
+            ) : null}
             <button
               type="submit"
               className="btn btn-primary btn-sm"
