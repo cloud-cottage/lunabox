@@ -53,6 +53,8 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
   pnpm tauri build --bundles app,dmg >/dev/null
 
   if [ "$WITH_ANDROID" -eq 1 ]; then
+    echo "-- 同步移动端图标（gen 里默认是模板占位图标）"
+    bash scripts/sync-mobile-icons.sh
     echo "-- 构建 Android APK（aarch64）"
     export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/Cellar/openjdk@17/17.0.21.1/libexec/openjdk.jdk/Contents/Home}"
     export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"

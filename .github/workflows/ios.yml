@@ -49,6 +49,10 @@ jobs:
       - name: Init iOS project
         run: pnpm tauri ios init --ci
 
+      # 模板默认图标是 Tauri 占位 logo；把本仓 icons/ios 覆盖进 AppIcon.appiconset
+      - name: Sync app icons
+        run: bash scripts/sync-mobile-icons.sh
+
       - name: Build (unsigned archive)
         run: pnpm tauri ios build --no-sign --ci --target aarch64 --archive-only
 

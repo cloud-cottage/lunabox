@@ -17,6 +17,18 @@
 
 ### Fixed
 
+- **APK / iOS 图标是模板占位图**（Kevin 2026-12-09）：`pnpm tauri icon` 只写 `src-tauri/icons/{android,ios}`，
+  `tauri android init` / `tauri ios init` 生成的 `gen/` 里仍是 Tauri 模板默认图标，且之后不会被再覆盖 →
+  装出来是占位的 T 字图标。新增 `scripts/sync-mobile-icons.sh`：
+  · Android：`icons/android/mipmap-*`（含 `anydpi-v26` 自适应）+ `values/ic_launcher_background.xml`
+  覆盖进 `gen/android/app/src/main/res/`，并删除模板残留的 `drawable*/ic_launcher_*.xml`；
+  · iOS：`icons/ios/AppIcon-*.png` 覆盖进 `gen/apple/**/AppIcon.appiconset/`（与模板 Contents.json 同名）。
+  接入点：`release-gh.sh` 的 `--with-android` 分支、`ios.yml` 的 init 之后。
+- 已用新图标重打并重传 APK（`LunaBox_1.0.49_arm64.apk`，sha 与 `SHA256SUMS.txt` 一致；解包核对
+  `mipmap/ic_launcher_foreground` 与 `icons/android` 同哈希）。
+
+### Fixed
+
 - **发布脚本三处硬伤**（首版发布 v1.0.49 时逐个暴露）：
   1. `bundle.targets` 只有 `app/msi/nsis`（Windows 那两档在 macOS 不产出）⇒ 构建时 `macos/` 下只有 `.app`，
      脚本 `ls -t *.dmg` 抓到了历史遗留的 `rw.*.dmg` 中间镜像（还是 1.0.0 的）当产物上传。
