@@ -8,11 +8,13 @@
 #   GITHUB_TOKEN=ghp_xxx bash scripts/release-gh.sh            # 构建 + 发版
 #   GITHUB_TOKEN=ghp_xxx bash scripts/release-gh.sh --skip-build
 #   GITHUB_TOKEN=ghp_xxx bash scripts/release-gh.sh --draft
+#   GITHUB_TOKEN=ghp_xxx bash scripts/release-gh.sh --with-android   # 同时出 Android APK
 #
 # 依赖：pnpm / cargo / curl / python3；token 需要 `repo` 权限（私有仓库）或 `public_repo`
 # （公开仓库）。token 只从环境变量读，不落盘、不写进仓库。
 #
-# 产物：LunaBox_<ver>_universal.dmg、LunaBox_<ver>_universal.app.zip（若构建产出）、
+# 产物：LunaBox_<ver>_<arch>.dmg、LunaBox_<ver>_<arch>.app.zip、
+#       LunaBox_<ver>_arm64.apk（--with-android 时；已 zipalign + apksigner 签名）、
 #       SHA256SUMS.txt（客户端可用来核对，与 PPP 的「有 m 必有 sha256」同一口径）。
 set -euo pipefail
 
@@ -22,10 +24,12 @@ cd "$ROOT"
 REPO="cloud-cottage/lunabox"
 SKIP_BUILD=0
 DRAFT=0
+WITH_ANDROID=0
 for arg in "$@"; do
   case "$arg" in
     --skip-build) SKIP_BUILD=1 ;;
     --draft) DRAFT=1 ;;
+    --with-android) WITH_ANDROID=1 ;;
     *) echo "未知参数：$arg" >&2; exit 2 ;;
   esac
 done
@@ -47,6 +51,14 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
   # ⚠️ tauri.conf 的 bundle.targets 只有 app/msi/nsis（Windows 用的两档在 macOS 不产出），
   # 所以 dmg 必须在这里显式指定，否则 `bundle/macos/` 里只会有 .app，产物只剩 zip。
   pnpm tauri build --bundles app,dmg >/dev/null
+
+  if [ "$WITH_ANDROID" -eq 1 ]; then
+    echo "-- 构建 Android APK（aarch64）"
+    export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/Cellar/openjdk@17/17.0.21.1/libexec/openjdk.jdk/Contents/Home}"
+    export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
+    export NDK_HOME="${NDK_HOME:-$ANDROID_HOME/ndk/26.1.10909125}"
+    pnpm tauri android build --apk --target aarch64 >/dev/null
+  fi
 fi
 
 BUNDLE="src-tauri/target/release/bundle/macos"
@@ -69,8 +81,35 @@ if [ -n "$APP" ]; then
   ( cd "$(dirname "$APP")" && ditto -c -k --sequesterRsrc --keepParent "$(basename "$APP")" "$OUT_ZIP" )
 fi
 
+# ── Android APK（可选）：zipalign → apksigner 签名 → 命名为 LunaBox_<ver>_arm64.apk ──
+# 顺序不能反：先签后 align 会验签失败。keystore 与口令在 ~/.config/lunabox/（600，不入仓）。
+OUT_APK=""
+if [ "$WITH_ANDROID" -eq 1 ]; then
+  RAW_APK="src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk"
+  if [ ! -f "$RAW_APK" ]; then
+    echo "没找到 APK：$RAW_APK" >&2
+    exit 1
+  fi
+  BT="$(ls -d /opt/homebrew/share/android-commandlinetools/build-tools/* 2>/dev/null | sort -V | tail -1)"
+  [ -x "$BT/apksigner" ] || { echo "找不到 apksigner（$BT）" >&2; exit 1; }
+  KS="$HOME/.config/lunabox/android-release.jks"
+  ENVF="$HOME/.config/lunabox/android-signing.env"
+  [ -f "$KS" ] && [ -f "$ENVF" ] || { echo "缺 Android 签名材料（$KS / $ENVF）" >&2; exit 1; }
+  # shellcheck disable=SC1090
+  ALIAS="$(grep '^ALIAS=' "$ENVF" | cut -d= -f2-)"
+  STOREPASS="$(grep '^STOREPASS=' "$ENVF" | cut -d= -f2-)"
+  KEYPASS="$(grep '^KEYPASS=' "$ENVF" | cut -d= -f2-)"
+  OUT_APK="$STAGE/LunaBox_${VER}_arm64.apk"
+  "$BT/zipalign" -f -p 4 "$RAW_APK" "$STAGE/aligned.apk"
+  "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$ALIAS" \
+    --ks-pass "pass:$STOREPASS" --key-pass "pass:$KEYPASS" \
+    --out "$OUT_APK" "$STAGE/aligned.apk" >/dev/null
+  "$BT/apksigner" verify "$OUT_APK" >/dev/null
+  rm -f "$STAGE/aligned.apk"
+fi
+
 SUMS="$STAGE/SHA256SUMS.txt"
-( cd "$STAGE" && shasum -a 256 ./*.dmg ./*.zip 2>/dev/null > "$SUMS" || shasum -a 256 ./*.dmg > "$SUMS" )
+( cd "$STAGE" && shasum -a 256 ./*.dmg ./*.zip ./*.apk 2>/dev/null > "$SUMS" || shasum -a 256 ./*.dmg > "$SUMS" )
 
 echo "-- 生成 Release（tag ${TAG}）"
 CHANGELOG_HEAD="$(sed -n '1,40p' CHANGELOG.md)"
@@ -104,7 +143,7 @@ else
 fi
 
 # 清掉**同版本但名字不在本次清单里**的旧资产（例如早期命名 `LunaBox_1.0.49_universal.dmg`）
-KEEP_NAMES="$(basename "$OUT_DMG") $( [ -n "$OUT_ZIP" ] && basename "$OUT_ZIP" ) SHA256SUMS.txt"
+KEEP_NAMES="$(basename "$OUT_DMG") $( [ -n "$OUT_ZIP" ] && basename "$OUT_ZIP" ) $( [ -n "$OUT_APK" ] && basename "$OUT_APK" ) SHA256SUMS.txt"
 curl -sS "${AUTH[@]}" "$API/releases/$REL_ID/assets" \
   | env PREFIX="LunaBox_${VER}_" KEEP="$KEEP_NAMES" python3 -c 'import json,sys,os
 keep = set(os.environ["KEEP"].split())
@@ -117,7 +156,7 @@ for a in json.load(sys.stdin):
     done || true
 
 echo "-- 上传产物"
-for f in "$OUT_DMG" ${OUT_ZIP:+"$OUT_ZIP"} "$SUMS"; do
+for f in "$OUT_DMG" ${OUT_ZIP:+"$OUT_ZIP"} ${OUT_APK:+"$OUT_APK"} "$SUMS"; do
   name="$(basename "$f")"
   # 同名资产已存在 ⇒ 先删后传（GitHub 不接受同名覆盖）
   OLD_ASSET="$(curl -sS "${AUTH[@]}" "$API/releases/$REL_ID/assets" \

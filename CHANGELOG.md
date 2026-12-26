@@ -77,6 +77,18 @@
 
 ### Added
 
+- **发布产物加上 Android APK**（Kevin 2026-12-09）：`scripts/release-gh.sh --with-android` 在 mac + dmg 之外
+  再跑一次 `pnpm tauri android build --apk --target aarch64`，随后 `zipalign -p 4` → `apksigner sign`
+  （keystore 与口令在 `~/.config/lunabox/`，不入仓）→ 上传 `LunaBox_<ver>_arm64.apk`，并写进 `SHA256SUMS.txt`。
+  v1.0.49 的 Release 已补上 `LunaBox_1.0.49_arm64.apk`（8.88 MB，v2/v3 签名，versionName 1.0.49）。
+
+### Fixed
+
+- **Android 目标编不过**：`src-tauri/src/lib.rs` 的 `win.unminimize()` 在 mobile 不存在（`E0599`）
+  ⇒ 加 `#[cfg(desktop)]`（桌面行为不变）。
+
+### Added
+
 - **上层页面分层露出**（Kevin 2026-12-09）：`/sources` `/settings` 是 home 的上层页面 ——
   在 home 已为播放器让出 52px 的基础上**再让同样的 52px**（内容左缘 104 + 16 = 120），
   背景 `color-mix(bg 74%)` + `backdrop-filter: blur(22px) saturate(1.1)` + 左缘 1px 分隔线与投影，

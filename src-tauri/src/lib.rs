@@ -82,6 +82,8 @@ fn bring_window_to_front(app: &tauri::AppHandle) {
         log_deeplink("front: 主窗口不存在（可能在关闭流程里），跳过");
         return;
     };
+    // `unminimize` 只在桌面端（Tauri 的 mobile 窗口没有这个方法 —— Android 构建会报 E0599）
+    #[cfg(desktop)]
     let _ = win.unminimize();
     let _ = win.show();
     match win.set_focus() {
